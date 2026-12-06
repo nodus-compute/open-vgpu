@@ -108,7 +108,7 @@ def parser():
     sh_on = share_sub.add_parser("on", help="enable idle-capacity demand routing (installs/activates Nodus Pro)")
     sh_on.add_argument("--token", default=None, help="BYOC enrollment token (nodus_et_...) on first enable")
     sh_on.add_argument("--platform-url", default="https://api.nodus-compute.ai")
-    share_sub.add_parser("off", help="pause idle-capacity sharing (keep GPUs 100% local)")
+    share_sub.add_parser("off", help="pause idle-capacity sharing (keep GPUs 100%% local)")
     share_sub.add_parser("status", help="show idle-sharing and Nodus Pro status")
     connection = sub.add_parser("connection")
     actions = connection.add_subparsers(dest="connection_action", required=True)

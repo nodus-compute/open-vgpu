@@ -34,6 +34,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(args.node_identity_file, "/var/lib/nodus/node.json")
         self.assertEqual(args.available_until, 1234)
 
+    def test_share_help_lists_off_action(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as exit_:
+            parser().parse_args(["share", "--help"])
+        self.assertEqual(exit_.exception.code, 0)
+        self.assertIn("100% local", stdout.getvalue())
+
     def test_unexpected_connection_failure_revokes_runtime_admission_in_memory(self):
         class Broken:
             def sync(self):
