@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug in open-vgpu or libopenvgpu.so
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands or code snippet to trigger the issue.
+      placeholder: |
+        open-vgpu slice create --mem 4096 -- python3 ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: GPU model, driver/CUDA version, OS, and open-vgpu version.
+      value: |
+        - OS:
+        - GPU model(s):
+        - NVIDIA driver / CUDA version:
+        - Python / PyTorch / vLLM version:
+        - open-vgpu commit or version:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or stack trace
+      render: shell

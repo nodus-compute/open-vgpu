@@ -1,0 +1,8 @@
+# Default maintainers for nodus-compute/open-vgpu
+* @vk1815918 @pvarshh
+
+# Security-sensitive paths: CUDA shim, installers, and CI workflows
+/shim/ @vk1815918 @pvarshh
+/.github/ @vk1815918 @pvarshh
+/install.sh @vk1815918 @pvarshh
+/SECURITY.md @vk1815918 @pvarshh

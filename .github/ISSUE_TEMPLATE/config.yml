@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Community Discussions & Q&A
+    url: https://github.com/nodus-compute/open-vgpu/discussions
+    about: Ask questions, share GPU benchmarks, or brainstorm ideas with maintainers and contributors.
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/nodus-compute/open-vgpu/blob/main/SECURITY.md
+    about: Please report security issues privately instead of opening a public issue.

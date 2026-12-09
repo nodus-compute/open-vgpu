@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: nodus-gpu-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -54,3 +57,21 @@ jobs:
         run: |
           mkdir -p dist
           python3 -c "import build_backend; print(build_backend.build_wheel('dist'))"
+
+  ci-ok:
+    name: ci-ok
+    needs: [scope, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check required CI outcomes
+        run: |
+          if [ "${{ needs.scope.result }}" != "success" ]; then
+            echo "scope job failed (${{ needs.scope.result }})" >&2
+            exit 1
+          fi
+          if [ "${{ needs.test.result }}" != "success" ] && [ "${{ needs.test.result }}" != "skipped" ]; then
+            echo "test job failed (${{ needs.test.result }})" >&2
+            exit 1
+          fi
+          echo "All required CI checks passed (scope=${{ needs.scope.result }}, test=${{ needs.test.result }})."

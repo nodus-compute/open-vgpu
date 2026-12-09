@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new feature, GPU architecture, or workload runner
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workload or workflow is this trying to improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI, API, or shim behavior you would like to see.
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Target hardware (optional)
+      placeholder: "e.g., NVIDIA H100, Blackwell B200, RTX 4090, AMD MI300X"
