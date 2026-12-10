@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: open-vgpu-device-plugin
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: open-vgpu
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: open-vgpu
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: open-vgpu
+    spec:
+      hostPID: false
+      hostNetwork: false
+      priorityClassName: system-node-critical
+      containers:
+        - name: open-vgpu-k8s-plugin
+          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:latest
+          args:
+            - "--slices-per-gpu=4"
+            - "--reserve-mb=1024"
+            - "--shim-path=/opt/open-vgpu/lib/libopenvgpu.so"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: open-vgpu-lib
+              mountPath: /opt/open-vgpu/lib
+              readOnly: true
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: open-vgpu-lib
+          hostPath:
+            path: /opt/open-vgpu/lib
+---
+# Example 1: Multi-User Dev / Jupyter Notebooks (4 engineers share 1 H100/A100/RTX without OOM cascades)
+# Example 2: Multi-Model AI App Packing (LLM + Embeddings + Reranker + Whisper on 1 GPU)
+# Example 3: Fast Parallel GPU CI/CD Test Runners (4-8 isolated test containers on 1 GPU)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vllm-fractional-demo
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  containers:
+    - name: vllm
+      image: vllm/vllm-openai:v0.9.1
+      args:
+        - "--model=Qwen/Qwen2.5-1.5B-Instruct"
+        - "--gpu-memory-utilization=0.80"
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          open-vgpu.ai/gpu: "1"

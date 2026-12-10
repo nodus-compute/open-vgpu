@@ -1,0 +1,16 @@
+[package]
+name = "open-vgpu-rs"
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Instant (<2ms startup), zero-Python-dependency native Rust CLI & VRAM slice ledger for open-vgpu."
+
+[[bin]]
+name = "open-vgpu-rs"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
