@@ -20,6 +20,8 @@ jobs:
       mode: ${{ steps.impact.outputs.mode }}
       tests: ${{ steps.impact.outputs.tests }}
       run_tests: ${{ steps.impact.outputs.run_tests }}
+      run_go: ${{ steps.native.outputs.run_go }}
+      run_rust: ${{ steps.native.outputs.run_rust }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +34,16 @@ jobs:
             echo "run_tests=true" >> "$GITHUB_OUTPUT"
           else
             python3 tools/affected_tests.py --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
+          fi
+      - id: native
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "run_go=true" >> "$GITHUB_OUTPUT"
+            echo "run_rust=true" >> "$GITHUB_OUTPUT"
+          else
+            CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+            echo "$CHANGED" | grep -q '^integrations/k8s-device-plugin/' && echo "run_go=true" >> "$GITHUB_OUTPUT" || echo "run_go=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -58,20 +70,58 @@ jobs:
           mkdir -p dist
           python3 -c "import build_backend; print(build_backend.build_wheel('dist'))"
 
+  test-k8s-go:
+    needs: scope
+    if: needs.scope.outputs.run_go == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Build & test Kubernetes Device Plugin (Go)
+        working-directory: integrations/k8s-device-plugin
+        run: |
+          go vet ./...
+          go test -v -race ./...
+          go build ./cmd/open-vgpu-k8s-plugin
+
+  test-rust:
+    needs: scope
+    if: needs.scope.outputs.run_rust == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & test native Rust CLI + slice ledger
+        working-directory: rust
+        run: |
+          cargo test --verbose
+          cargo build --release
+
   ci-ok:
     name: ci-ok
-    needs: [scope, test]
+    needs: [scope, test, test-k8s-go, test-rust]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Check required CI outcomes
         run: |
-          if [ "${{ needs.scope.result }}" != "success" ]; then
-            echo "scope job failed (${{ needs.scope.result }})" >&2
-            exit 1
-          fi
-          if [ "${{ needs.test.result }}" != "success" ] && [ "${{ needs.test.result }}" != "skipped" ]; then
-            echo "test job failed (${{ needs.test.result }})" >&2
-            exit 1
-          fi
-          echo "All required CI checks passed (scope=${{ needs.scope.result }}, test=${{ needs.test.result }})."
+          for pair in \
+            "scope:${{ needs.scope.result }}:strict" \
+            "test:${{ needs.test.result }}:allow-skip" \
+            "test-k8s-go:${{ needs.test-k8s-go.result }}:allow-skip" \
+            "test-rust:${{ needs.test-rust.result }}:allow-skip"; do
+            name="${pair%%:*}"
+            rest="${pair#*:}"
+            res="${rest%%:*}"
+            mode="${rest#*:}"
+            if [ "$mode" = "strict" ] && [ "$res" != "success" ]; then
+              echo "$name failed ($res)" >&2
+              exit 1
+            fi
+            if [ "$mode" = "allow-skip" ] && [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "$name failed ($res)" >&2
+              exit 1
+            fi
+          done
+          echo "All required CI checks passed."
