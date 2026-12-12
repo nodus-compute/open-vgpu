@@ -53,15 +53,30 @@ This installs:
 ## Extension Plugins & NodusPulse SHM Alignment
 
 - **Extension plugins (`interpose.pluginsHostDir`)**: defaults to
-  `/var/lib/open-vgpu/plugins`. When present on the node, both the classic
-  Device Plugin and the DRA driver bind-mount it read-only at
-  `/var/lib/open-vgpu/plugins` inside workload pods so external `nodus_ext_v1`
-  plugins staged on the node are visible with zero pod changes.
+  `/var/lib/open-vgpu/plugins`. When that directory exists on the node, both
+  the classic Device Plugin and the DRA driver bind-mount it **read-only** at
+  `/var/lib/open-vgpu/plugins` inside workload pods. Staging files in this
+  directory makes them readable inside pods; it does **not** automatically load
+  unverified plugins:
+  - **Programmatic host verification (recommended):** applications or embedders
+    linking `libopen_vgpu.so` install a cryptographic two-phase hook via
+    `nodus_ext_set_preverifier()` before calling `nodus_ext_load()`. On Linux,
+    `nodus_ext_load()` snapshots the DSO into an `F_ADD_SEALS`-sealed `memfd`,
+    verifies the sealed SHA-256 before `dlopen()` (Phase 1, `manifest == NULL`),
+    and cross-checks the live manifest against the same SHA-256 before `init()`
+    (Phase 2, `manifest != NULL`).
+  - **Interposer activation (`NODUS_EXT_PLUGINS`):** `libnodus_interpose.so`
+    reads colon-separated plugin paths from `NODUS_EXT_PLUGINS` and fails closed
+    by default—refusing to auto-load plugins unless a verifier/preverifier is
+    installed or the operator explicitly sets `NODUS_EXT_ALLOW_UNVERIFIED=1`
+    for local development.
 - **NodusPulse SHM (`NODUS_PULSE_SHM`)**: by default, co-located pods share
   file-backed SHM under `interpose.pulseDir` (`/run/nodus-pulse`). On Linux,
   POSIX `shm_open("/nodus_pulse_dra")` resolves to `/dev/shm/nodus_pulse_dra`;
-  set `--set interpose.pulseShmPath=/dev/shm/nodus_pulse_dra` to bind-mount
-  that exact file into workload pods when aligning with POSIX `/nodus_pulse_dra`.
+  when `--set interpose.pulseShmPath=/dev/shm/nodus_pulse_dra` is set, both
+  DaemonSets mount host `/dev/shm`, pre-create and initialize the 128-byte
+  `0666` `NodusPulse` SHM file on startup, and bind-mount only that single
+  file `rw` into workload pods.
 
 ## Values
 

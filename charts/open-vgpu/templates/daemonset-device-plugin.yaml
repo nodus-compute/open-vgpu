@@ -92,6 +92,10 @@ spec:
               readOnly: true
             - name: nodus-pulse
               mountPath: {{ .Values.interpose.pulseDir }}
+            {{- if hasPrefix "/dev/shm/" .Values.interpose.pulseShmPath }}
+            - name: host-dev-shm
+              mountPath: /dev/shm
+            {{- end }}
             {{- if .Values.interpose.pluginsHostDir }}
             - name: open-vgpu-plugins
               mountPath: {{ .Values.interpose.pluginsHostDir }}
@@ -109,6 +113,12 @@ spec:
           hostPath:
             path: {{ .Values.interpose.pulseDir }}
             type: DirectoryOrCreate
+        {{- if hasPrefix "/dev/shm/" .Values.interpose.pulseShmPath }}
+        - name: host-dev-shm
+          hostPath:
+            path: /dev/shm
+            type: Directory
+        {{- end }}
         {{- if .Values.interpose.pluginsHostDir }}
         - name: open-vgpu-plugins
           hostPath:

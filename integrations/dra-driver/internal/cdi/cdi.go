@@ -6,12 +6,14 @@
 package cdi
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -29,7 +31,73 @@ const (
 	// the host, the directory is bind-mounted read-only into workload pods.
 	DefaultPluginsHostDir      = "/var/lib/open-vgpu/plugins"
 	DefaultPluginsContainerDir = "/var/lib/open-vgpu/plugins"
+
+	pulseSHMSize    = 128
+	pulseMagic      = uint32(0x4E444350) // "NDCP"
+	pulseABIVersion = uint32(2)
 )
+
+// EnsurePulseSHMFile pre-creates and initializes the 128-byte NodusPulse SHM
+// file (mode 0666, valid header) on startup so single-file OCI/CDI bind mounts
+// (such as /dev/shm/nodus_pulse_dra) never fail with ENOENT or EISDIR.
+// Existing live SHM files with valid magic are preserved without clobbering.
+func EnsurePulseSHMFile(pulsePath string) error {
+	if pulsePath == "" {
+		return nil
+	}
+	filePath := pulsePath
+	if strings.HasPrefix(filePath, "/") && strings.Index(filePath[1:], "/") < 0 {
+		// Single-segment POSIX shm_open name (e.g. "/nodus_pulse_dra") -> /dev/shm/<name>
+		filePath = "/dev/shm" + filePath
+	}
+	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
+		return fmt.Errorf("create pulse SHM parent dir: %w", err)
+	}
+	f, err := os.OpenFile(filePath, os.O_RDWR|os.O_CREATE, 0o666)
+	if err != nil {
+		return fmt.Errorf("open pulse SHM file %s: %w", filePath, err)
+	}
+	defer f.Close()
+	if err := os.Chmod(filePath, 0o666); err != nil {
+		return fmt.Errorf("chmod 0666 pulse SHM file %s: %w", filePath, err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("flock pulse SHM file %s: %w", filePath, err)
+	}
+	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("stat pulse SHM file %s: %w", filePath, err)
+	}
+	needsInit := info.Size() < pulseSHMSize
+	if !needsInit {
+		var hdr [16]byte
+		if _, err := f.ReadAt(hdr[:], 0); err != nil {
+			return fmt.Errorf("read pulse SHM header %s: %w", filePath, err)
+		}
+		magic := binary.LittleEndian.Uint32(hdr[8:12])
+		if magic == 0 {
+			needsInit = true
+		}
+	}
+	if needsInit {
+		var rec [pulseSHMSize]byte
+		binary.LittleEndian.PutUint64(rec[0:8], 2)               // seq = 2 (even, initialized)
+		binary.LittleEndian.PutUint32(rec[8:12], pulseMagic)     // magic = "NDCP"
+		binary.LittleEndian.PutUint32(rec[12:16], pulseABIVersion) // version = 2
+		if err := f.Truncate(pulseSHMSize); err != nil {
+			return fmt.Errorf("truncate pulse SHM file %s: %w", filePath, err)
+		}
+		if _, err := f.WriteAt(rec[:], 0); err != nil {
+			return fmt.Errorf("write pulse SHM header %s: %w", filePath, err)
+		}
+		if err := f.Sync(); err != nil {
+			return fmt.Errorf("sync pulse SHM file %s: %w", filePath, err)
+		}
+	}
+	return nil
+}
 
 // Spec describes the NodusBind runtime configuration for one prepared claim.
 type Spec struct {

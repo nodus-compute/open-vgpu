@@ -145,3 +145,42 @@ func TestWriteMountsPluginsDirAndDevShmPulseFile(t *testing.T) {
 		t.Fatalf("expected plugins dir read-only mount, got %v", mounts)
 	}
 }
+
+func TestEnsurePulseSHMFileCreatesAndPreserves(t *testing.T) {
+	dir := t.TempDir()
+	shmPath := filepath.Join(dir, "nodus_pulse_dra")
+
+	if err := EnsurePulseSHMFile(shmPath); err != nil {
+		t.Fatalf("EnsurePulseSHMFile failed: %v", err)
+	}
+	info, err := os.Stat(shmPath)
+	if err != nil {
+		t.Fatalf("stat pulse SHM: %v", err)
+	}
+	if info.Size() != 128 {
+		t.Fatalf("expected 128-byte SHM file, got %d", info.Size())
+	}
+	if info.Mode().Perm() != 0o666 {
+		t.Fatalf("expected mode 0666, got %04o", info.Mode().Perm())
+	}
+	raw, err := os.ReadFile(shmPath)
+	if err != nil {
+		t.Fatalf("read pulse SHM: %v", err)
+	}
+	if raw[0] != 2 || raw[8] != 0x50 || raw[9] != 0x43 || raw[10] != 0x44 || raw[11] != 0x4E || raw[12] != 2 {
+		t.Fatalf("unexpected pulse SHM header bytes: %x", raw[:16])
+	}
+
+	// Pre-existing 0-byte file must also be initialized cleanly.
+	zeroPath := filepath.Join(dir, "zero.shm")
+	if err := os.WriteFile(zeroPath, nil, 0o600); err != nil {
+		t.Fatalf("create 0-byte file: %v", err)
+	}
+	if err := EnsurePulseSHMFile(zeroPath); err != nil {
+		t.Fatalf("EnsurePulseSHMFile on 0-byte file failed: %v", err)
+	}
+	zinfo, err := os.Stat(zeroPath)
+	if err != nil || zinfo.Size() != 128 || zinfo.Mode().Perm() != 0o666 {
+		t.Fatalf("expected 128B 0666 after 0-byte init, got size=%d mode=%v err=%v", zinfo.Size(), zinfo.Mode().Perm(), err)
+	}
+}

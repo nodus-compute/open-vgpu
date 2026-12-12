@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <new>
 #include <string>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <thread>
@@ -179,16 +180,17 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
         }
     } else {
         if (create) {
-            /* Try atomic O_CREAT|O_EXCL first so a second create=1 caller never clobbers live SHM. */
-            fd = shm_open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0660);
+            /* Try atomic O_CREAT|O_EXCL first so a second create=1 caller never clobbers live SHM.
+             * Align to 0666 + fchmod so co-located non-root pods under different UIDs/GIDs can attach. */
+            fd = shm_open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0666);
             if (fd >= 0) {
                 created_new = true;
-                (void)fchmod(fd, 0660);
+                (void)fchmod(fd, 0666);
             } else if (errno == EEXIST) {
-                fd = shm_open(path.c_str(), O_RDWR, 0660);
+                fd = shm_open(path.c_str(), O_RDWR, 0666);
             }
         } else {
-            fd = shm_open(path.c_str(), O_RDWR, 0660);
+            fd = shm_open(path.c_str(), O_RDWR, 0666);
         }
     }
     if (fd < 0) {
@@ -204,11 +206,38 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
             return NODUS_ERR_IO;
         }
     } else {
-        /* Wait briefly if the creator has not yet completed ftruncate. */
         struct stat st{};
-        for (int tries = 0; tries < 50; ++tries) {
-            if (fstat(fd, &st) == 0 && static_cast<size_t>(st.st_size) >= sizeof(ShmRecord)) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        bool initialized_empty = false;
+        /* If opening an existing 0-byte regular file with create=1 (e.g. pre-created
+         * empty bind-mount target), take an exclusive flock, re-check st_size == 0,
+         * and initialize the 128-byte header safely instead of failing with NODUS_ERR_IO. */
+        if (create && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0) {
+            if (flock(fd, LOCK_EX) == 0) {
+                if (fstat(fd, &st) == 0 && st.st_size == 0) {
+                    if (ftruncate(fd, sizeof(ShmRecord)) == 0) {
+                        (void)fchmod(fd, 0666);
+                        void *init_map = mmap(nullptr, sizeof(ShmRecord),
+                                              PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+                        if (init_map != MAP_FAILED) {
+                            std::memset(init_map, 0, sizeof(ShmRecord));
+                            auto *r = reinterpret_cast<ShmRecord *>(init_map);
+                            r->version.store(NODUS_OPEN_VGPU_ABI_VERSION, std::memory_order_relaxed);
+                            r->seq.store(2ULL, std::memory_order_relaxed);
+                            r->magic.store(NODUS_PULSE_MAGIC, std::memory_order_release);
+                            munmap(init_map, sizeof(ShmRecord));
+                            initialized_empty = true;
+                        }
+                    }
+                }
+                (void)flock(fd, LOCK_UN);
+            }
+        }
+        if (!initialized_empty) {
+            /* Wait briefly if the creator has not yet completed ftruncate. */
+            for (int tries = 0; tries < 50; ++tries) {
+                if (fstat(fd, &st) == 0 && static_cast<size_t>(st.st_size) >= sizeof(ShmRecord)) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
         }
         if (fstat(fd, &st) != 0 || static_cast<size_t>(st.st_size) < sizeof(ShmRecord)) {
             close(fd);

@@ -113,6 +113,23 @@ func main() {
 		return
 	}
 
+	if *useInterpose {
+		if *pulseSHMPath != "" {
+			if err := plugin.EnsurePulseSHMFile(*pulseSHMPath); err != nil {
+				fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: pre-create pulse SHM failed:", err)
+				os.Exit(1)
+			}
+		} else if *pulseDir != "" {
+			for _, g := range gpus {
+				p := fmt.Sprintf("%s/gpu%d.shm", strings.TrimRight(*pulseDir, "/"), g.Index)
+				if err := plugin.EnsurePulseSHMFile(p); err != nil {
+					fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: pre-create pulse SHM failed:", err)
+					os.Exit(1)
+				}
+			}
+		}
+	}
+
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 

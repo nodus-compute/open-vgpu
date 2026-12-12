@@ -289,6 +289,11 @@ func main() {
 		byName[d.name] = d
 	}
 
+	if err := cdi.EnsurePulseSHMFile(*pulseSHMPath); err != nil {
+		logger.Error(err, "failed to pre-initialize NodusPulse SHM file", "path", *pulseSHMPath)
+		os.Exit(1)
+	}
+
 	perDeviceCaps := make([]uint64, len(gpus))
 	for i, g := range gpus {
 		perDeviceCaps[i] = (g.TotalMemoryMB - *reserveMB) * 1024 * 1024

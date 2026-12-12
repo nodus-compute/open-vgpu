@@ -2,17 +2,10 @@
  *
  * nodus_ext_v1 — Stable C11 Extension ABI for open-vgpu Plugin Host
  *
- * Enables zero-fork, runtime-dynamically-loaded (.so / .dylib) extensions to
- * plug into open-vgpu without any compile-time or link-time references from
- * open-vgpu to external or commercial plugins.
- *
- * Extension slots defined by ABI v1:
- *   - NODUS_EXT_SLOT_ATTESTED_SCRUB : Cryptographic scrub attestation hook
- *   - NODUS_EXT_SLOT_KV_STREAM      : Disaggregated KV / tensor streaming engine
- *   - NODUS_EXT_SLOT_ELASTIC_COMM   : Elastic collective fault-recovery engine
- *   - NODUS_EXT_SLOT_FLEET_ORCH     : Multi-node fleet orchestrator
- *   - NODUS_EXT_SLOT_ACCELERATOR    : Pillar-4 acceleration engine slot
- *   - NODUS_EXT_SLOT_HAL_BACKEND    : Additional cloud / RDMA / silicon HALs
+ * Synced bit-for-bit with nodus-compute/open-vgpu PR #41 for all v1.0 structs
+ * (nodus_ext_manifest_v1_t, 200B nodus_scrub_receipt_t, nodus_ext_host_api_v1_t
+ * prefix, nodus_ext_query_slot_checked, NODUS_API), while appending backward-
+ * compatible v1.1 neutral slot vtables & pre-dlopen verification hooks.
  */
 #ifndef NODUS_EXT_V1_H
 #define NODUS_EXT_V1_H
@@ -23,19 +16,36 @@
 extern "C" {
 #endif
 
-#define NODUS_EXT_ABI_MAGIC          0x4E444558U /* "NDEX" */
-#define NODUS_EXT_ABI_VERSION_MAJOR  1U
-#define NODUS_EXT_ABI_VERSION_MINOR  1U
-#define NODUS_EXT_ENTRYPOINT_SYMBOL  "nodus_ext_plugin_entry_v1"
+#define NODUS_EXT_ABI_MAGIC            0x4E444558U /* "NDEX" */
+#define NODUS_EXT_ABI_VERSION_MAJOR    1U
+#define NODUS_EXT_ABI_VERSION_MINOR    1U
+#define NODUS_EXT_ENTRYPOINT_SYMBOL    "nodus_ext_plugin_entry_v1"
 
-/* Forward declarations of opaque open-vgpu handles & structs passed across host ABI. */
+/* Forward declarations of opaque open-vgpu handles passed across host ABI. */
 typedef struct nodus_ctx*           nodus_ctx_t;
 typedef struct nodus_pulse*         nodus_pulse_t;
 typedef struct nodus_loom*          nodus_loom_t;
 typedef uint64_t                    nodus_loom_slab_id_t;
 typedef struct nodus_ext_handle*    nodus_ext_handle_t;
-struct nodus_loom_metrics;
-struct nodus_pulse_snapshot;
+
+/* Shared NodusPulse phase & snapshot types (binary-identical to open-vgpu PR #41). */
+typedef enum nodus_pulse_phase {
+    NODUS_PULSE_IDLE    = 0,
+    NODUS_PULSE_DECODE  = 1,
+    NODUS_PULSE_PREFILL = 2
+} nodus_pulse_phase_t;
+
+typedef struct nodus_pulse_snapshot {
+    uint64_t seq;
+    uint32_t prefill_active;
+    uint32_t decode_active;
+    uint32_t ttft_ewma_us;
+    uint32_t tpot_ewma_us;
+    uint32_t tpot_slo_us;
+    uint32_t ttft_slo_us;
+    uint64_t last_update_ns;
+    nodus_pulse_phase_t phase;
+} nodus_pulse_snapshot_t;
 
 /* Generic extension slot identifiers (vendor- and license-neutral). */
 typedef enum nodus_ext_slot_kind {
@@ -59,7 +69,7 @@ enum nodus_ext_cap_bits {
     NODUS_EXT_CAP_HAL_BACKEND    = (1ULL << 5)
 };
 
-/* Signed plugin manifest inspected by the host before plugin init(). */
+/* Signed plugin manifest inspected by the host after pre-dlopen signature verification. */
 typedef struct nodus_ext_manifest_v1 {
     uint32_t magic;                  /* Must equal NODUS_EXT_ABI_MAGIC */
     uint16_t abi_major;              /* Must equal NODUS_EXT_ABI_VERSION_MAJOR */
@@ -70,18 +80,23 @@ typedef struct nodus_ext_manifest_v1 {
     char     plugin_version[32];     /* SemVer string */
     char     license[32];            /* License tag (e.g., "Apache-2.0", "Commercial") */
     uint64_t capabilities_mask;      /* Bitmask of nodus_ext_cap_bits */
-    uint8_t  digest_sha256[32];      /* Optional manifest/payload SHA-256 */
-    uint8_t  signature[64];          /* Optional Ed25519 signature */
-    uint32_t sig_len;                /* 0 if unsigned, 64 for Ed25519 */
+    uint8_t  digest_sha256[32];      /* Optional manifest digest (NEVER trusted as host binary SHA-256) */
+    uint8_t  signature[64];          /* Reserved / detached .sig carries Ed25519 signature */
+    uint32_t sig_len;                /* 0 for unsigned/detached .sig, 64 for embedded Ed25519 */
 } nodus_ext_manifest_v1_t;
 
-/* Neutral scrub receipt layout shared between NodusLoom and attested scrub plugins. */
-#define NODUS_SCRUB_RECEIPT_MAGIC 0x4E444154U /* "NDAT" */
+/* ============================================================================
+ * Slot 1: Cryptographic Scrub Receipt & Vtable (NODUS_EXT_SLOT_ATTESTED_SCRUB)
+ * Frozen 200-byte v1 receipt matches open-vgpu PR #41 bit-for-bit!
+ * Extended v2 receipt binds dev_va, slab_id, and 128-bit anti-replay nonce.
+ * ============================================================================ */
+#define NODUS_SCRUB_RECEIPT_MAGIC    0x4E444154U /* "NDAT" */
+#define NODUS_SCRUB_RECEIPT_V2_MAGIC 0x4E444132U /* "NDA2" */
 
 enum nodus_scrub_sig_scheme {
-    NODUS_SCRUB_SIG_NONE          = 0, /* Local unattested HAL zero-scrub */
-    NODUS_SCRUB_SIG_ED25519       = 1, /* OpenSSL 3 Ed25519 signature */
-    NODUS_SCRUB_SIG_SHA256_KEYED  = 2  /* Portable SHA-256 keyed attestation */
+    NODUS_SCRUB_SIG_NONE              = 0, /* Local unverified HAL zero-scrub */
+    NODUS_SCRUB_SIG_ED25519           = 1, /* RFC 8032 Ed25519 signature (OpenSSL 3) */
+    NODUS_SCRUB_SIG_SHA256_KEYED      = 2  /* Deprecated insecure scheme: always rejected */
 };
 
 typedef struct nodus_scrub_receipt {
@@ -101,44 +116,283 @@ typedef struct nodus_scrub_receipt {
     uint32_t sig_scheme;
 } nodus_scrub_receipt_t;
 
-/* Slot 1: Attested scrub extension vtable (implemented by compliance/attestation plugins). */
+/* Extended v2 scrub receipt binding dev_va, slab_id, and 128-bit caller/CSPRNG nonce. */
+typedef struct nodus_scrub_receipt_v2 {
+    uint32_t struct_size;            /* Must equal sizeof(nodus_scrub_receipt_v2_t) */
+    uint32_t magic;                  /* Must equal NODUS_SCRUB_RECEIPT_V2_MAGIC */
+    nodus_scrub_receipt_t base;      /* Ed25519 signature over v2 canonical digest */
+    uint64_t dev_va;                 /* Bound scrubbed device virtual address */
+    uint64_t slab_id;                /* Bound NodusLoom slab ID (0 for raw VA scrub) */
+    uint8_t  nonce[16];              /* Bound 128-bit caller/enclave anti-replay nonce */
+} nodus_scrub_receipt_v2_t;
+
+typedef struct nodus_loom_metrics {
+    uint64_t va_before;
+    uint64_t va_after;
+    size_t   slab_bytes;
+    double   spill_total_ms;
+    double   spill_dma_ms;
+    double   spill_crc_ms;
+    double   spill_scrub_ms;
+    double   spill_vmm_ms;
+    double   spill_gbps;
+    double   restore_total_ms;
+    double   restore_vmm_ms;
+    double   restore_dma_ms;
+    double   restore_crc_ms;
+    double   restore_gbps;
+    uint32_t same_va_preserved;
+    uint32_t crc_bit_exact;
+    nodus_scrub_receipt_t scrub_receipt;
+} nodus_loom_metrics_t;
+
 typedef struct nodus_ext_scrub_vtable_v1 {
     uint32_t struct_size;
     nodus_status_t (*scrub_and_attest)(nodus_ctx_t ctx, uint64_t dev_va, size_t size_bytes,
                                        nodus_scrub_receipt_t *out_receipt);
     nodus_status_t (*verify_receipt)(const nodus_scrub_receipt_t *receipt);
+    /* Backward-compatible v1.1 appended slots (checked via struct_size) */
+    nodus_status_t (*verify_receipt_with_key)(const nodus_scrub_receipt_t *receipt,
+                                              const uint8_t expected_pubkey[32]);
+    nodus_status_t (*scrub_and_attest_v2)(nodus_ctx_t ctx, uint64_t dev_va, size_t size_bytes,
+                                          uint64_t slab_id, const uint8_t nonce[16],
+                                          nodus_scrub_receipt_v2_t *out_receipt);
+    nodus_status_t (*verify_receipt_v2)(const nodus_scrub_receipt_v2_t *receipt,
+                                        const uint8_t expected_pubkey[32]);
+    nodus_status_t (*get_signer_pubkey)(uint8_t out_pubkey[32]);
+    nodus_status_t (*set_signing_key)(const uint8_t priv_seed[32]);
+    nodus_status_t (*project_v1_from_v2)(const nodus_scrub_receipt_v2_t *receipt_v2,
+                                         nodus_scrub_receipt_t *out_v1);
 } nodus_ext_scrub_vtable_v1_t;
 
-/* Slot 2: Disaggregated KV / tensor streaming extension vtable (neutral ABI v1.1). */
+/* ============================================================================
+ * Slot 2: Layer-Overlapped KV Streaming Vtable (NODUS_EXT_SLOT_KV_STREAM)
+ * ============================================================================ */
+#define NODUS_KV_FRAME_MAGIC 0x4E444B32U /* "NDK2" */
+
+typedef enum nodus_kv_stream_mode {
+    NODUS_KV_STREAM_OVERLAPPED_P2P = 0,
+    NODUS_KV_STREAM_BULK_P2P       = 1,
+    NODUS_KV_STREAM_STAGED_DMA     = 2,
+    NODUS_KV_STREAM_NDKV2_WIRE     = 3
+} nodus_kv_stream_mode_t;
+
+typedef struct nodus_kv_stream_layer_timing {
+    uint32_t layer_id;
+    size_t   bytes;
+    double   enqueue_us;
+    double   copy_start_ms_from_anchor;
+    double   copy_end_ms_from_anchor;
+    double   arrival_relative_to_prefill_end_ms;
+} nodus_kv_stream_layer_timing_t;
+
+typedef struct nodus_kv_stream_metrics {
+    uint32_t num_layers;
+    uint32_t early_arrival_layers;
+    size_t   total_bytes;
+    double   union_transfer_ms;
+    double   effective_bw_gbps;
+    double   post_prefill_stall_ms;
+} nodus_kv_stream_metrics_t;
+
+typedef struct nodus_kv_frame_header {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t dtype;
+    uint32_t request_id;
+    uint32_t layer_id;
+    uint64_t payload_bytes;
+    uint32_t crc32c;
+    uint32_t reserved;
+} nodus_kv_frame_header_t;
+
+typedef struct nodus_kv_stream* nodus_kv_stream_t;
+
 typedef struct nodus_ext_kv_stream_vtable_v1 {
     uint32_t struct_size;
-    nodus_status_t (*stream_open)(nodus_ctx_t ctx, uint32_t peer_device, void **out_stream);
-    void           (*stream_close)(void *stream);
-    nodus_status_t (*stream_push)(void *stream, uint64_t src_va, uint64_t dst_va,
-                                  size_t size_bytes, void *native_stream);
-    nodus_status_t (*stream_sync)(void *stream);
+    uint32_t abi_version;
+    const char *name;
+    nodus_status_t (*create)(nodus_ctx_t src_ctx, nodus_ctx_t dst_ctx,
+                             uint32_t num_layers, uint32_t dma_lanes,
+                             nodus_kv_stream_mode_t mode, nodus_kv_stream_t *out_stream);
+    void           (*destroy)(nodus_kv_stream_t stream);
+    nodus_status_t (*begin_request)(nodus_kv_stream_t stream,
+                                    void *producer_native_stream,
+                                    void *consumer_native_stream);
+    nodus_status_t (*submit_layer)(nodus_kv_stream_t stream, uint32_t layer_id,
+                                   uint64_t src_va, uint64_t dst_va, size_t bytes);
+    nodus_status_t (*mark_prefill_done)(nodus_kv_stream_t stream);
+    nodus_status_t (*wait_layer)(nodus_kv_stream_t stream, uint32_t layer_id);
+    nodus_status_t (*finish_request)(nodus_kv_stream_t stream,
+                                     nodus_kv_stream_metrics_t *out_metrics,
+                                     nodus_kv_stream_layer_timing_t *out_layers,
+                                     uint32_t max_layers);
+    nodus_status_t (*frame_encode)(uint32_t request_id, uint32_t layer_id,
+                                   nodus_dtype_t dtype,
+                                   const void *payload, size_t payload_bytes,
+                                   void *out_frame, size_t frame_cap,
+                                   size_t *out_frame_bytes);
+    nodus_status_t (*frame_decode)(const void *frame, size_t frame_bytes,
+                                   nodus_kv_frame_header_t *out_hdr,
+                                   const void **out_payload);
 } nodus_ext_kv_stream_vtable_v1_t;
 
-/* Slot 3: Elastic collective fault-recovery extension vtable (neutral ABI v1.1). */
-typedef struct nodus_ext_elastic_comm_vtable_v1 {
-    uint32_t struct_size;
-    nodus_status_t (*domain_create)(nodus_ctx_t ctx, uint32_t rank, uint32_t world_size,
-                                    void **out_domain);
-    void           (*domain_destroy)(void *domain);
-    nodus_status_t (*domain_abort)(void *domain);
-    nodus_status_t (*domain_reconfigure)(void *domain, uint32_t new_rank,
-                                         uint32_t new_world_size);
-} nodus_ext_elastic_comm_vtable_v1_t;
+/* ============================================================================
+ * Slot 3: Fault-Healing Collective Vtable (NODUS_EXT_SLOT_ELASTIC_COMM)
+ * ============================================================================ */
+typedef enum nodus_comm_recover_mode {
+    NODUS_COMM_RECOVER_SHRINK_IN_PLACE = 0,
+    NODUS_COMM_RECOVER_HOT_STANDBY     = 1
+} nodus_comm_recover_mode_t;
 
-/* Slot 4: Multi-node fleet orchestrator extension vtable (neutral ABI v1.1). */
-typedef struct nodus_ext_fleet_orch_vtable_v1 {
-    uint32_t struct_size;
-    nodus_status_t (*heartbeat)(nodus_ctx_t ctx, nodus_pulse_t bus, uint64_t now_ns);
-    nodus_status_t (*advise_placement)(nodus_ctx_t ctx, uint64_t req_bytes,
-                                       uint32_t *out_device_index);
-} nodus_ext_fleet_orch_vtable_v1_t;
+typedef struct nodus_comm_recover_report {
+    uint64_t restored_generation;
+    uint64_t discarded_generation;
+    uint32_t old_world_size;
+    uint32_t new_world_size;
+    double   detect_ms;
+    double   abort_ms;
+    double   rebind_ms;
+    double   state_restore_ms;
+    double   total_recovery_ms;
+    uint32_t crc_verified;
+    uint32_t async_abort_dispatched;
+} nodus_comm_recover_report_t;
 
-/* Slot 5: Pillar-4 Acceleration Engine extension vtable (implemented by accelerator plugins). */
+typedef struct nodus_comm_domain* nodus_comm_domain_t;
+
+typedef struct nodus_ext_comm_vtable_v1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    const char *name;
+    nodus_status_t (*create)(nodus_ctx_t ctx, uint32_t rank, uint32_t world_size,
+                             size_t max_state_bytes, nodus_comm_domain_t *out_dom);
+    void           (*destroy)(nodus_comm_domain_t dom);
+    nodus_status_t (*bind_comm)(nodus_comm_domain_t dom, const uint8_t unique_id[128],
+                                uint32_t rank, uint32_t world_size);
+    nodus_status_t (*stage_standby_comm)(nodus_comm_domain_t dom,
+                                         const uint8_t unique_id[128],
+                                         uint32_t rank, uint32_t world_size);
+    nodus_status_t (*commit_generation)(nodus_comm_domain_t dom, uint64_t generation,
+                                        uint64_t dev_state_va, size_t state_bytes,
+                                        double *out_snapshot_ms);
+    nodus_status_t (*begin_uncommitted)(nodus_comm_domain_t dom, uint64_t generation);
+    nodus_status_t (*allreduce)(nodus_comm_domain_t dom, uint64_t send_va,
+                                uint64_t recv_va, size_t count, nodus_dtype_t dtype,
+                                nodus_reduce_op_t op);
+    nodus_status_t (*recover_on_fault)(nodus_comm_domain_t dom, nodus_comm_recover_mode_t mode,
+                                       uint64_t dev_state_va, size_t state_bytes,
+                                       double detect_elapsed_ms,
+                                       nodus_comm_recover_report_t *out_report);
+    nodus_status_t (*wait_background_aborts)(nodus_comm_domain_t dom,
+                                             uint32_t *out_completed_aborts);
+} nodus_ext_comm_vtable_v1_t;
+
+/* ============================================================================
+ * Slot 4: Multi-Node Fleet Scheduler Vtable (NODUS_EXT_SLOT_FLEET_ORCH)
+ * ============================================================================ */
+typedef enum nodus_fleet_priority {
+    NODUS_FLEET_PRIO_BRONZE = 0,
+    NODUS_FLEET_PRIO_SILVER = 1,
+    NODUS_FLEET_PRIO_GOLD   = 2
+} nodus_fleet_priority_t;
+
+typedef enum nodus_fleet_job_state {
+    NODUS_FLEET_JOB_PENDING   = 0,
+    NODUS_FLEET_JOB_RUNNING   = 1,
+    NODUS_FLEET_JOB_SPILLED   = 2,
+    NODUS_FLEET_JOB_COMPLETED = 3
+} nodus_fleet_job_state_t;
+
+typedef struct nodus_fleet_tenant_spec {
+    uint32_t tenant_id;
+    char     name[48];
+    nodus_fleet_priority_t priority;
+    uint32_t weight;
+    uint32_t min_cu_pct;
+    uint32_t max_cu_pct;
+    uint64_t mem_quota_bytes;
+    uint64_t mem_burst_bytes;
+} nodus_fleet_tenant_spec_t;
+
+typedef struct nodus_fleet_gang_job_spec {
+    uint32_t job_id;
+    uint32_t tenant_id;
+    uint32_t gang_size;
+    uint32_t cu_pct_per_dev;
+    uint64_t mem_bytes_per_dev;
+    uint32_t preemptible;
+    union {
+        nodus_loom_t loom;
+        nodus_loom_t pager;
+    };
+    nodus_loom_slab_id_t slab_id;
+    const nodus_loom_t         *dev_looms;
+    const nodus_loom_slab_id_t *dev_slab_ids;
+} nodus_fleet_gang_job_spec_t;
+
+typedef struct nodus_fleet_reclaim_report {
+    uint32_t preempted_jobs;
+    uint32_t killed_jobs;
+    uint64_t reclaimed_bytes;
+    double   reclaim_ms;
+    double   scrub_ms;
+    uint32_t all_same_va_preserved;
+    uint32_t all_scrub_attested;
+} nodus_fleet_reclaim_report_t;
+
+typedef struct nodus_fleet_snapshot {
+    uint32_t num_devices;
+    uint32_t active_tenants;
+    uint32_t running_jobs;
+    uint32_t spilled_jobs;
+    uint32_t pending_gang_jobs;
+    uint64_t total_mem_bytes;
+    uint64_t allocated_mem_bytes;
+    uint64_t spilled_mem_bytes;
+    uint32_t granted_cu_pct_sum;
+    double   jains_fairness_index;
+    uint64_t total_reclaims;
+    uint64_t total_kills;
+} nodus_fleet_snapshot_t;
+
+typedef struct nodus_fleet_ctrl* nodus_fleet_ctrl_t;
+
+typedef struct nodus_ext_fleet_vtable_v1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    const char *name;
+    nodus_status_t (*create)(nodus_ctx_t *ctxs, uint32_t num_devices,
+                             nodus_pulse_t bus, nodus_fleet_ctrl_t *out_ctrl);
+    void           (*destroy)(nodus_fleet_ctrl_t ctrl);
+    nodus_status_t (*register_tenant)(nodus_fleet_ctrl_t ctrl,
+                                      const nodus_fleet_tenant_spec_t *spec);
+    nodus_status_t (*submit_gang_job)(nodus_fleet_ctrl_t ctrl,
+                                      const nodus_fleet_gang_job_spec_t *spec,
+                                      nodus_fleet_reclaim_report_t *out_reclaim);
+    nodus_status_t (*complete_job)(nodus_fleet_ctrl_t ctrl, uint32_t job_id,
+                                   uint32_t *out_restored_jobs);
+    nodus_status_t (*trigger_memory_surge)(nodus_fleet_ctrl_t ctrl, uint32_t gold_tenant_id,
+                                           uint64_t surge_bytes,
+                                           nodus_fleet_reclaim_report_t *out_report);
+    nodus_status_t (*release_memory_surge)(nodus_fleet_ctrl_t ctrl, uint32_t gold_tenant_id,
+                                           uint32_t *out_restored_jobs);
+    nodus_status_t (*rebalance)(nodus_fleet_ctrl_t ctrl, nodus_pulse_phase_t phase);
+    nodus_status_t (*get_tenant_share)(nodus_fleet_ctrl_t ctrl, uint32_t tenant_id,
+                                       uint32_t *out_cu_pct, uint64_t *out_mem_bytes);
+    nodus_status_t (*get_job_state)(nodus_fleet_ctrl_t ctrl, uint32_t job_id,
+                                    nodus_fleet_job_state_t *out_state);
+    nodus_status_t (*get_snapshot)(nodus_fleet_ctrl_t ctrl, nodus_fleet_snapshot_t *out_snap);
+    nodus_status_t (*trigger_memory_surge_on_device)(nodus_fleet_ctrl_t ctrl, uint32_t gold_tenant_id,
+                                                     uint32_t dev_idx, uint64_t surge_bytes,
+                                                     nodus_fleet_reclaim_report_t *out_report);
+    nodus_status_t (*release_memory_surge_on_device)(nodus_fleet_ctrl_t ctrl, uint32_t gold_tenant_id,
+                                                     uint32_t dev_idx, uint32_t *out_restored_jobs);
+} nodus_ext_fleet_vtable_v1_t;
+
+/* ============================================================================
+ * Slot 5: Pillar-4 Acceleration Engine Vtable (NODUS_EXT_SLOT_ACCELERATOR)
+ * ============================================================================ */
 typedef enum nodus_accel_op_kind {
     NODUS_ACCEL_OP_GEMV_BF16      = 0,
     NODUS_ACCEL_OP_FUSED_MLP_SILU = 1,
@@ -189,6 +443,7 @@ typedef struct nodus_ext_accel_vtable_v1 {
     nodus_status_t (*dispatch_gemv)(nodus_ctx_t ctx, const nodus_accel_gemv_desc_v1_t *desc);
     nodus_status_t (*dispatch_fused_mlp)(nodus_ctx_t ctx, const nodus_accel_fused_mlp_desc_v1_t *desc);
     nodus_status_t (*get_stats)(nodus_accel_stats_v1_t *out_stats);
+    const void*    (*query_extension)(const char *ext_name);
 } nodus_ext_accel_vtable_v1_t;
 
 /* Host API table passed by open-vgpu into every loaded nodus_ext_v1 plugin. */
@@ -217,13 +472,14 @@ typedef struct nodus_ext_host_api_v1 {
     void     (*sha256_host)(const void *data, size_t len, uint8_t out[32]);
     uint64_t (*monotonic_ns)(void);
 
-    /* ABI v1.1 additions (appended for binary compatibility with v1.0 plugins;
-     * lets RTLD_LOCAL plugins invoke NodusLoom & NodusPulse without RTLD_DEFAULT). */
+    /* Backward-compatible v1.1 appended host hooks (checked via struct_size) */
     nodus_status_t (*loom_spill_slab)(nodus_loom_t loom, nodus_loom_slab_id_t id,
-                                      struct nodus_loom_metrics *out_metrics);
+                                      nodus_loom_metrics_t *out_metrics);
     nodus_status_t (*loom_restore_slab)(nodus_loom_t loom, nodus_loom_slab_id_t id,
-                                        struct nodus_loom_metrics *out_metrics);
-    nodus_status_t (*pulse_read)(nodus_pulse_t bus, struct nodus_pulse_snapshot *out_snap);
+                                        nodus_loom_metrics_t *out_metrics);
+    nodus_status_t (*pulse_read)(nodus_pulse_t bus, nodus_pulse_snapshot_t *out_snap);
+    nodus_status_t (*loom_get_scrub_receipt_v2)(nodus_loom_t loom, nodus_loom_slab_id_t id,
+                                                nodus_scrub_receipt_v2_t *out_receipt);
 } nodus_ext_host_api_v1_t;
 
 /* Plugin descriptor returned by `nodus_ext_plugin_entry_v1()`. */
@@ -235,46 +491,47 @@ typedef struct nodus_ext_plugin_v1 {
 
 typedef const nodus_ext_plugin_v1_t* (*nodus_ext_entry_v1_fn)(void);
 
-/* Two-phase manifest / signature verification hook installed by the embedder or operator.
- *
- * nodus_ext_load() invokes this callback TWICE for every plugin:
- *   Phase 1 (pre-dlopen, manifest == NULL):
- *     Called BEFORE dlopen(plugin_path, ...) so the verifier can inspect the on-disk
- *     path, permissions, SHA-256 digest, or detached signature before any ELF
- *     .init_array constructors execute. Returning non-NODUS_OK aborts loading
- *     without calling dlopen().
- *   Phase 2 (post-dlopen, manifest != NULL):
- *     Called AFTER dlopen() and structural manifest validation (or synthetic HAL
- *     manifest construction for nodus_bind_hal_vtable_v1 DSOs), and BEFORE
- *     plugin->init() or nodus_bind_register(). Returning non-NODUS_OK unloads
- *     the DSO and aborts activation.
+/* Legacy two-phase manifest / signature verification hook installed by the embedder.
+ * Prefer nodus_ext_set_preverifier() as the canonical TOCTOU-free two-phase API.
+ *   Phase 1 (pre-dlopen, manifest == NULL): verify on-disk file & detached .sig
+ *     BEFORE dlopen() (host additionally checks on-disk SHA-256 against the sealed
+ *     memfd snapshot immediately before and after this call to fail closed on TOCTOU).
+ *   Phase 2 (post-dlopen, manifest != NULL): cross-check live plugin manifest fields
+ *     against the verified .sig envelope BEFORE plugin->init() or HAL registration.
+ * NEVER trust binary hashes carried inside the untrusted manifest struct!
  */
 typedef nodus_status_t (*nodus_ext_verifier_fn)(const char *plugin_path,
                                                 const nodus_ext_manifest_v1_t *manifest,
                                                 void *user_ctx);
 
-/* Pre-dlopen sealed-snapshot verification hook (ABI v1.1).
+/* Canonical TOCTOU-free two-phase preverifier hook (ABI v1.1).
  *
- * On Linux, nodus_ext_load() snapshots the plugin DSO into an immutable,
+ * On Linux, nodus_ext_load() snapshots plugin_path into an immutable,
  * kernel-sealed memfd (F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL),
- * computes its SHA-256 digest, and invokes this callback BEFORE calling
- * dlopen("/proc/self/fd/<sealed_fd>", RTLD_NOW | RTLD_LOCAL). This eliminates
- * path TOCTOU races and prevents unverified ELF .init_array execution.
- * Returning non-NODUS_OK aborts loading without calling dlopen().
+ * computes its SHA-256 digest (binary_sha256), and invokes this hook TWICE:
+ *   Phase 1 (pre-dlopen, manifest == NULL):
+ *     Verify binary_sha256 & detached signature BEFORE dlopen("/proc/self/fd/<mfd>")
+ *     so untrusted ELF .init_array constructors never execute.
+ *   Phase 2 (post-dlopen, manifest != NULL):
+ *     Cross-check live plugin manifest fields against the SAME sealed binary_sha256
+ *     BEFORE plugin->init() executes (zero TOCTOU).
+ * Return 0 (NODUS_OK) to allow, non-zero to reject with NODUS_ERR_VERIFY.
  */
-typedef nodus_status_t (*nodus_ext_preverifier_fn)(const char *plugin_path,
-                                                   int sealed_fd,
-                                                   const uint8_t file_sha256[32],
-                                                   size_t file_size,
-                                                   void *user_ctx);
+typedef int (*nodus_ext_preverify_fn)(const char *plugin_path,
+                                      const uint8_t binary_sha256[32],
+                                      const nodus_ext_manifest_v1_t *manifest,
+                                      void *user_ctx);
 
-/* Host-side plugin lifecycle API (exported by open-vgpu). */
+/* Plugin entrypoint exported by every nodus_ext_v1 DSO. */
+NODUS_API const nodus_ext_plugin_v1_t* nodus_ext_plugin_entry_v1(void);
+
+/* Host-side plugin lifecycle API (exported by open-vgpu, synced with open-vgpu PR #41). */
 NODUS_API nodus_status_t nodus_ext_set_verifier(nodus_ext_verifier_fn fn, void *user_ctx);
-NODUS_API nodus_status_t nodus_ext_set_preverifier(nodus_ext_preverifier_fn fn, void *user_ctx);
+NODUS_API void           nodus_ext_set_preverifier(nodus_ext_preverify_fn fn, void *user_ctx);
 NODUS_API nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle);
 NODUS_API nodus_status_t nodus_ext_unload(nodus_ext_handle_t handle);
 NODUS_API nodus_status_t nodus_ext_get_manifest(nodus_ext_handle_t handle,
-                                      nodus_ext_manifest_v1_t *out_manifest);
+                                                nodus_ext_manifest_v1_t *out_manifest);
 NODUS_API const void*    nodus_ext_query_slot(nodus_ext_slot_kind_t slot);
 NODUS_API const void*    nodus_ext_query_slot_checked(nodus_ext_slot_kind_t slot, uint32_t min_vtable_size);
 NODUS_API uint32_t       nodus_ext_loaded_count(void);

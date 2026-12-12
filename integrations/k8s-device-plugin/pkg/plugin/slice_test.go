@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,20 @@ func TestAllocatorMountsPluginsDirAndDevShmPulsePath(t *testing.T) {
 	}
 	if !sawPulse || !sawPlugins {
 		t.Fatalf("expected pulse file and read-only plugins mounts, got %+v", spec.Mounts)
+	}
+}
+
+func TestEnsurePulseSHMFileCreatesAndInitializes(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/nodus_pulse_dra"
+	if err := EnsurePulseSHMFile(p); err != nil {
+		t.Fatalf("EnsurePulseSHMFile failed: %v", err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatalf("stat pulse SHM: %v", err)
+	}
+	if info.Size() != 128 || info.Mode().Perm() != 0o666 {
+		t.Fatalf("expected 128B 0666 SHM file, got size=%d mode=%04o", info.Size(), info.Mode().Perm())
 	}
 }

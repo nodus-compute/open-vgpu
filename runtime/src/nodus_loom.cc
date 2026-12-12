@@ -61,6 +61,8 @@ struct SlabEntry {
     std::vector<uint32_t> lane_crcs{};
     uint32_t dma_chunks{1};
     uint32_t crc_lanes{1};
+    nodus_scrub_receipt_v2_t last_scrub_v2{};
+    bool has_scrub_v2{false};
 };
 
 }  // namespace
@@ -370,13 +372,30 @@ nodus_status_t nodus_loom_spill_slab(nodus_loom_t p, nodus_loom_slab_id_t id,
 
     /* 3. Zero-scrub BEFORE releasing physical backing (delegates to validated ext slot if loaded) */
     const uint64_t t_scrub0 = nodus::internal::monotonic_ns();
+    constexpr uint32_t kMinScrubV1Size =
+        static_cast<uint32_t>(offsetof(nodus_ext_scrub_vtable_v1_t, verify_receipt) +
+                              sizeof(((nodus_ext_scrub_vtable_v1_t *)0)->verify_receipt));
+    constexpr uint32_t kMinScrubV2Size =
+        static_cast<uint32_t>(offsetof(nodus_ext_scrub_vtable_v1_t, scrub_and_attest_v2) +
+                              sizeof(((nodus_ext_scrub_vtable_v1_t *)0)->scrub_and_attest_v2));
     const auto *scrub_ext = static_cast<const nodus_ext_scrub_vtable_v1_t *>(
-        nodus_ext_query_slot_checked(NODUS_EXT_SLOT_ATTESTED_SCRUB,
-                                     static_cast<uint32_t>(sizeof(nodus_ext_scrub_vtable_v1_t))));
+        nodus_ext_query_slot_checked(NODUS_EXT_SLOT_ATTESTED_SCRUB, kMinScrubV1Size));
     nodus_status_t sc_rc = NODUS_OK;
-    if (scrub_ext &&
-        scrub_ext->struct_size >= sizeof(nodus_ext_scrub_vtable_v1_t) &&
-        scrub_ext->scrub_and_attest) {
+    s.has_scrub_v2 = false;
+    if (scrub_ext && scrub_ext->struct_size >= kMinScrubV2Size && scrub_ext->scrub_and_attest_v2) {
+        nodus_scrub_receipt_v2_t r2{};
+        sc_rc = scrub_ext->scrub_and_attest_v2(p->ctx, s.va, s.size_bytes, s.id, nullptr, &r2);
+        if (sc_rc == NODUS_OK) {
+            s.last_scrub_v2 = r2;
+            s.has_scrub_v2 = true;
+            if (scrub_ext->struct_size >= sizeof(nodus_ext_scrub_vtable_v1_t) &&
+                scrub_ext->project_v1_from_v2) {
+                (void)scrub_ext->project_v1_from_v2(&r2, &m.scrub_receipt);
+            } else {
+                m.scrub_receipt = r2.base;
+            }
+        }
+    } else if (scrub_ext && scrub_ext->struct_size >= kMinScrubV1Size && scrub_ext->scrub_and_attest) {
         sc_rc = scrub_ext->scrub_and_attest(p->ctx, s.va, s.size_bytes, &m.scrub_receipt);
     } else {
         sc_rc = local_unattested_scrub(p->ctx, p->dma_tiers[0], s.va, s.size_bytes, &m.scrub_receipt);
@@ -515,6 +534,18 @@ nodus_status_t nodus_loom_restore_slab(nodus_loom_t p, nodus_loom_slab_id_t id,
                          : 0.0;
 
     if (out_metrics) *out_metrics = m;
+    return NODUS_OK;
+}
+
+nodus_status_t nodus_loom_get_scrub_receipt_v2(nodus_loom_t loom, nodus_loom_slab_id_t id,
+                                               nodus_scrub_receipt_v2_t *out_receipt) {
+    if (!loom || !out_receipt) return NODUS_ERR_INVALID;
+    std::lock_guard<std::mutex> lk(loom->mu);
+    auto it = loom->slabs.find(id);
+    if (it == loom->slabs.end() || !it->second.has_scrub_v2) {
+        return NODUS_ERR_NOT_FOUND;
+    }
+    *out_receipt = it->second.last_scrub_v2;
     return NODUS_OK;
 }
 

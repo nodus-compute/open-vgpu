@@ -114,9 +114,13 @@ $(BUILD_DIR)/test_open_vgpu_c11: tests/test_open_vgpu_c11.c $(STATIC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $< $(STATIC_LIB) -lstdc++ $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/test_open_vgpu_conformance: tests/test_open_vgpu_conformance.cc $(STATIC_LIB)
+$(BUILD_DIR)/libtest_ext_dummy.so: tests/test_ext_dummy_plugin.c include/nodus_ext_v1.h include/nodus_bind.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(CFLAGS) -shared $< -o $@
+
+$(BUILD_DIR)/test_open_vgpu_conformance: tests/test_open_vgpu_conformance.cc $(STATIC_LIB) $(BUILD_DIR)/libtest_ext_dummy.so
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -DNODUS_TEST_BUILD_DIR=\"$(BUILD_DIR)\" $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 # Mock vendor DSOs for cross-HAL dlopen ABI contract tests (NEVER physical silicon benchmarks).
 $(BUILD_DIR)/fake/libfake_amdhip64.so: tests/fake_drivers/fake_amdhip64.cc

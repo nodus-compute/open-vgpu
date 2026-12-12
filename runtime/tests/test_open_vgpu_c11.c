@@ -4,8 +4,28 @@
  */
 #include "nodus_open_vgpu.h"
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+
+/* Compile-time ABI layout assertions for Slots 2, 3, 4 vtables (C-SYNC-2) */
+_Static_assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) == 88, "Slot 2 kv_stream vtable must be 88B");
+_Static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, struct_size) == 0, "kv_stream struct_size offset");
+_Static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, abi_version) == 4, "kv_stream abi_version offset");
+_Static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, name) == 8, "kv_stream name offset");
+_Static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, create) == 16, "kv_stream create offset");
+
+_Static_assert(sizeof(nodus_ext_comm_vtable_v1_t) == 88, "Slot 3 comm vtable must be 88B");
+_Static_assert(offsetof(nodus_ext_comm_vtable_v1_t, struct_size) == 0, "comm struct_size offset");
+_Static_assert(offsetof(nodus_ext_comm_vtable_v1_t, abi_version) == 4, "comm abi_version offset");
+_Static_assert(offsetof(nodus_ext_comm_vtable_v1_t, name) == 8, "comm name offset");
+_Static_assert(offsetof(nodus_ext_comm_vtable_v1_t, create) == 16, "comm create offset");
+
+_Static_assert(sizeof(nodus_ext_fleet_vtable_v1_t) == 120, "Slot 4 fleet vtable must be 120B");
+_Static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, struct_size) == 0, "fleet struct_size offset");
+_Static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, abi_version) == 4, "fleet abi_version offset");
+_Static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, name) == 8, "fleet name offset");
+_Static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, create) == 16, "fleet create offset");
 
 int main(void) {
     /* 1. NodusBind registry + CPU reference HAL */
@@ -85,9 +105,10 @@ int main(void) {
     assert(nodus_ext_host_api()->loom_spill_slab != NULL);
     assert(nodus_ext_host_api()->loom_restore_slab != NULL);
     assert(nodus_ext_host_api()->pulse_read != NULL);
-    assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) > sizeof(uint32_t));
-    assert(sizeof(nodus_ext_elastic_comm_vtable_v1_t) > sizeof(uint32_t));
-    assert(sizeof(nodus_ext_fleet_orch_vtable_v1_t) > sizeof(uint32_t));
+    assert(nodus_ext_host_api()->loom_get_scrub_receipt_v2 != NULL);
+    assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) == 88);
+    assert(sizeof(nodus_ext_comm_vtable_v1_t) == 88);
+    assert(sizeof(nodus_ext_fleet_vtable_v1_t) == 120);
     assert(nodus_ext_query_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB) == NULL);
     assert(nodus_ext_loaded_count() == 0);
 

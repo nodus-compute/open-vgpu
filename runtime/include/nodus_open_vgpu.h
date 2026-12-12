@@ -43,24 +43,8 @@ NODUS_API uint32_t       nodus_crc32c_host(const void *data, size_t len);
 
 /* ============================================================================
  * 1. NodusPulse — <10 ns Lock-Free Shared-Memory SLO Bus
+ *    (nodus_pulse_phase_t and nodus_pulse_snapshot_t are defined in nodus_ext_v1.h)
  * ============================================================================ */
-typedef enum nodus_pulse_phase {
-    NODUS_PULSE_IDLE    = 0,
-    NODUS_PULSE_DECODE  = 1,
-    NODUS_PULSE_PREFILL = 2
-} nodus_pulse_phase_t;
-
-typedef struct nodus_pulse_snapshot {
-    uint64_t seq;
-    uint32_t prefill_active;
-    uint32_t decode_active;
-    uint32_t ttft_ewma_us;
-    uint32_t tpot_ewma_us;
-    uint32_t tpot_slo_us;
-    uint32_t ttft_slo_us;
-    uint64_t last_update_ns;
-    nodus_pulse_phase_t phase;
-} nodus_pulse_snapshot_t;
 
 /* Wire-compatible 128-byte SHM layout for NodusPulse (matches ShmRecord in nodus_pulse.cc). */
 typedef struct nodus_pulse_line {
@@ -155,27 +139,8 @@ NODUS_API nodus_status_t nodus_yield_get_stats(nodus_yield_t sched, nodus_yield_
 
 /* ============================================================================
  * 3. NodusLoom — Local Same-VA Single-Node VMM Spill / Restore
+ *    (nodus_loom_metrics_t is defined in nodus_ext_v1.h)
  * ============================================================================ */
-typedef struct nodus_loom_metrics {
-    uint64_t va_before;
-    uint64_t va_after;
-    size_t   slab_bytes;
-    double   spill_total_ms;
-    double   spill_dma_ms;
-    double   spill_crc_ms;
-    double   spill_scrub_ms;
-    double   spill_vmm_ms;
-    double   spill_gbps;
-    double   restore_total_ms;
-    double   restore_vmm_ms;
-    double   restore_dma_ms;
-    double   restore_crc_ms;
-    double   restore_gbps;
-    uint32_t same_va_preserved;
-    uint32_t crc_bit_exact;
-    nodus_scrub_receipt_t scrub_receipt;
-} nodus_loom_metrics_t;
-
 NODUS_API nodus_status_t nodus_loom_create(nodus_ctx_t ctx, size_t pinned_arena_bytes,
                                  uint32_t chunk_bytes, uint32_t dma_streams,
                                  nodus_loom_t *out_loom);
@@ -187,6 +152,8 @@ NODUS_API nodus_status_t nodus_loom_spill_slab(nodus_loom_t loom, nodus_loom_sla
                                      nodus_loom_metrics_t *out_metrics);
 NODUS_API nodus_status_t nodus_loom_restore_slab(nodus_loom_t loom, nodus_loom_slab_id_t id,
                                        nodus_loom_metrics_t *out_metrics);
+NODUS_API nodus_status_t nodus_loom_get_scrub_receipt_v2(nodus_loom_t loom, nodus_loom_slab_id_t id,
+                                                         nodus_scrub_receipt_v2_t *out_receipt);
 
 #ifdef __cplusplus
 }

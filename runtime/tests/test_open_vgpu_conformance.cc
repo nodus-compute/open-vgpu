@@ -17,7 +17,7 @@
 #include <thread>
 #include <fcntl.h>
 #include <sys/mman.h>
-#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -389,11 +389,24 @@ int main() {
         assert(host->loom_spill_slab != nullptr);
         assert(host->loom_restore_slab != nullptr);
         assert(host->pulse_read != nullptr);
+        assert(host->loom_get_scrub_receipt_v2 != nullptr);
         nodus_pulse_snapshot_t hsnap{};
         assert(host->pulse_read(reader, &hsnap) == NODUS_OK);
-        static_assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) > sizeof(uint32_t));
-        static_assert(sizeof(nodus_ext_elastic_comm_vtable_v1_t) > sizeof(uint32_t));
-        static_assert(sizeof(nodus_ext_fleet_orch_vtable_v1_t) > sizeof(uint32_t));
+        static_assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) == 88);
+        static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, struct_size) == 0);
+        static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, abi_version) == 4);
+        static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, name) == 8);
+        static_assert(offsetof(nodus_ext_kv_stream_vtable_v1_t, create) == 16);
+        static_assert(sizeof(nodus_ext_comm_vtable_v1_t) == 88);
+        static_assert(offsetof(nodus_ext_comm_vtable_v1_t, struct_size) == 0);
+        static_assert(offsetof(nodus_ext_comm_vtable_v1_t, abi_version) == 4);
+        static_assert(offsetof(nodus_ext_comm_vtable_v1_t, name) == 8);
+        static_assert(offsetof(nodus_ext_comm_vtable_v1_t, create) == 16);
+        static_assert(sizeof(nodus_ext_fleet_vtable_v1_t) == 120);
+        static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, struct_size) == 0);
+        static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, abi_version) == 4);
+        static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, name) == 8);
+        static_assert(offsetof(nodus_ext_fleet_vtable_v1_t, create) == 16);
         nodus_ext_scrub_vtable_v1_t fake_scrub{};
         fake_scrub.struct_size = static_cast<uint32_t>(sizeof(fake_scrub));
         assert(host->register_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB, &fake_scrub, sizeof(fake_scrub)) == NODUS_OK);
@@ -422,12 +435,14 @@ int main() {
     }
 
 
-    /* 12. Regression (M2 + L1): File-backed cross-pod NodusPulse & size_bytes=0 verify_zero */
+    /* 12. Regression (M2 + H-SYNC-2 + L1): File-backed cross-pod NodusPulse, 0-byte init, 0666 perms & size_bytes=0 verify_zero */
     {
         char fpath[128];
         std::snprintf(fpath, sizeof(fpath), "/tmp/nodus_pulse_file_%d.shm", static_cast<int>(getpid()));
         nodus_pulse_t fb1 = nullptr, fb2 = nullptr;
         assert(nodus_pulse_open(fpath, 1, &fb1) == NODUS_OK);
+        struct stat st{};
+        assert(stat(fpath, &st) == 0 && (st.st_mode & 0777) == 0666);
         assert(nodus_pulse_open(fpath, 0, &fb2) == NODUS_OK);
         assert(nodus_pulse_publish(fb1, 3, 9, 1000, 2000) == NODUS_OK);
         nodus_pulse_snapshot_t fsnap{};
@@ -435,6 +450,35 @@ int main() {
         assert(fsnap.prefill_active == 3U && fsnap.decode_active == 9U);
         nodus_pulse_close(fb2, 0);
         nodus_pulse_close(fb1, 1);
+
+        /* H-SYNC-2: Pre-existing 0-byte regular file with create=1 MUST safely initialize 128B header */
+        char zpath[128];
+        std::snprintf(zpath, sizeof(zpath), "/tmp/nodus_pulse_zero_%d.shm", static_cast<int>(getpid()));
+        int zfd = open(zpath, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        assert(zfd >= 0);
+        close(zfd);
+        nodus_pulse_t zb = nullptr;
+        assert(nodus_pulse_open(zpath, 1, &zb) == NODUS_OK);
+        struct stat zst{};
+        assert(stat(zpath, &zst) == 0 && zst.st_size == 128 && (zst.st_mode & 0777) == 0666);
+        assert(nodus_pulse_publish(zb, 1, 2, 500, 1000) == NODUS_OK);
+        nodus_pulse_snapshot_t zsnap{};
+        assert(nodus_pulse_read(zb, &zsnap) == NODUS_OK);
+        assert(zsnap.prefill_active == 1U && zsnap.decode_active == 2U);
+        nodus_pulse_close(zb, 1);
+
+#ifdef __linux__
+        /* H-SYNC-2: POSIX shm_open path MUST have 0666 permissions in /dev/shm */
+        char pshm_name[64];
+        char pshm_path[96];
+        std::snprintf(pshm_name, sizeof(pshm_name), "/nodus_pulse_perm_%d", static_cast<int>(getpid()));
+        std::snprintf(pshm_path, sizeof(pshm_path), "/dev/shm%s", pshm_name);
+        nodus_pulse_t pb = nullptr;
+        assert(nodus_pulse_open(pshm_name, 1, &pb) == NODUS_OK);
+        struct stat pst{};
+        assert(stat(pshm_path, &pst) == 0 && (pst.st_mode & 0777) == 0666);
+        nodus_pulse_close(pb, 1);
+#endif
 
         /* Uniform L1 contract: device_verify_zero(..., size_bytes=0) -> NODUS_OK, *out_nonzero=0 */
         const nodus_bind_vtable_t *cpu = nodus_bind_cpu_vtable();
@@ -450,9 +494,67 @@ int main() {
         std::printf("PASS [12/13] File-backed cross-pod NodusPulse & uniform size=0 verify_zero\n");
     }
 
-    /* 13. Regression (H2 + M5): deny_all_verifier blocks HAL plugin, nodus_ext_unload unregisters HAL */
+    /* 13. Regression (C-SYNC-1 + H-SYNC-1 + H2): two-phase TOCTOU-free preverifier & unsigned HAL rejection */
     {
-        const char *rocm_so = "./build/libhal_rocm.so";
+#ifndef NODUS_TEST_BUILD_DIR
+#define NODUS_TEST_BUILD_DIR "build"
+#endif
+        const char *dummy_so = "./" NODUS_TEST_BUILD_DIR "/libtest_ext_dummy.so";
+        if (access(dummy_so, R_OK) == 0) {
+            struct TwoPhaseState {
+                int phase1_calls{0};
+                int phase2_calls{0};
+                int hash_matched{0};
+                int id_matched{0};
+                int reject_phase{0};
+                uint8_t phase1_sha[32]{};
+            } tp;
+            auto two_phase_pre = [](const char *, const uint8_t sha[32],
+                                    const nodus_ext_manifest_v1_t *manifest, void *uctx) -> int {
+                auto *st = static_cast<TwoPhaseState *>(uctx);
+                if (manifest == nullptr) {
+                    st->phase1_calls++;
+                    std::memcpy(st->phase1_sha, sha, 32);
+                    if (st->reject_phase == 1) return -1;
+                    return 0;
+                }
+                st->phase2_calls++;
+                if (std::memcmp(st->phase1_sha, sha, 32) == 0) st->hash_matched = 1;
+                if (std::strcmp(manifest->plugin_id, "io.open-vgpu.test-dummy") == 0) st->id_matched = 1;
+                if (st->reject_phase == 2) return -1;
+                return 0;
+            };
+
+            /* Phase 1 reject: Phase 2 must NOT run and load fails with NODUS_ERR_VERIFY */
+            tp = TwoPhaseState{};
+            tp.reject_phase = 1;
+            nodus_ext_set_preverifier(two_phase_pre, &tp);
+            nodus_ext_handle_t h = nullptr;
+            assert(nodus_ext_load(dummy_so, &h) == NODUS_ERR_VERIFY);
+            assert(h == nullptr && tp.phase1_calls == 1 && tp.phase2_calls == 0);
+
+            /* Phase 2 reject: both phases run with identical sealed SHA-256, init() blocked */
+            tp = TwoPhaseState{};
+            tp.reject_phase = 2;
+            nodus_ext_set_preverifier(two_phase_pre, &tp);
+            assert(nodus_ext_load(dummy_so, &h) == NODUS_ERR_VERIFY);
+            assert(h == nullptr && tp.phase1_calls == 1 && tp.phase2_calls == 1);
+            assert(tp.hash_matched == 1 && tp.id_matched == 1);
+
+            /* Both phases allow: plugin loads, manifest readable, unload cleans up */
+            tp = TwoPhaseState{};
+            nodus_ext_set_preverifier(two_phase_pre, &tp);
+            assert(nodus_ext_load(dummy_so, &h) == NODUS_OK);
+            assert(h != nullptr && tp.phase1_calls == 1 && tp.phase2_calls == 1);
+            assert(tp.hash_matched == 1 && tp.id_matched == 1);
+            nodus_ext_manifest_v1_t got_m{};
+            assert(nodus_ext_get_manifest(h, &got_m) == NODUS_OK);
+            assert(std::strcmp(got_m.plugin_id, "io.open-vgpu.test-dummy") == 0);
+            assert(nodus_ext_unload(h) == NODUS_OK);
+            nodus_ext_set_preverifier(nullptr, nullptr);
+        }
+
+        const char *rocm_so = "./" NODUS_TEST_BUILD_DIR "/libhal_rocm.so";
         if (access(rocm_so, R_OK) == 0) {
             auto deny_all = [](const char *, const nodus_ext_manifest_v1_t *, void *) -> nodus_status_t {
                 return NODUS_ERR_VERIFY;
@@ -464,32 +566,24 @@ int main() {
             assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
             assert(nodus_ext_set_verifier(nullptr, nullptr) == NODUS_OK);
 
-            /* Pre-verifier receives sealed memfd + SHA-256; even if it returns OK,
+            /* Pre-verifier receives sealed SHA-256; even if Phase 1 returns 0,
              * unsigned nodus_bind_hal_vtable_v1 DSOs MUST be rejected with NODUS_ERR_VERIFY. */
-            struct PreState { int calls{0}; int sealed_ok{0}; int hash_nonzero{0}; } pre_st;
-            auto allow_pre = [](const char *, int sealed_fd, const uint8_t sha[32],
-                                size_t sz, void *uctx) -> nodus_status_t {
+            struct PreState { int calls{0}; int hash_nonzero{0}; } pre_st;
+            auto allow_pre = [](const char *, const uint8_t sha[32],
+                                const nodus_ext_manifest_v1_t *manifest, void *uctx) -> int {
                 auto *st = static_cast<PreState *>(uctx);
+                assert(manifest == nullptr);
                 st->calls++;
-#ifdef __linux__
-                if (sealed_fd >= 0 && sz > 0) {
-                    const int seals = fcntl(sealed_fd, F_GET_SEALS);
-                    const int want = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
-                    if (seals >= 0 && (seals & want) == want) st->sealed_ok = 1;
-                }
-#else
-                (void)sealed_fd; (void)sz; st->sealed_ok = 1;
-#endif
                 for (int i = 0; i < 32; ++i) { if (sha[i] != 0) { st->hash_nonzero = 1; break; } }
-                return NODUS_OK;
+                return 0;
             };
-            assert(nodus_ext_set_preverifier(allow_pre, &pre_st) == NODUS_OK);
+            nodus_ext_set_preverifier(allow_pre, &pre_st);
             nodus_ext_handle_t unsigned_hal_h = nullptr;
             assert(nodus_ext_load(rocm_so, &unsigned_hal_h) == NODUS_ERR_VERIFY);
             assert(unsigned_hal_h == nullptr);
-            assert(pre_st.calls == 1 && pre_st.sealed_ok == 1 && pre_st.hash_nonzero == 1);
+            assert(pre_st.calls == 1 && pre_st.hash_nonzero == 1);
             assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
-            assert(nodus_ext_set_preverifier(nullptr, nullptr) == NODUS_OK);
+            nodus_ext_set_preverifier(nullptr, nullptr);
 
             /* Load without verifier (via sealed memfd), verify registered, duplicate rejected, and unload cleans registry */
             nodus_ext_handle_t ok_h = nullptr;
@@ -500,9 +594,9 @@ int main() {
             assert(nodus_bind_register(rvt) == NODUS_ERR_BUSY);
             assert(nodus_ext_unload(ok_h) == NODUS_OK);
             assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
-            std::printf("PASS [13/13] nodus_ext_v1.1 sealed-memfd pre-verifier, unsigned HAL rejection & unload cleanup\n");
+            std::printf("PASS [13/13] nodus_ext_v1.1 two-phase TOCTOU-free preverifier, unsigned HAL rejection & unload cleanup\n");
         } else {
-            std::printf("PASS [13/13] nodus_ext_v1 verifier regression (standalone build without libhal_rocm.so)\n");
+            std::printf("PASS [13/13] nodus_ext_v1.1 two-phase TOCTOU-free preverifier regression\n");
         }
     }
 
