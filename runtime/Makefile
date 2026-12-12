@@ -12,17 +12,19 @@ CC       ?= gcc
 AR       ?= ar
 BUILD_DIR ?= build
 
-CXXFLAGS ?= -std=c++20 -O2 -fPIC -Wall -Wextra -Werror -Iinclude
+CXXFLAGS ?= -std=c++20 -O2 -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Iinclude
 CFLAGS   ?= -std=c11 -O2 -fPIC -Wall -Wextra -Werror -Iinclude
 
 ifeq ($(UNAME_S),Darwin)
-  SHLIB_EXT  := dylib
-  SHLIB_FLAG := -dynamiclib
-  LDFLAGS    ?= -pthread -ldl
+  SHLIB_EXT   := dylib
+  SHLIB_FLAG  := -dynamiclib
+  SONAME_FLAG := -install_name @rpath/libopen_vgpu.1.dylib
+  LDFLAGS     ?= -pthread -ldl
 else
-  SHLIB_EXT  := so
-  SHLIB_FLAG := -shared
-  LDFLAGS    ?= -pthread -ldl -lrt
+  SHLIB_EXT   := so
+  SHLIB_FLAG  := -shared
+  SONAME_FLAG := -Wl,-soname,libopen_vgpu.so.1
+  LDFLAGS     ?= -pthread -ldl -lrt
 endif
 
 # --- Apache-2.0 open-core: NodusBind + NodusLoom + NodusPulse + NodusYield +
@@ -55,7 +57,7 @@ INTERPOSE_SO := $(BUILD_DIR)/libnodus_interpose.$(SHLIB_EXT)
 OPT_HAL_SRCS := $(wildcard hal/hal_rocm.cc hal/hal_neuron.cc hal/hal_pjrt.cc hal/hal_gaudi.cc)
 OPT_HAL_SOS  := $(patsubst hal/%.cc,$(BUILD_DIR)/lib%.so,$(OPT_HAL_SRCS))
 
-.PHONY: all test verify-boundary verify-chip-agnostic audit-boundary fake-drivers test-interpose clean
+.PHONY: all test test-headers test-sanitized test-tsan verify-boundary verify-chip-agnostic audit-boundary fake-drivers test-interpose clean
 
 all: $(STATIC_LIB) $(SHARED_LIB) $(INTERPOSE_SO) $(OPT_HAL_SOS)
 
@@ -73,7 +75,8 @@ $(STATIC_LIB): $(CORE_OBJS)
 
 $(SHARED_LIB): $(CORE_OBJS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(SHLIB_FLAG) -o $@ $^ $(LDFLAGS)
+	$(CXX) $(SHLIB_FLAG) $(SONAME_FLAG) -o $@ $^ $(LDFLAGS)
+	@if [ "$(UNAME_S)" != "Darwin" ]; then ln -sf libopen_vgpu.so $(BUILD_DIR)/libopen_vgpu.so.1; fi
 
 $(INTERPOSE_OBJ): $(INTERPOSE_SRC) include/nodus_interpose.h include/nodus_open_vgpu.h
 	@mkdir -p $(dir $@)
@@ -115,19 +118,19 @@ $(BUILD_DIR)/test_open_vgpu_conformance: tests/test_open_vgpu_conformance.cc $(S
 # Mock vendor DSOs for cross-HAL dlopen ABI contract tests (NEVER physical silicon benchmarks).
 $(BUILD_DIR)/fake/libfake_amdhip64.so: tests/fake_drivers/fake_amdhip64.cc
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -fvisibility=default -shared -o $@ $< $(LDFLAGS)
 $(BUILD_DIR)/fake/libfake_rccl.so: tests/fake_drivers/fake_rccl.cc
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -fvisibility=default -shared -o $@ $< $(LDFLAGS)
 $(BUILD_DIR)/fake/libfake_nrt.so: tests/fake_drivers/fake_nrt.cc
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -fvisibility=default -shared -o $@ $< $(LDFLAGS)
 $(BUILD_DIR)/fake/libfake_pjrt.so: tests/fake_drivers/fake_pjrt.cc hal/abi/nodus_pjrt_abi.h hal/abi/nodus_pjrt_ext.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -fvisibility=default -shared -o $@ $< $(LDFLAGS)
 $(BUILD_DIR)/fake/libfake_synapse.so: tests/fake_drivers/fake_synapse.cc hal/abi/nodus_synapse_abi.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< $(LDFLAGS)
+	$(CXX) $(CXXFLAGS) -fvisibility=default -shared -o $@ $< $(LDFLAGS)
 
 fake-drivers: $(BUILD_DIR)/fake/libfake_amdhip64.so $(BUILD_DIR)/fake/libfake_rccl.so \
               $(BUILD_DIR)/fake/libfake_nrt.so $(BUILD_DIR)/fake/libfake_pjrt.so \
@@ -176,23 +179,40 @@ audit-boundary:
 	../scripts/audit_boundary.sh
 
 ifeq ($(UNAME_S),Linux)
-test: verify-boundary all fake-drivers $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
+test: verify-boundary test-headers all fake-drivers $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
 	./$(BUILD_DIR)/test_open_vgpu_c11
 	./$(BUILD_DIR)/test_open_vgpu_conformance
 else
-test: verify-boundary all $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
+test: verify-boundary test-headers all $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
 	./$(BUILD_DIR)/test_open_vgpu_c11
 	./$(BUILD_DIR)/test_open_vgpu_conformance
 endif
 
+test-headers:
+	@mkdir -p $(BUILD_DIR)
+	@printf '#include "nodus_bind.h"\n#include "nodus_ext_v1.h"\n#include "nodus_dra.h"\n#include "nodus_open_vgpu.h"\n#include "nodus_interpose.h"\n#ifndef NODUS_CONTINUUM_HAL_H\n#error missing NODUS_CONTINUUM_HAL_H compat guard\n#endif\nint nodus_hdr_c11_ok(void){return (int)sizeof(nodus_pulse_line_t)==128;}\n' > $(BUILD_DIR)/hdr_check.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude -c $(BUILD_DIR)/hdr_check.c -o $(BUILD_DIR)/hdr_check_c11.o
+	@printf '#include "nodus_interpose.h"\n#include "nodus_open_vgpu.h"\n#include "nodus_dra.h"\n#include "nodus_ext_v1.h"\n#include "nodus_bind.h"\nstatic_assert(sizeof(nodus_pulse_line_t)==128);\nint nodus_hdr_cpp20_ok(){return 1;}\n' > $(BUILD_DIR)/hdr_check.cc
+	$(CXX) -std=c++20 -Wall -Wextra -Werror -Iinclude -c $(BUILD_DIR)/hdr_check.cc -o $(BUILD_DIR)/hdr_check_cpp20.o
+	@echo "PASS: C11 (-pedantic) and C++20 header compatibility checks passed."
+
 test-sanitized:
 	$(MAKE) BUILD_DIR=build-asan \
-		CXXFLAGS="-std=c++20 -O1 -g -fPIC -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
+		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
 		CFLAGS="-std=c11 -O1 -g -fPIC -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
 		LDFLAGS="-pthread -ldl -lrt -fsanitize=address,undefined" \
-		verify-boundary all build-asan/test_open_vgpu_c11 build-asan/test_open_vgpu_conformance
+		verify-boundary test-headers all build-asan/test_open_vgpu_c11 build-asan/test_open_vgpu_conformance
 	UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 ./build-asan/test_open_vgpu_c11
 	UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 ./build-asan/test_open_vgpu_conformance
 
+test-tsan:
+	$(MAKE) BUILD_DIR=build-tsan \
+		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Wno-tsan -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
+		CFLAGS="-std=c11 -O1 -g -fPIC -Wall -Wextra -Werror -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
+		LDFLAGS="-pthread -ldl -lrt -fsanitize=thread" \
+		verify-boundary build-tsan/libopen_vgpu.a build-tsan/test_open_vgpu_c11 build-tsan/test_open_vgpu_conformance
+	TSAN_OPTIONS="halt_on_error=1" ./build-tsan/test_open_vgpu_c11
+	TSAN_OPTIONS="halt_on_error=1" ./build-tsan/test_open_vgpu_conformance
+
 clean:
-	rm -rf build build-asan
+	rm -rf build build-asan build-tsan

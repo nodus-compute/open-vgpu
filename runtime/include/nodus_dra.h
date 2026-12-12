@@ -50,22 +50,22 @@ typedef struct nodus_dra_node_stats {
 
 typedef struct nodus_dra_driver* nodus_dra_driver_t;
 
-nodus_status_t nodus_dra_create(uint32_t num_devices, uint64_t mem_per_device_bytes,
+NODUS_API nodus_status_t nodus_dra_create(uint32_t num_devices, uint64_t mem_per_device_bytes,
                                 const char *pulse_shm_name, nodus_dra_driver_t *out_drv);
-void           nodus_dra_destroy(nodus_dra_driver_t drv);
-nodus_status_t nodus_dra_prepare_claim(nodus_dra_driver_t drv,
+NODUS_API void           nodus_dra_destroy(nodus_dra_driver_t drv);
+NODUS_API nodus_status_t nodus_dra_prepare_claim(nodus_dra_driver_t drv,
                                        const nodus_dra_claim_spec_t *spec,
                                        nodus_dra_prepared_claim_t *out_prepared);
-nodus_status_t nodus_dra_unprepare_claim(nodus_dra_driver_t drv, const char *claim_uid);
-nodus_status_t nodus_dra_get_claim(nodus_dra_driver_t drv, const char *claim_uid,
+NODUS_API nodus_status_t nodus_dra_unprepare_claim(nodus_dra_driver_t drv, const char *claim_uid);
+NODUS_API nodus_status_t nodus_dra_get_claim(nodus_dra_driver_t drv, const char *claim_uid,
                                    nodus_dra_prepared_claim_t *out_prepared);
-nodus_status_t nodus_dra_get_stats(nodus_dra_driver_t drv, nodus_dra_node_stats_t *out_stats);
+NODUS_API nodus_status_t nodus_dra_get_stats(nodus_dra_driver_t drv, nodus_dra_node_stats_t *out_stats);
 
 /* Process-wide open-vgpu memory quota ledger (fail-closed enforcement). */
-int            nodus_openvgpu_charge(uint64_t bytes);
-void           nodus_openvgpu_release(uint64_t bytes);
-uint64_t       nodus_openvgpu_bytes(void);
-void           nodus_openvgpu_set_limit(uint64_t limit_bytes);
+NODUS_API int            nodus_openvgpu_charge(uint64_t bytes);
+NODUS_API void           nodus_openvgpu_release(uint64_t bytes);
+NODUS_API uint64_t       nodus_openvgpu_bytes(void);
+NODUS_API void           nodus_openvgpu_set_limit(uint64_t limit_bytes);
 
 #ifdef __cplusplus
 }

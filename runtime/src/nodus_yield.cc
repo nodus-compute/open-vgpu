@@ -1,28 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Wave-Interleaved Micro-Quantum Co-Location Scheduler (100% chip-agnostic).
  *
- * Unified Default Adaptive Controller across every accelerator (Hopper, Blackwell,
- * MI300X, Trainium, TPU, Gaudi, Metal):
- *   - PHASE_IDLE:    Full compute units (100%), zero pacing, async pipelined dispatch.
- *   - PHASE_PREFILL: Compute-bound serving burst -> single-shot tight compute-prefill
- *                    yield (<= 8ms) draining at most one in-flight quantum so primary
- *                    prefill finishes at bare-metal TTFT, then immediate graceful resume
- *                    on DECODE_LOW while HTTP/SSE serialization completes.
- *   - PHASE_DECODE:  Memory-BW-bound serving:
- *                      * COMPUTE quanta (GEMMs/Attention) run on self-calibrating
- *                        closed-loop spatial tiers (DECODE_HIGH / MED / LOW) with
- *                        anti-windup hardware TPOT floor tracking and zero dead host-sleep
- *                        bubbles when NODUS_CAP_SPATIAL_SLICE is available.
- *                      * MEMORY_BW quanta (optimizer step, elementwise updates) route to
- *                        DECODE_LOW so HBM channels stay clean for serving decode.
- *
- * Zero blocking deviceSynchronize() between quanta: maintains a bounded ring of HAL events
- * (max_inflight_quanta) so host dispatch overlaps device execution while preemption latency
- * remains strictly bounded by (max_inflight_quanta * quantum_time).
+ * Thread-safe across concurrent SERVING and BEST_EFFORT callers:
+ *   - All scheduler state (ring buffer, armed flags, EWMA floor, stats) is
+ *     protected by sched->mu, with the mutex released across sleep_for waits.
+ *   - Initializes NODUS_TIER_PRIMARY_HIGH explicitly (with graceful fallback to
+ *     NODUS_TIER_FULL if the backend does not expose a distinct priority tier).
  */
 #include "internal.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <mutex>
 #include <new>
 #include <thread>
 
@@ -54,9 +43,10 @@ struct nodus_yield {
     nodus_pulse_t bus{nullptr};
     nodus_yield_config_t cfg{};
     bool has_spatial_slice{false};
+    std::mutex mu{};
     std::array<TierSlot, 5> tiers{}; /* indexed by nodus_tier_role_t 0..4 */
     std::vector<nodus_hal_event_t> ring{};
-    std::vector<bool> ring_armed{};
+    std::vector<uint8_t> ring_armed{}; /* byte-per-slot: no bit-pack races */
     uint32_t ring_head{0};
     nodus_tier_role_t last_role{NODUS_TIER_FULL};
     bool has_last_role{false};
@@ -74,7 +64,7 @@ struct nodus_yield {
 extern "C" {
 
 nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
-                                 const nodus_yield_config_t *cfg, nodus_yield_t *out_sched) {
+                                  const nodus_yield_config_t *cfg, nodus_yield_t *out_sched) {
     if (!ctx || !out_sched) return NODUS_ERR_INVALID;
 
     auto *s = new (std::nothrow) nodus_yield{};
@@ -82,11 +72,6 @@ nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
     s->ctx = ctx;
     s->bus = bus;
 
-    /* Chip-agnostic single default profile:
-     *   - DECODE_HIGH = 58% (> 50% static cap) on disjoint upper units when TPOT is clean
-     *   - DECODE_MED  = 48% balanced disjoint spatial tier
-     *   - DECODE_LOW  = 26% low-HBM-pressure tier for MEMORY_BW quanta & tight TPOT
-     *   - tpot_target_us = 0 -> auto-calibrates to live silicon TPOT floor! */
     s->cfg.decode_high_pct     = (cfg && cfg->decode_high_pct)     ? cfg->decode_high_pct     : 90U;
     s->cfg.decode_med_pct      = (cfg && cfg->decode_med_pct)      ? cfg->decode_med_pct      : 78U;
     s->cfg.decode_low_pct      = (cfg && cfg->decode_low_pct)      ? cfg->decode_low_pct      : 40U;
@@ -101,10 +86,11 @@ nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
 
     struct RoleSpec { nodus_tier_role_t role; uint32_t pct; };
     const RoleSpec specs[] = {
-        {NODUS_TIER_FULL,        100U},
-        {NODUS_TIER_DECODE_HIGH, s->cfg.decode_high_pct},
-        {NODUS_TIER_DECODE_MED,  s->cfg.decode_med_pct},
-        {NODUS_TIER_DECODE_LOW,  s->cfg.decode_low_pct},
+        {NODUS_TIER_FULL,         100U},
+        {NODUS_TIER_PRIMARY_HIGH, 100U},
+        {NODUS_TIER_DECODE_HIGH,  s->cfg.decode_high_pct},
+        {NODUS_TIER_DECODE_MED,   s->cfg.decode_med_pct},
+        {NODUS_TIER_DECODE_LOW,   s->cfg.decode_low_pct},
     };
 
     for (const auto &sp : specs) {
@@ -118,7 +104,7 @@ nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
             nodus_yield_destroy(s);
             return rc;
         } else {
-            /* Graceful capability fallback: inherit TIER_FULL if backend lacks spatial slicing */
+            /* Graceful capability fallback: inherit TIER_FULL if backend lacks spatial slicing/priority */
             slot = s->tiers[static_cast<size_t>(NODUS_TIER_FULL)];
             slot.valid = false; /* not uniquely owned */
         }
@@ -129,8 +115,6 @@ nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
                            (s->tiers[static_cast<size_t>(NODUS_TIER_DECODE_LOW)].granted_units <
                             s->tiers[static_cast<size_t>(NODUS_TIER_FULL)].granted_units);
 
-    /* Zero host-sleep pacing by default when hardware spatial slicing is active;
-     * fallback AIMD pacing on non-spatial chips or when explicitly configured. */
     if (cfg) {
         s->cfg.decode_pace_max_us = cfg->decode_pace_max_us;
     } else {
@@ -140,7 +124,7 @@ nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
 
     const uint32_t depth = std::max<uint32_t>(1U, std::min<uint32_t>(s->cfg.max_inflight_quanta, 8U));
     s->ring.resize(depth, nullptr);
-    s->ring_armed.assign(depth, false);
+    s->ring_armed.assign(depth, 0U);
     for (uint32_t i = 0; i < depth; ++i) {
         const nodus_status_t rc = hal->event_create(ctx->dev, &s->ring[i]);
         if (rc != NODUS_OK) {
@@ -171,9 +155,11 @@ void nodus_yield_destroy(nodus_yield_t sched) {
 }
 
 nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_quantum_kind_t kind,
-                                           nodus_yield_decision_t *out_dec) {
+                                            nodus_yield_decision_t *out_dec) {
     if (!sched || !out_dec) return NODUS_ERR_INVALID;
     const auto *hal = sched->ctx->hal;
+
+    std::unique_lock<std::mutex> lk(sched->mu);
 
     nodus_yield_decision_t dec{};
     nodus_pulse_snapshot_t snap{};
@@ -189,7 +175,7 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
         if (fence_us > sched->stats.max_quantum_fence_us) {
             sched->stats.max_quantum_fence_us = fence_us;
         }
-        sched->ring_armed[slot_idx] = false;
+        sched->ring_armed[slot_idx] = 0U;
     }
 
     /* 2. Read NodusPulse and perform tight single-shot compute-prefill yield */
@@ -199,34 +185,36 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
                 sched->yielded_this_prefill_burst = false;
                 sched->prefill_tail_grace = false;
             } else if (sched->cfg.yield_on_prefill && !sched->yielded_this_prefill_burst) {
-                /* Drain in-flight secondary quanta so compute-bound prefill gets unobstructed
-                 * silicon, then yield only for the tight GPU prefill compute window (<= 8ms)
-                 * rather than stalling through HTTP/SSE token serialization. */
                 for (size_t i = 0; i < sched->ring.size(); ++i) {
                     if (sched->ring_armed[i]) {
                         hal->event_wait_host(sched->ctx->dev, sched->ring[i]);
-                        sched->ring_armed[i] = false;
+                        sched->ring_armed[i] = 0U;
                     }
                 }
                 sched->yielded_this_prefill_burst = true;
                 dec.yielded_for_prefill = 1U;
                 sched->stats.prefill_yields++;
 
-                /* Scale compute-prefill yield window to accelerator compute capacity:
-                 * high-CU accelerators (>=32 units) complete prompt prefill in ~2-3ms. */
                 uint64_t cap_us = (sched->ctx->info.compute_units >= 32U) ? 16000ULL : 25000ULL;
                 if (snap.ttft_slo_us > 0) {
                     const uint64_t lo = (sched->ctx->info.compute_units >= 32U) ? 8000ULL : 15000ULL;
                     const uint64_t hi = (sched->ctx->info.compute_units >= 32U) ? 18000ULL : 30000ULL;
                     cap_us = std::clamp<uint64_t>(snap.ttft_slo_us, lo, hi);
                 }
+                const uint32_t poll_us = sched->cfg.yield_poll_us;
+                nodus_pulse_t bus = sched->bus;
                 const uint64_t y0 = nodus::internal::monotonic_ns();
                 const uint64_t max_yield_ns = cap_us * 1000ULL;
+
+                /* Release mutex while sleeping so SERVING threads are never blocked */
+                lk.unlock();
                 while (snap.phase == NODUS_PULSE_PREFILL &&
                        (nodus::internal::monotonic_ns() - y0) < max_yield_ns) {
-                    std::this_thread::sleep_for(std::chrono::microseconds(sched->cfg.yield_poll_us));
-                    if (nodus_pulse_read(sched->bus, &snap) != NODUS_OK) break;
+                    std::this_thread::sleep_for(std::chrono::microseconds(poll_us));
+                    if (nodus_pulse_read(bus, &snap) != NODUS_OK) break;
                 }
+                lk.lock();
+
                 const uint64_t waited_us = (nodus::internal::monotonic_ns() - y0) / 1000ULL;
                 dec.yield_wait_us = static_cast<uint32_t>(waited_us);
                 sched->stats.total_yield_wait_us += waited_us;
@@ -247,50 +235,39 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
         sched->consec_low_quanta = 0;
         sched->stats.idle_quanta++;
     } else if (kind == NODUS_YIELD_QUANTUM_MEMORY_BW) {
-        /* Memory-BW-heavy quanta (e.g. AdamW optimizer step) always execute on DECODE_LOW
-         * during active serving so HBM channels stay clean for memory-BW-bound LLM decode. */
         role = NODUS_TIER_DECODE_LOW;
         pace_us = 0;
         sched->stats.decode_low_quanta++;
     } else if (sched->prefill_tail_grace && snap.phase == NODUS_PULSE_PREFILL) {
-        /* One gentle DECODE_LOW quantum right after the 8ms compute-prefill yield */
         role = NODUS_TIER_DECODE_LOW;
         sched->prefill_tail_grace = false;
         pace_us = 0;
         sched->stats.decode_low_quanta++;
     } else {
-        /* PHASE_DECODE (or continued prefill tail): self-calibrating closed-loop control */
         const uint32_t obs = snap.tpot_ewma_us;
         const uint32_t configured_target = sched->cfg.tpot_target_us
                                                ? sched->cfg.tpot_target_us
                                                : snap.tpot_slo_us;
 
-        if (obs >= 1000U) { /* Reject sub-ms transport coalescing glitches */
+        if (obs >= 1000U) {
             sched->decode_sample_count++;
             if (sched->observed_tpot_floor_us == 0) {
                 sched->observed_tpot_floor_us = obs;
             } else if (obs < sched->observed_tpot_floor_us &&
                        obs >= (sched->observed_tpot_floor_us * 70U) / 100U) {
-                /* Smooth downward tracking (reject >30% sudden transport glitches) */
                 sched->observed_tpot_floor_us =
                     (sched->observed_tpot_floor_us * 3U + obs + 2U) / 4U;
             } else if ((sched->decode_sample_count & 31U) == 0U && obs > sched->observed_tpot_floor_us) {
-                /* Gentle upward drift (~0.8% per 32 quanta) to track workload/batch shifts */
                 sched->observed_tpot_floor_us += std::max<uint32_t>(1U, sched->observed_tpot_floor_us / 128U);
             }
         }
 
         uint32_t effective_target = configured_target;
         if (effective_target == 0) {
-            /* Zero-knob chip-agnostic self-calibration: allow +6% hysteresis band over live floor
-             * so transient post-prefill tokens never prematurely pin training to DECODE_LOW. */
             effective_target = sched->observed_tpot_floor_us
                                    ? (sched->observed_tpot_floor_us * 120U) / 100U
                                    : 0U;
         } else if (sched->consec_low_quanta >= 8U && sched->low_tier_floor_us > 0) {
-            /* Anti-windup: if an explicit SLO is physically unreachable even on DECODE_LOW,
-             * adapt the effective knee to +2% above observed low-tier silicon floor so we
-             * never lock training permanently in futile host-sleep windup. */
             const uint32_t floor_knee = (sched->low_tier_floor_us * 102U) / 100U;
             if (floor_knee > effective_target) {
                 effective_target = floor_knee;
@@ -298,7 +275,6 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
         }
 
         if (obs == 0 || effective_target == 0) {
-            /* Warmup / first-sample probe before TPOT telemetry arrives: start balanced */
             role = NODUS_TIER_DECODE_HIGH;
             sched->current_pace_us = 0;
             sched->consec_low_quanta = 0;
@@ -337,7 +313,7 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
         pace_us = sched->current_pace_us;
     }
 
-    /* 4. Cross-tier stream dependency: if switching compute tiers, chain via HAL event (zero host stall!) */
+    /* 4. Cross-tier stream dependency: chain via HAL event (zero host stall!) */
     if (sched->has_last_role && sched->last_role != role) {
         const uint32_t prev_idx = (sched->ring_head + static_cast<uint32_t>(sched->ring.size()) - 1U)
                                   % static_cast<uint32_t>(sched->ring.size());
@@ -348,7 +324,9 @@ nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_qua
     }
 
     if (pace_us > 0) {
+        lk.unlock();
         std::this_thread::sleep_for(std::chrono::microseconds(pace_us));
+        lk.lock();
         sched->stats.total_pace_us += pace_us;
     }
 
@@ -377,12 +355,14 @@ nodus_status_t nodus_yield_end_quantum(nodus_yield_t sched, nodus_tier_role_t ro
     const size_t ridx = static_cast<size_t>(role);
     if (ridx >= sched->tiers.size()) return NODUS_ERR_INVALID;
 
+    std::lock_guard<std::mutex> lk(sched->mu);
     const auto *hal = sched->ctx->hal;
+    if (!sched->tiers[ridx].tier) return NODUS_ERR_INVALID;
     const uint32_t slot_idx = sched->ring_head;
     const nodus_status_t rc = hal->event_record(sched->ctx->dev, sched->tiers[ridx].tier,
                                                 sched->ring[slot_idx]);
     if (rc != NODUS_OK) return rc;
-    sched->ring_armed[slot_idx] = true;
+    sched->ring_armed[slot_idx] = 1U;
     sched->ring_head = (slot_idx + 1U) % static_cast<uint32_t>(sched->ring.size());
     sched->last_role = role;
     sched->has_last_role = true;
@@ -394,20 +374,26 @@ nodus_status_t nodus_yield_bind_thread(nodus_yield_t sched, nodus_tier_role_t ro
     const size_t ridx = static_cast<size_t>(role);
     if (ridx >= sched->tiers.size()) return NODUS_ERR_INVALID;
     const auto *hal = sched->ctx->hal;
-    if (hal->tier_activate && sched->tiers[ridx].tier) {
-        return hal->tier_activate(sched->ctx->dev, sched->tiers[ridx].tier);
+    nodus_hal_tier_t tier = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(sched->mu);
+        tier = sched->tiers[ridx].tier;
+    }
+    if (hal->tier_activate && tier) {
+        return hal->tier_activate(sched->ctx->dev, tier);
     }
     return NODUS_OK;
 }
 
 nodus_status_t nodus_yield_sync_all(nodus_yield_t sched) {
     if (!sched) return NODUS_ERR_INVALID;
+    std::lock_guard<std::mutex> lk(sched->mu);
     const auto *hal = sched->ctx->hal;
     for (size_t i = 0; i < sched->ring.size(); ++i) {
         if (sched->ring_armed[i]) {
             const nodus_status_t rc = hal->event_wait_host(sched->ctx->dev, sched->ring[i]);
             if (rc != NODUS_OK) return rc;
-            sched->ring_armed[i] = false;
+            sched->ring_armed[i] = 0U;
         }
     }
     if (hal->tier_activate && sched->tiers[static_cast<size_t>(NODUS_TIER_FULL)].tier) {
@@ -418,6 +404,7 @@ nodus_status_t nodus_yield_sync_all(nodus_yield_t sched) {
 
 nodus_status_t nodus_yield_get_stats(nodus_yield_t sched, nodus_yield_stats_t *out_stats) {
     if (!sched || !out_stats) return NODUS_ERR_INVALID;
+    std::lock_guard<std::mutex> lk(sched->mu);
     *out_stats = sched->stats;
     return NODUS_OK;
 }
@@ -442,15 +429,19 @@ nodus_status_t nodus_yield_begin_quantum_for_class(nodus_yield_t sched,
                 dec.observed_phase = snap.phase;
             }
         }
-        auto &primary = sched->tiers[NODUS_TIER_PRIMARY_HIGH];
-        if (primary.tier) {
-            dec.native_stream = primary.native_stream;
-            dec.granted_units = primary.granted_units;
-        } else {
-            auto &full = sched->tiers[NODUS_TIER_FULL];
-            dec.selected_role = NODUS_TIER_FULL;
-            dec.native_stream = full.native_stream;
-            dec.granted_units = full.granted_units;
+        {
+            std::lock_guard<std::mutex> lk(sched->mu);
+            const auto &primary = sched->tiers[static_cast<size_t>(NODUS_TIER_PRIMARY_HIGH)];
+            if (primary.tier) {
+                dec.selected_role = NODUS_TIER_PRIMARY_HIGH;
+                dec.native_stream = primary.native_stream;
+                dec.granted_units = primary.granted_units;
+            } else {
+                const auto &full = sched->tiers[static_cast<size_t>(NODUS_TIER_FULL)];
+                dec.selected_role = NODUS_TIER_FULL;
+                dec.native_stream = full.native_stream;
+                dec.granted_units = full.granted_units;
+            }
         }
         dec.yielded_for_prefill = 0U;
         dec.yield_wait_us = 0U;
@@ -461,30 +452,30 @@ nodus_status_t nodus_yield_begin_quantum_for_class(nodus_yield_t sched,
     return nodus_yield_begin_quantum_ex(sched, kind, out_dec);
 }
 
-nodus_status_t nodus_wave_create(nodus_ctx_t ctx, nodus_pulse_t bus,
-                                 const nodus_yield_config_t *cfg, nodus_yield_t *out_sched) {
+NODUS_API nodus_status_t nodus_wave_create(nodus_ctx_t ctx, nodus_pulse_t bus,
+                                           const nodus_yield_config_t *cfg, nodus_yield_t *out_sched) {
     return nodus_yield_create(ctx, bus, cfg, out_sched);
 }
-void nodus_wave_destroy(nodus_yield_t sched) {
+NODUS_API void nodus_wave_destroy(nodus_yield_t sched) {
     nodus_yield_destroy(sched);
 }
-nodus_status_t nodus_wave_begin_quantum(nodus_yield_t sched, nodus_yield_decision_t *out_dec) {
+NODUS_API nodus_status_t nodus_wave_begin_quantum(nodus_yield_t sched, nodus_yield_decision_t *out_dec) {
     return nodus_yield_begin_quantum(sched, out_dec);
 }
-nodus_status_t nodus_wave_begin_quantum_ex(nodus_yield_t sched, nodus_yield_quantum_kind_t kind,
-                                           nodus_yield_decision_t *out_dec) {
+NODUS_API nodus_status_t nodus_wave_begin_quantum_ex(nodus_yield_t sched, nodus_yield_quantum_kind_t kind,
+                                                     nodus_yield_decision_t *out_dec) {
     return nodus_yield_begin_quantum_ex(sched, kind, out_dec);
 }
-nodus_status_t nodus_wave_end_quantum(nodus_yield_t sched, nodus_tier_role_t role) {
+NODUS_API nodus_status_t nodus_wave_end_quantum(nodus_yield_t sched, nodus_tier_role_t role) {
     return nodus_yield_end_quantum(sched, role);
 }
-nodus_status_t nodus_wave_bind_thread(nodus_yield_t sched, nodus_tier_role_t role) {
+NODUS_API nodus_status_t nodus_wave_bind_thread(nodus_yield_t sched, nodus_tier_role_t role) {
     return nodus_yield_bind_thread(sched, role);
 }
-nodus_status_t nodus_wave_sync_all(nodus_yield_t sched) {
+NODUS_API nodus_status_t nodus_wave_sync_all(nodus_yield_t sched) {
     return nodus_yield_sync_all(sched);
 }
-nodus_status_t nodus_wave_get_stats(nodus_yield_t sched, nodus_yield_stats_t *out_stats) {
+NODUS_API nodus_status_t nodus_wave_get_stats(nodus_yield_t sched, nodus_yield_stats_t *out_stats) {
     return nodus_yield_get_stats(sched, out_stats);
 }
 }  // extern "C"

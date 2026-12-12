@@ -64,6 +64,7 @@ std::atomic<uint64_t> g_uid_counter{1};
 
 struct CpuComm {
     std::shared_ptr<CpuCommGroup> group;
+    std::string key;
     uint32_t rank{0};
     uint32_t world_size{1};
     std::atomic<bool> aborted{false};
@@ -324,6 +325,7 @@ nodus_status_t cpu_comm_init(nodus_hal_device_t, uint32_t rank, uint32_t world_s
     auto *c = new (std::nothrow) CpuComm{};
     if (!c) return NODUS_ERR_NOMEM;
     c->group = grp;
+    c->key = key;
     c->rank = rank;
     c->world_size = world_size;
     *out_comm = reinterpret_cast<nodus_hal_comm_t>(c);
@@ -382,7 +384,16 @@ nodus_status_t cpu_comm_abort(nodus_hal_device_t, nodus_hal_comm_t comm) {
 }
 
 void cpu_comm_destroy(nodus_hal_device_t, nodus_hal_comm_t comm) {
-    delete reinterpret_cast<CpuComm *>(comm);
+    auto *c = reinterpret_cast<CpuComm *>(comm);
+    if (!c) return;
+    std::string key = std::move(c->key);
+    c->group.reset();
+    delete c;
+    std::lock_guard<std::mutex> lk(g_comm_mu);
+    auto it = g_comm_groups.find(key);
+    if (it != g_comm_groups.end() && it->second.use_count() == 1) {
+        g_comm_groups.erase(it);
+    }
 }
 
 const nodus_hal_vtable_t g_cpu_vtable = {

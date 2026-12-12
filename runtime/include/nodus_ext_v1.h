@@ -202,14 +202,15 @@ typedef nodus_status_t (*nodus_ext_verifier_fn)(const char *plugin_path,
                                                 void *user_ctx);
 
 /* Host-side plugin lifecycle API (exported by open-vgpu). */
-nodus_status_t nodus_ext_set_verifier(nodus_ext_verifier_fn fn, void *user_ctx);
-nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle);
-nodus_status_t nodus_ext_unload(nodus_ext_handle_t handle);
-nodus_status_t nodus_ext_get_manifest(nodus_ext_handle_t handle,
+NODUS_API nodus_status_t nodus_ext_set_verifier(nodus_ext_verifier_fn fn, void *user_ctx);
+NODUS_API nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle);
+NODUS_API nodus_status_t nodus_ext_unload(nodus_ext_handle_t handle);
+NODUS_API nodus_status_t nodus_ext_get_manifest(nodus_ext_handle_t handle,
                                       nodus_ext_manifest_v1_t *out_manifest);
-const void*    nodus_ext_query_slot(nodus_ext_slot_kind_t slot);
-uint32_t       nodus_ext_loaded_count(void);
-const nodus_ext_host_api_v1_t* nodus_ext_host_api(void);
+NODUS_API const void*    nodus_ext_query_slot(nodus_ext_slot_kind_t slot);
+NODUS_API const void*    nodus_ext_query_slot_checked(nodus_ext_slot_kind_t slot, uint32_t min_vtable_size);
+NODUS_API uint32_t       nodus_ext_loaded_count(void);
+NODUS_API const nodus_ext_host_api_v1_t* nodus_ext_host_api(void);
 
 #ifdef __cplusplus
 }

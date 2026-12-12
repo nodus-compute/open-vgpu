@@ -15,7 +15,10 @@
 #include <cstdio>
 #include <cstring>
 #include <thread>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <unistd.h>
+#include <vector>
 
 int main() {
     /* 1. NodusBind & open-vgpu quota ledger */
@@ -155,6 +158,257 @@ int main() {
     assert(bad == nullptr);
     assert(nodus_ext_loaded_count() == 0);
     std::printf("PASS [6/6] nodus_ext_v1 plugin host fail-closed checks\n");
+
+
+    /* 7. Regression (C4): NodusLoom ring-wrap slab survival & restore-failure rollback */
+    {
+        nodus_loom_t loom2 = nullptr;
+        const size_t arena_sz = 256U << 10; /* 256 KiB exact arena */
+        const size_t slab_sz  = 192U << 10; /* 192 KiB each: two slabs exceed arena */
+        assert(nodus_loom_create(ctx, arena_sz, 64U << 10, 2, &loom2) == NODUS_OK);
+
+        nodus_loom_slab_id_t s1 = 0, s2 = 0;
+        uint64_t va1 = 0, va2 = 0;
+        assert(nodus_loom_alloc_slab(loom2, slab_sz, &s1, &va1) == NODUS_OK);
+        assert(nodus_loom_alloc_slab(loom2, slab_sz, &s2, &va2) == NODUS_OK);
+
+        auto *p1 = reinterpret_cast<uint8_t *>(static_cast<uintptr_t>(va1));
+        auto *p2 = reinterpret_cast<uint8_t *>(static_cast<uintptr_t>(va2));
+        for (size_t i = 0; i < slab_sz; ++i) {
+            p1[i] = static_cast<uint8_t>((i * 73U + 11U) & 0xFFU);
+            p2[i] = static_cast<uint8_t>((i * 199U + 53U) & 0xFFU);
+        }
+        const uint32_t crc1 = nodus_crc32c_host(p1, slab_sz);
+        const uint32_t crc2 = nodus_crc32c_host(p2, slab_sz);
+
+        /* Spill s1 -> OK; spill s2 -> MUST fail closed with NODUS_ERR_NOMEM (no overwrite!) */
+        assert(nodus_loom_spill_slab(loom2, s1, nullptr) == NODUS_OK);
+        assert(nodus_loom_spill_slab(loom2, s2, nullptr) == NODUS_ERR_NOMEM);
+        /* s2 remained mapped & untouched */
+        assert(nodus_crc32c_host(p2, slab_sz) == crc2);
+
+        /* Restore s1 -> bit-exact, same VA, and frees s1's arena range */
+        nodus_loom_metrics_t rm1{};
+        assert(nodus_loom_restore_slab(loom2, s1, &rm1) == NODUS_OK);
+        assert(rm1.va_after == va1 && rm1.same_va_preserved == 1U);
+        assert(nodus_crc32c_host(p1, slab_sz) == crc1);
+
+        /* Now s2 can spill into the reclaimed arena, then free_slab while spilled reclaims arena */
+        assert(nodus_loom_spill_slab(loom2, s2, nullptr) == NODUS_OK);
+        assert(nodus_loom_free_slab(loom2, s2) == NODUS_OK);
+        /* After freeing spilled s2, s1 can spill again into the full 256 KiB arena */
+        assert(nodus_loom_spill_slab(loom2, s1, nullptr) == NODUS_OK);
+        assert(nodus_loom_restore_slab(loom2, s1, nullptr) == NODUS_OK);
+        assert(nodus_crc32c_host(p1, slab_sz) == crc1);
+        assert(nodus_loom_free_slab(loom2, s1) == NODUS_OK);
+        nodus_loom_destroy(loom2);
+
+        /* Test transactional restore rollback via a fault-injecting wrapper HAL */
+        static const nodus_bind_vtable_t *g_base_hal = nodus_bind_cpu_vtable();
+        static std::atomic<int> g_fail_next_crc{0};
+        static nodus_bind_vtable_t fault_hal = *g_base_hal;
+        fault_hal.kind = NODUS_BACKEND_CUSTOM;
+        fault_hal.name = "cpu_fault_inject";
+        fault_hal.device_crc32c_chunks = [](nodus_bind_device_t d, nodus_bind_tier_t t,
+                                            uint64_t va, size_t sz, uint32_t nc, uint32_t *out) -> nodus_status_t {
+            nodus_status_t rc = g_base_hal->device_crc32c_chunks(d, t, va, sz, nc, out);
+            if (rc == NODUS_OK && g_fail_next_crc.exchange(0) != 0 && nc > 0) {
+                out[0] ^= 0xDEADBEEFU; /* simulate restored data corruption */
+            }
+            return rc;
+        };
+        assert(nodus_bind_register(&fault_hal) == NODUS_OK);
+        nodus_ctx_t fctx = nullptr;
+        assert(nodus_ctx_create_by_name("cpu_fault_inject", 0, &fctx) == NODUS_OK);
+        nodus_loom_t floom = nullptr;
+        assert(nodus_loom_create(fctx, arena_sz, 64U << 10, 1, &floom) == NODUS_OK);
+        nodus_loom_slab_id_t fs = 0; uint64_t fva = 0;
+        assert(nodus_loom_alloc_slab(floom, 64U << 10, &fs, &fva) == NODUS_OK);
+        auto *fp = reinterpret_cast<uint8_t *>(static_cast<uintptr_t>(fva));
+        for (size_t i = 0; i < (64U << 10); ++i) fp[i] = static_cast<uint8_t>(i ^ 0x5AU);
+        const uint32_t fcrc = nodus_crc32c_host(fp, 64U << 10);
+        assert(nodus_loom_spill_slab(floom, fs, nullptr) == NODUS_OK);
+        g_fail_next_crc.store(1);
+        /* Restore must fail with NODUS_ERR_VERIFY AND roll back cleanly (not wedge!) */
+        assert(nodus_loom_restore_slab(floom, fs, nullptr) == NODUS_ERR_VERIFY);
+        /* Subsequent restore succeeds bit-exact */
+        assert(nodus_loom_restore_slab(floom, fs, nullptr) == NODUS_OK);
+        assert(nodus_crc32c_host(fp, 64U << 10) == fcrc);
+        nodus_loom_destroy(floom);
+        nodus_ctx_destroy(fctx);
+        std::printf("PASS [7/11] NodusLoom regression: ring-wrap slab survival & restore rollback\n");
+    }
+
+    /* 8. Regression (H1): NodusPulse seqlock consistency, create=1 non-clobber & stale-lock recovery */
+    {
+        char shm2[96];
+        std::snprintf(shm2, sizeof(shm2), "/nodus_pulse_reg_%d", static_cast<int>(getpid()));
+        nodus_pulse_t w1 = nullptr, w2 = nullptr;
+        assert(nodus_pulse_open(shm2, 1, &w1) == NODUS_OK);
+        assert(nodus_pulse_publish(w1, 7, 11, 1500, 2500) == NODUS_OK);
+
+        /* Second create=1 opener MUST NOT clobber live SHM with memset! */
+        assert(nodus_pulse_open(shm2, 1, &w2) == NODUS_OK);
+        nodus_pulse_snapshot_t snap_existing{};
+        assert(nodus_pulse_read(w2, &snap_existing) == NODUS_OK);
+        assert(snap_existing.prefill_active == 7U && snap_existing.decode_active == 11U);
+
+        /* Concurrent writer + 2 readers: verify zero torn reads (decode == prefill * 3) */
+        std::atomic<bool> stop{false};
+        std::thread wt([&]() {
+            for (uint32_t k = 1; k <= 5000; ++k) {
+                assert(nodus_pulse_publish(w1, k, k * 3U, 1000U + k, 2000U + k) == NODUS_OK);
+            }
+            stop.store(true, std::memory_order_release);
+        });
+        auto reader_fn = [&]() {
+            while (!stop.load(std::memory_order_acquire)) {
+                nodus_pulse_snapshot_t s{};
+                nodus_status_t rrc = nodus_pulse_read(w2, &s);
+                if (rrc == NODUS_OK && s.prefill_active != 7U) {
+                    assert(s.decode_active == s.prefill_active * 3U);
+                }
+            }
+        };
+        std::thread r1(reader_fn), r2(reader_fn);
+        wt.join(); r1.join(); r2.join();
+
+        /* Simulate SIGKILLed writer: stale write_lock=1, old lock_ts_ns=1, odd seq */
+        int raw_fd = shm_open(shm2, O_RDWR, 0600);
+        assert(raw_fd >= 0);
+        void *raw_map = mmap(nullptr, sizeof(nodus_pulse_line_t), PROT_READ | PROT_WRITE, MAP_SHARED, raw_fd, 0);
+        assert(raw_map != MAP_FAILED);
+        auto *line = reinterpret_cast<nodus_pulse_line_t *>(raw_map);
+        line->write_lock = 1U;
+        line->lock_ts_ns = 1ULL; /* far in the past -> stale */
+        line->seq = (line->seq | 1ULL); /* odd -> mid-write crash */
+        munmap(raw_map, sizeof(nodus_pulse_line_t));
+        close(raw_fd);
+
+        /* Next publish must reclaim stale lock & heal odd seq without livelocking */
+        assert(nodus_pulse_publish(w1, 42, 126, 1234, 5678) == NODUS_OK);
+        nodus_pulse_snapshot_t healed{};
+        assert(nodus_pulse_read(w2, &healed) == NODUS_OK);
+        assert((healed.seq & 1ULL) == 0ULL);
+        assert(healed.prefill_active == 42U && healed.decode_active == 126U);
+
+        nodus_pulse_close(w2, 0);
+        nodus_pulse_close(w1, 1);
+        std::printf("PASS [8/11] NodusPulse regression: ARM64 seqlock fences, O_EXCL non-clobber & SIGKILL recovery\n");
+    }
+
+    /* 9. Regression (H2): NodusYield PRIMARY_HIGH tier + concurrent TSan stress test */
+    {
+        nodus_pulse_t ybus = nullptr;
+        assert(nodus_pulse_open(nullptr, 1, &ybus) == NODUS_OK);
+        nodus_yield_t ysched = nullptr;
+        nodus_yield_config_t ycfg{};
+        ycfg.yield_on_prefill = 1;
+        ycfg.yield_poll_us = 100;
+        ycfg.max_inflight_quanta = 4;
+        assert(nodus_yield_create(ctx, ybus, &ycfg, &ysched) == NODUS_OK);
+
+        /* Verify SERVING class receives NODUS_TIER_PRIMARY_HIGH (not downgraded to FULL) */
+        nodus_yield_decision_t sdec{};
+        assert(nodus_yield_begin_quantum_for_class(ysched, NODUS_YIELD_CLASS_SERVING,
+                                                   NODUS_YIELD_QUANTUM_COMPUTE, &sdec) == NODUS_OK);
+        assert(sdec.selected_role == NODUS_TIER_PRIMARY_HIGH);
+        assert(nodus_yield_end_quantum(ysched, NODUS_TIER_PRIMARY_HIGH) == NODUS_OK);
+
+        /* Concurrent SERVING + BEST_EFFORT + pulse-flipper threads (0 data races under TSan) */
+        std::atomic<bool> ydone{false};
+        std::thread flipper([&]() {
+            for (int i = 0; i < 60; ++i) {
+                if (i % 3 == 0) nodus_pulse_publish(ybus, 1, 0, 5000, 0);
+                else if (i % 3 == 1) nodus_pulse_publish(ybus, 0, 4, 0, 12000);
+                else nodus_pulse_publish(ybus, 0, 0, 0, 0);
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            ydone.store(true, std::memory_order_release);
+        });
+        auto serving_worker = [&]() {
+            for (int i = 0; i < 150; ++i) {
+                nodus_yield_decision_t d{};
+                assert(nodus_yield_begin_quantum_for_class(ysched, NODUS_YIELD_CLASS_SERVING,
+                                                           NODUS_YIELD_QUANTUM_COMPUTE, &d) == NODUS_OK);
+                assert(d.selected_role == NODUS_TIER_PRIMARY_HIGH);
+                assert(nodus_yield_end_quantum(ysched, d.selected_role) == NODUS_OK);
+            }
+        };
+        auto batch_worker = [&]() {
+            for (int i = 0; i < 150; ++i) {
+                nodus_yield_decision_t d{};
+                auto kind = (i & 1) ? NODUS_YIELD_QUANTUM_MEMORY_BW : NODUS_YIELD_QUANTUM_COMPUTE;
+                assert(nodus_yield_begin_quantum_for_class(ysched, NODUS_YIELD_CLASS_BEST_EFFORT,
+                                                           kind, &d) == NODUS_OK);
+                assert(nodus_yield_end_quantum(ysched, d.selected_role) == NODUS_OK);
+                nodus_yield_stats_t st{};
+                assert(nodus_yield_get_stats(ysched, &st) == NODUS_OK);
+            }
+        };
+        std::thread ts1(serving_worker), ts2(serving_worker), tb1(batch_worker), tb2(batch_worker);
+        ts1.join(); ts2.join(); tb1.join(); tb2.join();
+        flipper.join();
+        assert(nodus_yield_sync_all(ysched) == NODUS_OK);
+        nodus_yield_destroy(ysched);
+        nodus_pulse_close(ybus, 0);
+        std::printf("PASS [9/11] NodusYield regression: PRIMARY_HIGH tier & concurrent TSan stress\n");
+    }
+
+    /* 10. Regression (C6): non-16-byte-aligned device_verify_zero tail-byte check */
+    {
+        const nodus_bind_vtable_t *cpu = nodus_bind_cpu_vtable();
+        nodus_bind_device_t dev = nullptr;
+        nodus_device_info_t info{};
+        assert(cpu->device_open(0, &dev, &info) == NODUS_OK);
+        nodus_bind_tier_t tier = nullptr;
+        uint32_t gu = 0; void *ns = nullptr;
+        assert(cpu->tier_create(dev, NODUS_TIER_FULL, 1, &tier, &gu, &ns) == NODUS_OK);
+        const size_t odd_sizes[] = {1, 7, 15, 16, 17, 31, 32, 33, 63, 65};
+        for (size_t sz : odd_sizes) {
+            std::vector<uint8_t> buf(sz, 0U);
+            uint64_t nz = 999;
+            assert(cpu->device_verify_zero(dev, tier, reinterpret_cast<uint64_t>(buf.data()), sz, &nz) == NODUS_OK);
+            assert(nz == 0ULL);
+            buf[sz - 1] = 0xABU; /* tail byte in last <16B lane */
+            assert(cpu->device_verify_zero(dev, tier, reinterpret_cast<uint64_t>(buf.data()), sz, &nz) == NODUS_OK);
+            assert(nz == 1ULL);
+        }
+        cpu->tier_destroy(dev, tier);
+        cpu->device_close(dev);
+        std::printf("PASS [10/11] HAL device_verify_zero regression: non-16B tail bytes verified\n");
+    }
+
+    /* 11. Regression (H7 + M4): nodus_ext_v1 duplicate-slot NODUS_ERR_BUSY, vtable_size check & CPU comm cleanup */
+    {
+        const nodus_ext_host_api_v1_t *host = nodus_ext_host_api();
+        assert(host != nullptr);
+        nodus_ext_scrub_vtable_v1_t fake_scrub{};
+        fake_scrub.struct_size = static_cast<uint32_t>(sizeof(fake_scrub));
+        assert(host->register_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB, &fake_scrub, sizeof(fake_scrub)) == NODUS_OK);
+        /* Duplicate registration in an occupied slot MUST return NODUS_ERR_BUSY */
+        assert(host->register_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB, &fake_scrub, sizeof(fake_scrub)) == NODUS_ERR_BUSY);
+        /* Checked query validates min_vtable_size */
+        assert(nodus_ext_query_slot_checked(NODUS_EXT_SLOT_ATTESTED_SCRUB, sizeof(fake_scrub)) == &fake_scrub);
+        assert(nodus_ext_query_slot_checked(NODUS_EXT_SLOT_ATTESTED_SCRUB, sizeof(fake_scrub) + 64U) == nullptr);
+        assert(host->unregister_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB, &fake_scrub) == NODUS_OK);
+
+        /* Exercise CPU comm init/destroy lifecycle (M4: verify g_comm_groups cleanup, 0 leaks) */
+        const nodus_bind_vtable_t *cpu = nodus_bind_cpu_vtable();
+        nodus_bind_device_t dev = nullptr; nodus_device_info_t info{};
+        assert(cpu->device_open(0, &dev, &info) == NODUS_OK);
+        for (int iter = 0; iter < 8; ++iter) {
+            uint8_t uid[128]{};
+            assert(cpu->comm_get_unique_id(uid) == NODUS_OK);
+            nodus_bind_comm_t c0 = nullptr, c1 = nullptr;
+            assert(cpu->comm_init(dev, 0, 2, uid, &c0) == NODUS_OK);
+            assert(cpu->comm_init(dev, 1, 2, uid, &c1) == NODUS_OK);
+            cpu->comm_destroy(dev, c0);
+            cpu->comm_destroy(dev, c1);
+        }
+        cpu->device_close(dev);
+        std::printf("PASS [11/11] nodus_ext_v1 slot-busy/size-check & CPU comm cleanup regressions\n");
+    }
 
     nodus_pulse_close(reader, 0);
     nodus_pulse_close(writer, 1);

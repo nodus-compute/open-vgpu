@@ -19,16 +19,13 @@ std::atomic<uint64_t> g_used_bytes{0};
 std::atomic<uint64_t> g_limit_bytes{0};
 
 void init_env_defaults() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    if (const char *lim = std::getenv("OPEN_VGPU_MEM_LIMIT_BYTES")) {
-        const unsigned long long v = std::strtoull(lim, nullptr, 10);
-        if (v > 0) g_limit_bytes.store(v, std::memory_order_release);
-    }
-    if (const char *plug = std::getenv("NODUS_EXT_PLUGIN")) {
-        if (*plug) nodus_ext_load(plug, nullptr);
-    }
+    static std::once_flag once;
+    std::call_once(once, []() {
+        if (const char *lim = std::getenv("OPEN_VGPU_MEM_LIMIT_BYTES")) {
+            const unsigned long long v = std::strtoull(lim, nullptr, 10);
+            if (v > 0) g_limit_bytes.store(v, std::memory_order_release);
+        }
+    });
 }
 
 struct ClaimRecord {

@@ -11,6 +11,17 @@
  */
 #ifndef NODUS_BIND_H
 #define NODUS_BIND_H
+/* Guard alias so downstream headers checking NODUS_CONTINUUM_HAL_H never redeclare core enums. */
+#ifndef NODUS_CONTINUUM_HAL_H
+#define NODUS_CONTINUUM_HAL_H
+#endif
+#ifndef NODUS_API
+#  if defined(__GNUC__) || defined(__clang__)
+#    define NODUS_API __attribute__((visibility("default")))
+#  else
+#    define NODUS_API
+#  endif
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -207,20 +218,20 @@ typedef struct nodus_hal_vtable {
 typedef nodus_hal_vtable_t nodus_bind_vtable_t;
 
 /* NodusBind registration API (used by built-in reference HALs and nodus_ext_v1 HAL plugins). */
-nodus_status_t            nodus_bind_register(const nodus_bind_vtable_t *vtable);
-const nodus_bind_vtable_t* nodus_bind_find(nodus_backend_kind_t kind);
-const nodus_bind_vtable_t* nodus_bind_find_by_name(const char *name);
-uint32_t                  nodus_bind_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);
+NODUS_API nodus_status_t            nodus_bind_register(const nodus_bind_vtable_t *vtable);
+NODUS_API const nodus_bind_vtable_t* nodus_bind_find(nodus_backend_kind_t kind);
+NODUS_API const nodus_bind_vtable_t* nodus_bind_find_by_name(const char *name);
+NODUS_API uint32_t                  nodus_bind_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);
 
 /* Built-in reference CPU HAL (always available on every OS/architecture). */
-const nodus_bind_vtable_t* nodus_bind_cpu_vtable(void);
+NODUS_API const nodus_bind_vtable_t* nodus_bind_cpu_vtable(void);
 
 /* Legacy NodusBind aliases (ABI-identical). */
-nodus_status_t            nodus_hal_register(const nodus_hal_vtable_t *vtable);
-const nodus_hal_vtable_t* nodus_hal_find(nodus_backend_kind_t kind);
-const nodus_hal_vtable_t* nodus_hal_find_by_name(const char *name);
-uint32_t                  nodus_hal_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);
-const nodus_hal_vtable_t* nodus_hal_cpu_vtable(void);
+NODUS_API nodus_status_t            nodus_hal_register(const nodus_hal_vtable_t *vtable);
+NODUS_API const nodus_hal_vtable_t* nodus_hal_find(nodus_backend_kind_t kind);
+NODUS_API const nodus_hal_vtable_t* nodus_hal_find_by_name(const char *name);
+NODUS_API uint32_t                  nodus_hal_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);
+NODUS_API const nodus_hal_vtable_t* nodus_hal_cpu_vtable(void);
 
 #ifdef __cplusplus
 }

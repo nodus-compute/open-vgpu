@@ -174,8 +174,6 @@ typedef struct {
 
     nodus_ctx_t loom_ctx;
     nodus_loom_t loom;
-    void *loom_arena_ptr; /* interposer-owned pinned host arena */
-    size_t loom_arena_bytes, loom_arena_bump;
 
     nodus_pulse_t pulse;
     nodus_yield_t yield;

@@ -119,6 +119,8 @@ jobs:
       - name: ASan + UBSan sanitized open-core conformance
         run: |
           UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 make -C runtime test-sanitized
+      - name: TSan thread-safety conformance (NodusYield + NodusPulse)
+        run: make -C runtime test-tsan
       - name: Apache-2.0 open-core boundary audit (6 gates)
         run: ./scripts/audit_boundary.sh
 

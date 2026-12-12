@@ -549,7 +549,7 @@ const nodus_hal_vtable_t g_gaudi_vtable = {
 extern "C" {
 const nodus_hal_vtable_t* nodus_hal_gaudi_vtable(void) { return &g_gaudi_vtable; }
 #ifndef NODUS_BUILTIN_HAL
-const nodus_bind_vtable_t* nodus_bind_hal_vtable_v1(void) { return &g_gaudi_vtable; }
+NODUS_API const nodus_bind_vtable_t* nodus_bind_hal_vtable_v1(void) { return &g_gaudi_vtable; }
 #else
 __attribute__((constructor)) static void register_nodus_hal_gaudi_vtable_builtin(void) {
     (void)nodus_hal_register(&g_gaudi_vtable);

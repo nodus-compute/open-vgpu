@@ -387,6 +387,10 @@ static nodus_status_t zh_verify_zero(nodus_bind_device_t dev, nodus_bind_tier_t 
     (void)dev;
     ZhTier *t = (ZhTier *)tier;
     if (!p_cuMemcpyAsync || !p_cuStreamSynchronize) return NODUS_ERR_UNSUPPORTED;
+    if (size_bytes == 0) {
+        if (out_nonzero_count) *out_nonzero_count = 0;
+        return NODUS_OK;
+    }
     const size_t CHUNK = 4U << 20;
     unsigned char *staging = malloc(CHUNK < size_bytes ? CHUNK : size_bytes);
     if (!staging) return NODUS_ERR_NOMEM;

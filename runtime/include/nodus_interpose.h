@@ -84,11 +84,11 @@ typedef struct nodus_interpose_stats {
 } nodus_interpose_stats_t;
 
 /* Explicit inspection & control API (safe to call from C, Python ctypes, or tests). */
-nodus_status_t nodus_interpose_get_stats(nodus_interpose_stats_t *out_stats);
-nodus_status_t nodus_interpose_ensure_resident(uint64_t device_va);
-nodus_status_t nodus_interpose_spill_coldest(uint64_t *out_reclaimed_bytes);
-const void*    nodus_interpose_query_ext_slot(nodus_ext_slot_kind_t slot);
-void           nodus_interpose_reset_for_test(void);
+NODUS_API nodus_status_t nodus_interpose_get_stats(nodus_interpose_stats_t *out_stats);
+NODUS_API nodus_status_t nodus_interpose_ensure_resident(uint64_t device_va);
+NODUS_API nodus_status_t nodus_interpose_spill_coldest(uint64_t *out_reclaimed_bytes);
+NODUS_API const void*    nodus_interpose_query_ext_slot(nodus_ext_slot_kind_t slot);
+NODUS_API void           nodus_interpose_reset_for_test(void);
 
 #ifdef __cplusplus
 }

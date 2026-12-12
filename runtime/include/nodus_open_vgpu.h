@@ -29,17 +29,17 @@ extern "C" {
 /* ============================================================================
  * 0. Runtime Context (binds any registered NodusBind HAL + device index)
  * ============================================================================ */
-nodus_status_t nodus_ctx_create(nodus_backend_kind_t backend, uint32_t device_index,
+NODUS_API nodus_status_t nodus_ctx_create(nodus_backend_kind_t backend, uint32_t device_index,
                                 nodus_ctx_t *out_ctx);
-nodus_status_t nodus_ctx_create_by_name(const char *backend_name, uint32_t device_index,
+NODUS_API nodus_status_t nodus_ctx_create_by_name(const char *backend_name, uint32_t device_index,
                                         nodus_ctx_t *out_ctx);
-void           nodus_ctx_destroy(nodus_ctx_t ctx);
-nodus_status_t nodus_ctx_device_info(nodus_ctx_t ctx, nodus_device_info_t *out_info);
-nodus_status_t nodus_ctx_peer_link(nodus_ctx_t ctx, uint32_t dst_device_index,
+NODUS_API void           nodus_ctx_destroy(nodus_ctx_t ctx);
+NODUS_API nodus_status_t nodus_ctx_device_info(nodus_ctx_t ctx, nodus_device_info_t *out_info);
+NODUS_API nodus_status_t nodus_ctx_peer_link(nodus_ctx_t ctx, uint32_t dst_device_index,
                                    nodus_peer_link_info_t *out_link);
 
 /* Host CRC32C utility (Castagnoli, SSE4.2 / ARMv8 hardware accelerated when available) */
-uint32_t       nodus_crc32c_host(const void *data, size_t len);
+NODUS_API uint32_t       nodus_crc32c_host(const void *data, size_t len);
 
 /* ============================================================================
  * 1. NodusPulse — <10 ns Lock-Free Shared-Memory SLO Bus
@@ -62,24 +62,34 @@ typedef struct nodus_pulse_snapshot {
     nodus_pulse_phase_t phase;
 } nodus_pulse_snapshot_t;
 
+/* Wire-compatible 128-byte SHM layout for NodusPulse (matches ShmRecord in nodus_pulse.cc). */
 typedef struct nodus_pulse_line {
     uint64_t seq;
-    uint32_t active_prefills, active_decodes, active_kv_xfers;
-    uint32_t last_ttft_us, last_itl_p99_us, slo_ttft_budget_us, slo_itl_budget_us;
-    uint32_t reserved;
-    uint64_t surge_bytes_needed, deadline_ms;
+    uint32_t magic;
+    uint32_t version;
+    uint32_t prefill_active;
+    uint32_t decode_active;
+    uint32_t ttft_ewma_us;
+    uint32_t tpot_ewma_us;
+    uint32_t ttft_slo_us;
+    uint32_t tpot_slo_us;
+    uint64_t last_update_ns;
+    uint32_t write_lock;
+    uint32_t lock_pad;
+    uint64_t lock_ts_ns;
+    uint32_t reserved[16];
 } nodus_pulse_line_t;
 
-nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t *out_bus);
-void           nodus_pulse_close(nodus_pulse_t bus, int unlink_shm);
-nodus_status_t nodus_pulse_set_slo(nodus_pulse_t bus, uint32_t ttft_slo_us, uint32_t tpot_slo_us);
-nodus_status_t nodus_pulse_publish(nodus_pulse_t bus, uint32_t prefill_active,
+NODUS_API nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t *out_bus);
+NODUS_API void           nodus_pulse_close(nodus_pulse_t bus, int unlink_shm);
+NODUS_API nodus_status_t nodus_pulse_set_slo(nodus_pulse_t bus, uint32_t ttft_slo_us, uint32_t tpot_slo_us);
+NODUS_API nodus_status_t nodus_pulse_publish(nodus_pulse_t bus, uint32_t prefill_active,
                                    uint32_t decode_active, uint32_t observed_ttft_us,
                                    uint32_t observed_tpot_us);
-nodus_status_t nodus_pulse_delta(nodus_pulse_t bus, int32_t prefill_delta,
+NODUS_API nodus_status_t nodus_pulse_delta(nodus_pulse_t bus, int32_t prefill_delta,
                                  int32_t decode_delta, uint32_t observed_ttft_us,
                                  uint32_t observed_tpot_us);
-nodus_status_t nodus_pulse_read(nodus_pulse_t bus, nodus_pulse_snapshot_t *out_snap);
+NODUS_API nodus_status_t nodus_pulse_read(nodus_pulse_t bus, nodus_pulse_snapshot_t *out_snap);
 
 /* ============================================================================
  * 2. NodusYield — 2-Class Zero-Knob Dynamic Compute Yielding / Wave Scheduler
@@ -129,20 +139,20 @@ typedef struct nodus_yield_stats {
 
 typedef struct nodus_yield* nodus_yield_t;
 
-nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
+NODUS_API nodus_status_t nodus_yield_create(nodus_ctx_t ctx, nodus_pulse_t bus,
                                   const nodus_yield_config_t *cfg, nodus_yield_t *out_sched);
-void           nodus_yield_destroy(nodus_yield_t sched);
-nodus_status_t nodus_yield_begin_quantum(nodus_yield_t sched, nodus_yield_decision_t *out_dec);
-nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_quantum_kind_t kind,
+NODUS_API void           nodus_yield_destroy(nodus_yield_t sched);
+NODUS_API nodus_status_t nodus_yield_begin_quantum(nodus_yield_t sched, nodus_yield_decision_t *out_dec);
+NODUS_API nodus_status_t nodus_yield_begin_quantum_ex(nodus_yield_t sched, nodus_yield_quantum_kind_t kind,
                                             nodus_yield_decision_t *out_dec);
-nodus_status_t nodus_yield_begin_quantum_for_class(nodus_yield_t sched,
+NODUS_API nodus_status_t nodus_yield_begin_quantum_for_class(nodus_yield_t sched,
                                                    nodus_yield_class_t wclass,
                                                    nodus_yield_quantum_kind_t kind,
                                                    nodus_yield_decision_t *out_dec);
-nodus_status_t nodus_yield_end_quantum(nodus_yield_t sched, nodus_tier_role_t role);
-nodus_status_t nodus_yield_bind_thread(nodus_yield_t sched, nodus_tier_role_t role);
-nodus_status_t nodus_yield_sync_all(nodus_yield_t sched);
-nodus_status_t nodus_yield_get_stats(nodus_yield_t sched, nodus_yield_stats_t *out_stats);
+NODUS_API nodus_status_t nodus_yield_end_quantum(nodus_yield_t sched, nodus_tier_role_t role);
+NODUS_API nodus_status_t nodus_yield_bind_thread(nodus_yield_t sched, nodus_tier_role_t role);
+NODUS_API nodus_status_t nodus_yield_sync_all(nodus_yield_t sched);
+NODUS_API nodus_status_t nodus_yield_get_stats(nodus_yield_t sched, nodus_yield_stats_t *out_stats);
 
 /* ============================================================================
  * 3. NodusLoom — Local Same-VA Single-Node VMM Spill / Restore
@@ -167,16 +177,16 @@ typedef struct nodus_loom_metrics {
     nodus_scrub_receipt_t scrub_receipt;
 } nodus_loom_metrics_t;
 
-nodus_status_t nodus_loom_create(nodus_ctx_t ctx, size_t pinned_arena_bytes,
+NODUS_API nodus_status_t nodus_loom_create(nodus_ctx_t ctx, size_t pinned_arena_bytes,
                                  uint32_t chunk_bytes, uint32_t dma_streams,
                                  nodus_loom_t *out_loom);
-void           nodus_loom_destroy(nodus_loom_t loom);
-nodus_status_t nodus_loom_alloc_slab(nodus_loom_t loom, size_t size_bytes,
+NODUS_API void           nodus_loom_destroy(nodus_loom_t loom);
+NODUS_API nodus_status_t nodus_loom_alloc_slab(nodus_loom_t loom, size_t size_bytes,
                                      nodus_loom_slab_id_t *out_id, uint64_t *out_va);
-nodus_status_t nodus_loom_free_slab(nodus_loom_t loom, nodus_loom_slab_id_t id);
-nodus_status_t nodus_loom_spill_slab(nodus_loom_t loom, nodus_loom_slab_id_t id,
+NODUS_API nodus_status_t nodus_loom_free_slab(nodus_loom_t loom, nodus_loom_slab_id_t id);
+NODUS_API nodus_status_t nodus_loom_spill_slab(nodus_loom_t loom, nodus_loom_slab_id_t id,
                                      nodus_loom_metrics_t *out_metrics);
-nodus_status_t nodus_loom_restore_slab(nodus_loom_t loom, nodus_loom_slab_id_t id,
+NODUS_API nodus_status_t nodus_loom_restore_slab(nodus_loom_t loom, nodus_loom_slab_id_t id,
                                        nodus_loom_metrics_t *out_metrics);
 
 #ifdef __cplusplus

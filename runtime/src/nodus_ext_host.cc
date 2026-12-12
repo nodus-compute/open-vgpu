@@ -54,7 +54,11 @@ nodus_status_t host_register_slot(nodus_ext_slot_kind_t slot, const void *vtable
         return NODUS_ERR_INVALID;
     }
     std::lock_guard<std::mutex> lk(g_ext_mu);
-    g_slots[static_cast<size_t>(slot)] = SlotEntry{vtable, vtable_size};
+    auto &entry = g_slots[static_cast<size_t>(slot)];
+    if (entry.vtable != nullptr) {
+        return NODUS_ERR_BUSY;
+    }
+    entry = SlotEntry{vtable, vtable_size};
     return NODUS_OK;
 }
 
@@ -130,6 +134,14 @@ const void* nodus_ext_query_slot(nodus_ext_slot_kind_t slot) {
     return host_query_slot(slot);
 }
 
+const void* nodus_ext_query_slot_checked(nodus_ext_slot_kind_t slot, uint32_t min_vtable_size) {
+    if (slot <= NODUS_EXT_SLOT_NONE || slot >= NODUS_EXT_SLOT_MAX) return nullptr;
+    std::lock_guard<std::mutex> lk(g_ext_mu);
+    const auto &e = g_slots[static_cast<size_t>(slot)];
+    if (!e.vtable || e.vtable_size < min_vtable_size) return nullptr;
+    return e.vtable;
+}
+
 uint32_t nodus_ext_loaded_count(void) {
     std::lock_guard<std::mutex> lk(g_ext_mu);
     return g_loaded_count;
@@ -138,7 +150,7 @@ uint32_t nodus_ext_loaded_count(void) {
 nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle) {
     if (!plugin_path || !*plugin_path) return NODUS_ERR_INVALID;
 
-    void *dl = dlopen(plugin_path, RTLD_NOW | RTLD_GLOBAL);
+    void *dl = dlopen(plugin_path, RTLD_NOW | RTLD_LOCAL);
     if (!dl) return NODUS_ERR_NOT_FOUND;
 
     auto entry = reinterpret_cast<nodus_ext_entry_v1_fn>(dlsym(dl, NODUS_EXT_ENTRYPOINT_SYMBOL));
@@ -148,7 +160,7 @@ nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_h
         auto hal_fn = reinterpret_cast<LegacyHalFn>(dlsym(dl, "nodus_bind_hal_vtable_v1"));
         if (hal_fn) {
             const nodus_bind_vtable_t *vt = hal_fn();
-            if (!vt) { dlclose(dl); return NODUS_ERR_INVALID; }
+            if (!vt || vt->abi_version != NODUS_BIND_ABI_VERSION || !vt->name) { dlclose(dl); return NODUS_ERR_ABI_MISMATCH; }
             nodus_status_t rrc = nodus_bind_register(vt);
             if (rrc != NODUS_OK) { dlclose(dl); return rrc; }
             auto *h = new (std::nothrow) nodus_ext_handle{};
