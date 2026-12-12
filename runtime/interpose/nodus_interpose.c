@@ -241,7 +241,7 @@ static int shared_my_slot_locked(void) {
 
 static uint64_t shared_sum(int dev, int reap) {
     if (!g_shr) return 0;
-    if (dev < 0 || dev >= MAXDEV) dev = 0;
+    if (dev >= MAXDEV) dev = 0;
     int me_slot = atomic_load_explicit(&g_shr_me, memory_order_acquire);
     uint64_t total = 0;
     for (int i = 0; i < NSLOT; i++) {
@@ -252,7 +252,13 @@ static uint64_t shared_sum(int dev, int reap) {
             atomic_store_explicit(&g_shr->s[i].pid, 0, memory_order_release);
             continue;
         }
-        total += atomic_load_explicit(&g_shr->s[i].used[dev], memory_order_acquire);
+        if (dev < 0) {
+            for (int d = 0; d < MAXDEV; d++) {
+                total += atomic_load_explicit(&g_shr->s[i].used[d], memory_order_acquire);
+            }
+        } else {
+            total += atomic_load_explicit(&g_shr->s[i].used[dev], memory_order_acquire);
+        }
     }
     return total;
 }
@@ -351,6 +357,7 @@ __attribute__((visibility("hidden"), used)) NODUS_NO_SANITIZE void *nodus_bootst
     void *p = __atomic_load_n((void **)&nodus_real_dlsym_cache, __ATOMIC_ACQUIRE);
     if (!p) {
         p = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+        if (!p) p = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.17");
         if (!p) p = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.2.5");
         if (p) __atomic_store_n((void **)&nodus_real_dlsym_cache, p, __ATOMIC_RELEASE);
     }
@@ -562,16 +569,16 @@ static uint64_t effective_used_bytes(int dev) {
     return g_cfg.reserve_bytes + u;
 }
 
-static bool budget_allows(uint64_t extra) {
+static bool budget_allows(int dev, uint64_t extra) {
     if (!g_cfg.mem_limit_bytes) return true;
-    uint64_t u = g_shr ? (g_cfg.reserve_bytes + shared_sum(0, 1))
+    uint64_t u = g_shr ? (g_cfg.reserve_bytes + shared_sum(dev, 1))
                        : (g_cfg.reserve_bytes + atomic_load_explicit(&G.used_bytes, memory_order_acquire));
     if (extra > g_cfg.mem_limit_bytes) return false;
     return u <= g_cfg.mem_limit_bytes - extra;
 }
 
 static void bump_peak(void) {
-    uint64_t u = effective_used_bytes(0);
+    uint64_t u = effective_used_bytes(-1);
     uint64_t p = atomic_load_explicit(&G.peak_bytes, memory_order_acquire);
     while (u > p && !atomic_compare_exchange_weak_explicit(&G.peak_bytes, &p, u,
                                                            memory_order_relaxed, memory_order_relaxed)) {}
@@ -601,11 +608,12 @@ static void ledger_sub(int dev, uint64_t n) {
 }
 
 /* Spill the single coldest resident VMM-serviced slab to the NodusLoom arena. */
-static bool spill_one_locked(uint64_t *out_bytes) {
+static bool spill_one_locked(int dev, uint64_t *out_bytes) {
     if (!G.loom) return false;
     slab_t *coldest = NULL;
     for (int i = 0; i < G.nslab; i++) {
         if (G.slabs[i].state != SLAB_RESIDENT || !G.slabs[i].vmm_serviced) continue;
+        if (g_shr && dev >= 0 && G.slabs[i].dev != dev) continue;
         if (!coldest || G.slabs[i].last_touch_ns < coldest->last_touch_ns) coldest = &G.slabs[i];
     }
     if (!coldest) return false;
@@ -627,8 +635,20 @@ static bool spill_one_locked(uint64_t *out_bytes) {
     return true;
 }
 
-static bool restore_one_locked(slab_t *s) {
-    if (!G.loom || s->state != SLAB_SPILLED) return false;
+/* Restore a single spilled slab, strictly enforcing g_cfg.mem_limit_bytes BEFORE
+ * calling nodus_loom_restore_slab(). When allow_evict is true (single-slab demand
+ * restore), older resident slabs may be evicted first to stay within budget. */
+static bool restore_one_locked(slab_t *s, bool allow_evict) {
+    if (!G.loom || !s || s->state != SLAB_SPILLED) return false;
+    if (!budget_allows(s->dev, s->size)) {
+        if (allow_evict) {
+            uint64_t reclaimed = 0;
+            while (!budget_allows(s->dev, s->size) && spill_one_locked(s->dev, &reclaimed)) {}
+        }
+        if (!budget_allows(s->dev, s->size)) {
+            return false;
+        }
+    }
     nodus_loom_metrics_t m;
     if (nodus_loom_restore_slab(G.loom, s->loom_id, &m) != NODUS_OK) return false;
     s->state = SLAB_RESIDENT;
@@ -641,15 +661,23 @@ static bool restore_one_locked(slab_t *s) {
     return true;
 }
 
-static void restore_all_spilled_locked(void) {
-    if (!G.loom || atomic_load_explicit(&G.spilled_bytes, memory_order_acquire) == 0) return;
+/* Restore all spilled slabs simultaneously (required before a kernel launch).
+ * Returns false without breaching NODUS_MEM_LIMIT_MB if all live slabs cannot
+ * fit concurrently or if any HAL restore fails. */
+static bool restore_all_spilled_locked(void) {
+    if (!G.loom || atomic_load_explicit(&G.spilled_bytes, memory_order_acquire) == 0) return true;
     for (int i = 0; i < G.nslab; i++) {
         if (G.slabs[i].state == SLAB_SPILLED) {
-            (void)restore_one_locked(&G.slabs[i]);
+            if (!restore_one_locked(&G.slabs[i], false)) {
+                return false;
+            }
         }
     }
+    return true;
 }
 
+/* Opportunistically restore spilled slabs while idle, stopping immediately when
+ * restoring the next slab would exceed NODUS_MEM_LIMIT_MB. */
 static void restore_all_if_idle_locked(void) {
     if (!G.loom || !g_cfg.loom_auto_restore ||
         atomic_load_explicit(&G.spilled_bytes, memory_order_acquire) == 0) return;
@@ -657,22 +685,34 @@ static void restore_all_if_idle_locked(void) {
         nodus_pulse_snapshot_t snap;
         if (nodus_pulse_read(G.pulse, &snap) == NODUS_OK && snap.phase != NODUS_PULSE_IDLE) return;
     }
-    restore_all_spilled_locked();
+    for (int i = 0; i < G.nslab; i++) {
+        if (G.slabs[i].state == SLAB_SPILLED) {
+            if (!budget_allows(G.slabs[i].dev, G.slabs[i].size)) break;
+            if (!restore_one_locked(&G.slabs[i], false)) break;
+        }
+    }
 }
 
 NODUS_API nodus_status_t nodus_interpose_ensure_resident(uint64_t device_va) {
     ensure_init();
     pthread_mutex_lock(&G.mu);
     slab_t *s = slab_find_key(device_va, false);
-    bool ok = s && (s->state == SLAB_RESIDENT || restore_one_locked(s));
+    nodus_status_t rc = NODUS_ERR_NOT_FOUND;
+    if (s) {
+        if (s->state == SLAB_RESIDENT) {
+            rc = NODUS_OK;
+        } else {
+            rc = restore_one_locked(s, true) ? NODUS_OK : NODUS_ERR_NOMEM;
+        }
+    }
     pthread_mutex_unlock(&G.mu);
-    return ok ? NODUS_OK : NODUS_ERR_NOT_FOUND;
+    return rc;
 }
 
 NODUS_API nodus_status_t nodus_interpose_spill_coldest(uint64_t *out_reclaimed_bytes) {
     ensure_init();
     pthread_mutex_lock(&G.mu);
-    bool ok = spill_one_locked(out_reclaimed_bytes);
+    bool ok = spill_one_locked(-1, out_reclaimed_bytes);
     pthread_mutex_unlock(&G.mu);
     return ok ? NODUS_OK : NODUS_ERR_NOT_FOUND;
 }
@@ -721,17 +761,17 @@ static void ensure_cuda_primary_ctx(void) {
  * Budget check + cold-slab eviction helper (shared across all alloc APIs).
  * Returns true if budget is available (possibly after spilling cold slabs).
  * ========================================================================= */
-static bool ensure_budget_or_evict(uint64_t bytes) {
-    if (budget_allows(bytes)) return true;
+static bool ensure_budget_or_evict(int dev, uint64_t bytes) {
+    if (budget_allows(dev, bytes)) return true;
     pthread_mutex_lock(&G.mu);
     uint64_t reclaimed = 0;
-    while (!budget_allows(bytes) && spill_one_locked(&reclaimed)) {}
+    while (!budget_allows(dev, bytes) && spill_one_locked(dev, &reclaimed)) {}
     pthread_mutex_unlock(&G.mu);
-    if (!budget_allows(bytes)) {
+    if (!budget_allows(dev, bytes)) {
         atomic_fetch_add_explicit(&G.st_alloc_denied, 1, memory_order_relaxed);
-        vlog(1, "allocation of %llu bytes refused: %llu/%llu MiB used (no more spillable slabs)",
-             (unsigned long long)bytes,
-             (unsigned long long)(effective_used_bytes(0) >> 20),
+        vlog(1, "allocation of %llu bytes on dev %d refused: %llu/%llu MiB used (no more spillable slabs)",
+             (unsigned long long)bytes, dev,
+             (unsigned long long)(effective_used_bytes(dev) >> 20),
              (unsigned long long)(g_cfg.mem_limit_bytes >> 20));
         return false;
     }
@@ -768,7 +808,7 @@ static _Atomic(void *) r_nvmlDeviceGetMemoryInfo_v2;
 static int vmm_alloc(size_t n, CUdeviceptr *out_va) {
     const size_t aligned_n = align_up_size(n, G.vmm_granularity);
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(aligned_n)) {
+    if (!ensure_budget_or_evict(0, aligned_n)) {
         return CUDA_ERROR_OUT_OF_MEMORY;
     }
 
@@ -855,7 +895,7 @@ NODUS_API CUresult cuMemAlloc_v2(CUdeviceptr *dptr, size_t bytesize) {
         if (vr == CUDA_ERROR_OUT_OF_MEMORY) return CUDA_ERROR_OUT_OF_MEMORY;
     }
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
+    if (!ensure_budget_or_evict(0, bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(dptr, bytesize);
     if (r == CUDA_SUCCESS && dptr) record_non_vmm_slab((uint64_t)*dptr, bytesize, false, 0);
     return r;
@@ -892,7 +932,7 @@ NODUS_API CUresult cuMemAllocPitch_v2(CUdeviceptr *dptr, size_t *pPitch, size_t 
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
     size_t est = (w && h <= SIZE_MAX / w) ? w * h : SIZE_MAX;
-    if (!ensure_budget_or_evict(est)) return CUDA_ERROR_OUT_OF_MEMORY;
+    if (!ensure_budget_or_evict(0, est)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(dptr, pPitch, w, h, elemSize);
     if (r == CUDA_SUCCESS && dptr) {
         size_t actual = (pPitch && *pPitch && h <= SIZE_MAX / *pPitch) ? (*pPitch * h) : est;
@@ -910,7 +950,7 @@ NODUS_API CUresult cuMemAllocManaged(CUdeviceptr *dptr, size_t bytesize, unsigne
     fn_t fn = (fn_t)resolve_cached(&r_cuMemAllocManaged, "cuMemAllocManaged");
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
+    if (!ensure_budget_or_evict(0, bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(dptr, bytesize, flags);
     if (r == CUDA_SUCCESS && dptr) record_non_vmm_slab((uint64_t)*dptr, bytesize, false, 0);
     return r;
@@ -923,7 +963,7 @@ static CUresult cu_mem_alloc_async_impl(_Atomic(void *) *cache, const char *sym,
     fn_t fn = (fn_t)resolve_cached(cache, sym);
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
+    if (!ensure_budget_or_evict(0, bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(dptr, bytesize, stream);
     if (r == CUDA_SUCCESS && dptr) record_non_vmm_slab((uint64_t)*dptr, bytesize, false, 0);
     return r;
@@ -970,7 +1010,7 @@ static CUresult cu_mem_alloc_pool_async_impl(_Atomic(void *) *cache, const char 
     fn_t fn = (fn_t)resolve_cached(cache, sym);
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
+    if (!ensure_budget_or_evict(0, bytesize)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(dptr, bytesize, pool, stream);
     if (r == CUDA_SUCCESS && dptr) record_non_vmm_slab((uint64_t)*dptr, bytesize, false, 0);
     return r;
@@ -989,13 +1029,13 @@ NODUS_API CUresult cuMemCreate(CUmemGenericAllocationHandle *handle, size_t size
     fn_t fn = (fn_t)resolve_cached(&r_cuMemCreate, "cuMemCreate");
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     bool is_dev = !prop || prop->location_type == CU_MEM_LOCATION_TYPE_DEVICE;
+    int dev = (prop && prop->location_id >= 0 && prop->location_id < MAXDEV) ? prop->location_id : 0;
     if (is_dev) {
         atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-        if (!ensure_budget_or_evict(size)) return CUDA_ERROR_OUT_OF_MEMORY;
+        if (!ensure_budget_or_evict(dev, size)) return CUDA_ERROR_OUT_OF_MEMORY;
     }
     CUresult r = fn(handle, size, prop, flags);
     if (r == CUDA_SUCCESS && is_dev && handle) {
-        int dev = prop ? prop->location_id : 0;
         record_non_vmm_slab((uint64_t)*handle, size, true, dev);
     }
     return r;
@@ -1073,7 +1113,7 @@ NODUS_API cudaError_t cudaMallocAsync(void **devPtr, size_t size, cudaStream_t s
     fn_t fn = (fn_t)resolve_cached(&r_cudaMallocAsync, "cudaMallocAsync");
     if (!fn) return cudaMalloc(devPtr, size);
     atomic_fetch_add_explicit(&G.st_alloc_calls, 1, memory_order_relaxed);
-    if (!ensure_budget_or_evict(size)) return 2;
+    if (!ensure_budget_or_evict(0, size)) return 2;
     cudaError_t r = fn(devPtr, size, stream);
     if (r == 0 && devPtr) record_non_vmm_slab((uint64_t)(uintptr_t)*devPtr, size, false, 0);
     return r;
@@ -1174,20 +1214,28 @@ typedef struct {
     nodus_tier_role_t yield_role;
 } launch_ctx_t;
 
-static void on_launch_begin(CUstream *stream_inout, bool is_graph, launch_ctx_t *lctx) {
+static bool on_launch_begin(CUstream *stream_inout, bool is_graph, launch_ctx_t *lctx) {
     memset(lctx, 0, sizeof *lctx);
     atomic_fetch_add_explicit(&G.st_launch_calls, 1, memory_order_relaxed);
 
     /* Ensure all spilled slabs are resident BEFORE kernel execution so the kernel
-     * never dereferences an unmapped VA (CUDA_ERROR_ILLEGAL_ADDRESS). */
+     * never dereferences an unmapped VA (CUDA_ERROR_ILLEGAL_ADDRESS). If restoring
+     * all live slabs would breach NODUS_MEM_LIMIT_MB or fails in HAL, fail the
+     * launch cleanly with OOM instead of breaching the cap or launching unmapped. */
     if (G.loom && atomic_load_explicit(&G.spilled_bytes, memory_order_acquire) > 0) {
         pthread_mutex_lock(&G.mu);
-        restore_all_spilled_locked();
+        bool restored = restore_all_spilled_locked();
         pthread_mutex_unlock(&G.mu);
+        if (!restored) {
+            atomic_fetch_add_explicit(&G.st_alloc_denied, 1, memory_order_relaxed);
+            return false;
+        }
     }
 
     uint32_t inflight = atomic_fetch_add_explicit(&G.in_flight_launches, 1, memory_order_acq_rel) + 1;
-    if (G.pulse) {
+    /* Only SERVING workloads publish PREFILL/DECODE activity to NodusPulse;
+     * BEST_EFFORT workloads must never publish serving phases or self-yield. */
+    if (G.pulse && g_cfg.workload_class == NODUS_YIELD_CLASS_SERVING) {
         lctx->prefill_delta = (inflight > 2U) ? 1 : 0;
         lctx->decode_delta = 1;
         nodus_pulse_delta(G.pulse, lctx->prefill_delta, lctx->decode_delta, 0, 0);
@@ -1213,6 +1261,7 @@ static void on_launch_begin(CUstream *stream_inout, bool is_graph, launch_ctx_t 
             }
         }
     }
+    return true;
 }
 
 static void on_launch_end(const launch_ctx_t *lctx) {
@@ -1239,7 +1288,7 @@ NODUS_API CUresult cuLaunchKernel(CUfunction f, unsigned gx, unsigned gy, unsign
     fn_t fn = (fn_t)resolve_cached(&r_cuLaunchKernel, "cuLaunchKernel");
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     launch_ctx_t lctx;
-    on_launch_begin(&stream, false, &lctx);
+    if (!on_launch_begin(&stream, false, &lctx)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(f, gx, gy, gz, bx, by, bz, shmem, stream, kernelParams, extra);
     on_launch_end(&lctx);
     return r;
@@ -1256,7 +1305,7 @@ NODUS_API cudaError_t cudaLaunchKernel(const void *func, dim3_placeholder_t grid
     if (!fn) return 999;
     launch_ctx_t lctx;
     CUstream cs = (CUstream)stream;
-    on_launch_begin(&cs, false, &lctx);
+    if (!on_launch_begin(&cs, false, &lctx)) return 2 /* cudaErrorMemoryAllocation */;
     cudaError_t r = fn(func, gridDim, blockDim, args, sharedMem, (cudaStream_t)cs);
     on_launch_end(&lctx);
     return r;
@@ -1270,7 +1319,7 @@ NODUS_API CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
     if (!fn) return CUDA_ERROR_NOT_INITIALIZED;
     atomic_fetch_add_explicit(&G.st_graph_launch_calls, 1, memory_order_relaxed);
     launch_ctx_t lctx;
-    on_launch_begin(&stream, true, &lctx);
+    if (!on_launch_begin(&stream, true, &lctx)) return CUDA_ERROR_OUT_OF_MEMORY;
     CUresult r = fn(exec, stream);
     on_launch_end(&lctx);
     return r;
@@ -1285,7 +1334,7 @@ NODUS_API cudaError_t cudaGraphLaunch(cudaGraphExec_t exec, cudaStream_t stream)
     atomic_fetch_add_explicit(&G.st_graph_launch_calls, 1, memory_order_relaxed);
     launch_ctx_t lctx;
     CUstream cs = (CUstream)stream;
-    on_launch_begin(&cs, true, &lctx);
+    if (!on_launch_begin(&cs, true, &lctx)) return 2 /* cudaErrorMemoryAllocation */;
     cudaError_t r = fn(exec, (cudaStream_t)cs);
     on_launch_end(&lctx);
     return r;
@@ -1432,11 +1481,42 @@ __asm__(".pushsection .text\n"
         "  ret\n"
         ".size dlsym, .-dlsym\n"
         ".popsection\n");
+#elif defined(__aarch64__)
+__asm__(".pushsection .text\n"
+        ".globl dlsym\n"
+        ".type dlsym, @function\n"
+        "dlsym:\n"
+        "  cmn x0, #1\n"
+        "  b.ne vgpu_dlsym_dispatch\n"
+        "  adrp x16, nodus_real_dlsym_cache\n"
+        "  ldr x16, [x16, :lo12:nodus_real_dlsym_cache]\n"
+        "  cbnz x16, .Lnodus_aarch64_tail\n"
+        "  stp x0, x1, [sp, #-32]!\n"
+        "  str x30, [sp, #16]\n"
+        "  bl nodus_bootstrap_real_dlsym\n"
+        "  mov x16, x0\n"
+        "  ldr x30, [sp, #16]\n"
+        "  ldp x0, x1, [sp], #32\n"
+        "  cbz x16, .Lnodus_aarch64_null\n"
+        ".Lnodus_aarch64_tail:\n"
+        "  br x16\n"
+        ".Lnodus_aarch64_null:\n"
+        "  mov x0, #0\n"
+        "  ret\n"
+        ".size dlsym, .-dlsym\n"
+        ".popsection\n");
 #else
+#if defined(__GLIBC__)
+extern void *_dl_sym(void *handle, const char *name, void *who);
+#endif
 NODUS_API void *dlsym(void *handle, const char *symbol) {
     if (handle == RTLD_NEXT) {
+#if defined(__GLIBC__)
+        return _dl_sym(RTLD_NEXT, symbol, __builtin_return_address(0));
+#else
         dlsym_t ds = (dlsym_t)nodus_bootstrap_real_dlsym();
         return ds ? ds(handle, symbol) : NULL;
+#endif
     }
     return vgpu_dlsym_dispatch(handle, symbol);
 }
@@ -1503,9 +1583,16 @@ NODUS_API nodus_status_t nodus_interpose_get_stats(nodus_interpose_stats_t *out_
     s.loom_enabled = g_cfg.loom_enabled && G.loom != NULL;
     s.yield_enabled = g_cfg.yield_enabled && G.yield != NULL;
     s.ext_plugins_loaded = atomic_load_explicit(&G.st_ext_plugins_loaded, memory_order_relaxed);
+    uint64_t slots_mask = 0;
+    for (int slot = 1; slot < (int)NODUS_EXT_SLOT_MAX; slot++) {
+        if (nodus_ext_query_slot((nodus_ext_slot_kind_t)slot) != NULL) {
+            slots_mask |= (1ULL << (uint32_t)(slot - 1));
+        }
+    }
+    s.ext_active_slots_mask = slots_mask;
     s.mem_limit_bytes = g_cfg.mem_limit_bytes;
     s.loom_overcommit_bytes = g_cfg.loom_overcommit_bytes;
-    s.active_mem_bytes = effective_used_bytes(0);
+    s.active_mem_bytes = effective_used_bytes(-1);
     s.spilled_mem_bytes = atomic_load_explicit(&G.spilled_bytes, memory_order_acquire);
     s.peak_mem_bytes = atomic_load_explicit(&G.peak_bytes, memory_order_acquire);
     s.alloc_calls = atomic_load_explicit(&G.st_alloc_calls, memory_order_relaxed);

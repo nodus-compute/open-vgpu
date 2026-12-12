@@ -5,6 +5,7 @@
  * a CI test double, never a benchmark of real silicon.
  */
 #define _GNU_SOURCE
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@ typedef int CUdevice;
 #define FAKE_ARENA_BYTES (256ULL << 20)
 
 static uint64_t g_used = 0;
-static int g_launch_count = 0;
+static _Atomic int g_launch_count = 0;
 
 
 CUresult cuInit(unsigned int flags) { (void)flags; return CUDA_SUCCESS; }
@@ -107,10 +108,17 @@ CUresult cuStreamSynchronize(CUstream s) { (void)s; return CUDA_SUCCESS; }
 CUresult cuLaunchKernel(void *f, unsigned gx, unsigned gy, unsigned gz, unsigned bx, unsigned by, unsigned bz,
                         unsigned shmem, CUstream stream, void **kp, void **extra) {
     (void)f; (void)gx; (void)gy; (void)gz; (void)bx; (void)by; (void)bz; (void)shmem; (void)stream; (void)kp; (void)extra;
-    g_launch_count++;
+    atomic_fetch_add_explicit(&g_launch_count, 1, memory_order_relaxed);
     return CUDA_SUCCESS;
 }
-CUresult cuGraphLaunch(CUgraphExec e, CUstream s) { (void)e; (void)s; g_launch_count++; return CUDA_SUCCESS; }
+CUresult cuGraphLaunch(CUgraphExec e, CUstream s) { (void)e; (void)s; atomic_fetch_add_explicit(&g_launch_count, 1, memory_order_relaxed); return CUDA_SUCCESS; }
+typedef struct { unsigned int x, y, z; } fake_dim3_t;
+int cudaLaunchKernel(const void *func, fake_dim3_t gridDim, fake_dim3_t blockDim,
+                     void **args, size_t sharedMem, void *stream) {
+    (void)func; (void)gridDim; (void)blockDim; (void)args; (void)sharedMem; (void)stream;
+    atomic_fetch_add_explicit(&g_launch_count, 1, memory_order_relaxed);
+    return 0;
+}
 
 CUresult cuGetProcAddress(const char *symbol, void **pfn, int version, unsigned long long flags) {
     (void)symbol; (void)version; (void)flags;

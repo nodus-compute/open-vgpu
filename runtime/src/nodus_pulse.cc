@@ -164,16 +164,18 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
     bool created_new = false;
     int fd = -1;
     if (file_backed) {
+        /* Use 0666 + fchmod so co-located non-root pods under different UIDs/GIDs
+         * sharing /run/nodus-pulse can attach to the same NodusPulse SHM file. */
         if (create) {
-            fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0660);
+            fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
             if (fd >= 0) {
                 created_new = true;
-                (void)fchmod(fd, 0660);
+                (void)fchmod(fd, 0666);
             } else if (errno == EEXIST) {
-                fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0660);
+                fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0666);
             }
         } else {
-            fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0660);
+            fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0666);
         }
     } else {
         if (create) {
@@ -217,7 +219,10 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
     void *mapped = mmap(nullptr, sizeof(ShmRecord), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (mapped == MAP_FAILED) {
         close(fd);
-        if (created_new) shm_unlink(path.c_str());
+        if (created_new) {
+            if (file_backed) unlink(path.c_str());
+            else shm_unlink(path.c_str());
+        }
         delete bus;
         return NODUS_ERR_IO;
     }

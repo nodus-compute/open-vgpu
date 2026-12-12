@@ -196,7 +196,20 @@ typedef struct nodus_ext_plugin_v1 {
 
 typedef const nodus_ext_plugin_v1_t* (*nodus_ext_entry_v1_fn)(void);
 
-/* Manifest / signature verification hook installed by the embedder or operator. */
+/* Two-phase manifest / signature verification hook installed by the embedder or operator.
+ *
+ * nodus_ext_load() invokes this callback TWICE for every plugin:
+ *   Phase 1 (pre-dlopen, manifest == NULL):
+ *     Called BEFORE dlopen(plugin_path, ...) so the verifier can inspect the on-disk
+ *     path, permissions, SHA-256 digest, or detached signature before any ELF
+ *     .init_array constructors execute. Returning non-NODUS_OK aborts loading
+ *     without calling dlopen().
+ *   Phase 2 (post-dlopen, manifest != NULL):
+ *     Called AFTER dlopen() and structural manifest validation (or synthetic HAL
+ *     manifest construction for nodus_bind_hal_vtable_v1 DSOs), and BEFORE
+ *     plugin->init() or nodus_bind_register(). Returning non-NODUS_OK unloads
+ *     the DSO and aborts activation.
+ */
 typedef nodus_status_t (*nodus_ext_verifier_fn)(const char *plugin_path,
                                                 const nodus_ext_manifest_v1_t *manifest,
                                                 void *user_ctx);

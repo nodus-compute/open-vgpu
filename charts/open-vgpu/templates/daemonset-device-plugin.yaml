@@ -45,6 +45,8 @@ spec:
           args:
             - "--stage-libs-from=/usr/share/open-vgpu/lib"
             - "--stage-libs-to={{ .Values.devicePlugin.hostLibDir }}"
+          securityContext:
+            allowPrivilegeEscalation: false
           volumeMounts:
             - name: open-vgpu-lib
               mountPath: {{ .Values.devicePlugin.hostLibDir }}

@@ -5,10 +5,16 @@ Zero-code drop-in GPU virtualization for unmodified PyTorch, vLLM, and SGLang.
 ## Install
 
 ```sh
-helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.1.0
+helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.1.0 \
+  --set runtimeClassName=nvidia
 # or, from a local checkout:
-helm install open-vgpu ./charts/open-vgpu
+helm install open-vgpu ./charts/open-vgpu --set runtimeClassName=nvidia
 ```
+
+> **Note (`runtimeClassName`):** On clusters using the NVIDIA Container Toolkit /
+> GPU Operator where `nvidia` is not the default containerd runtime, passing
+> `--set runtimeClassName=nvidia` is required so the distroless DaemonSet pods
+> receive `nvidia-smi` and the host NVIDIA driver libraries.
 
 This installs:
 

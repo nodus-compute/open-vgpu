@@ -13,8 +13,11 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# Optional RuntimeClass (e.g. "nvidia") so the NVIDIA Container Toolkit injects
-# nvidia-smi and driver libraries into the distroless DaemonSet pods.
+# RuntimeClass for GPU discovery inside the distroless DaemonSet pods.
+# IMPORTANT: On clusters using the NVIDIA Container Toolkit / GPU Operator where
+# "nvidia" is not the default containerd RuntimeClass, pass:
+#   --set runtimeClassName=nvidia
+# so nvidia-smi and driver libraries are injected into the DaemonSet pods.
 runtimeClassName: ""
 
 nodeSelector:

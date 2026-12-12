@@ -10,11 +10,14 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "nodus_interpose.h"
+#include "nodus_open_vgpu.h"
 
 typedef int CUresult;
 typedef unsigned long long CUdeviceptr;
@@ -42,8 +45,55 @@ extern cudaError_t cudaFreeAsync(void *, void *);
 extern int nvmlDeviceGetMemoryInfo(void *, nvmlMemory_t *);
 extern int nvmlDeviceGetMemoryInfo_v2(void *, nvmlMemory_v2_t *);
 
+static pthread_barrier_t g_be_barrier;
+static void *best_effort_launch_worker(void *arg) {
+    (void)arg;
+    pthread_barrier_wait(&g_be_barrier);
+    for (int i = 0; i < 8; i++) {
+        assert(cuLaunchKernel(NULL, 1, 1, 1, 1, 1, 1, 0, NULL, NULL, NULL) == 0);
+    }
+    return NULL;
+}
+
 int main(void) {
     nodus_interpose_reset_for_test();
+
+    /* M-NEW-2 regression: when run with NODUS_WORKLOAD_CLASS=best_effort, >= 3
+     * concurrent launches must NOT publish PREFILL/DECODE to NodusPulse or self-yield. */
+    nodus_interpose_stats_t init_st;
+    assert(nodus_interpose_get_stats(&init_st) == NODUS_OK);
+    if (init_st.workload_class == NODUS_YIELD_CLASS_BEST_EFFORT) {
+        pthread_t th[4];
+        assert(pthread_barrier_init(&g_be_barrier, NULL, 4) == 0);
+        for (int i = 0; i < 4; i++) assert(pthread_create(&th[i], NULL, best_effort_launch_worker, NULL) == 0);
+        for (int i = 0; i < 4; i++) assert(pthread_join(th[i], NULL) == 0);
+        pthread_barrier_destroy(&g_be_barrier);
+
+        nodus_interpose_stats_t bst;
+        assert(nodus_interpose_get_stats(&bst) == NODUS_OK);
+        assert(bst.launch_calls == 32);
+        assert(bst.pulse_publishes == 0);
+        assert(bst.yield_prefill_waits == 0);
+
+        const char *pulse_path = getenv("NODUS_PULSE_SHM");
+        if (pulse_path && *pulse_path) {
+            nodus_pulse_t bus = NULL;
+            assert(nodus_pulse_open(pulse_path, 0, &bus) == NODUS_OK);
+            nodus_pulse_snapshot_t snap;
+            assert(nodus_pulse_read(bus, &snap) == NODUS_OK);
+            assert(snap.prefill_active == 0 && snap.decode_active == 0);
+            nodus_pulse_close(bus, 0);
+
+            /* L-NEW-2: verify file-backed NodusPulse SHM has 0666 mode for cross-UID pods. */
+            if (strchr(pulse_path + 1, '/') != NULL) {
+                struct stat stbuf;
+                assert(stat(pulse_path, &stbuf) == 0);
+                assert((stbuf.st_mode & 0777) == 0666);
+            }
+        }
+        printf("PASS [best_effort] 4 concurrent threads x 8 launches: pulse_publishes=0, prefill_waits=0, SHM idle\n");
+        return 0;
+    }
 
     /* --- 1: symbol-table door + dlsym door both resolve to our hooks. */
     void *libcuda = dlopen("libcuda.so.1", RTLD_NOW | RTLD_GLOBAL);

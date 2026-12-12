@@ -145,10 +145,10 @@ $(BUILD_DIR)/libfake_cuda.so: tests/fake_libcuda.c
 	$(CC) -std=gnu11 -O2 -fPIC -shared -Wall -Wextra -o $@ $<
 	ln -sf libfake_cuda.so $(BUILD_DIR)/libcuda.so.1
 
-$(BUILD_DIR)/test_interpose_conformance: tests/test_interpose_conformance.c $(INTERPOSE_SO) $(BUILD_DIR)/libfake_cuda.so
+$(BUILD_DIR)/test_interpose_conformance: tests/test_interpose_conformance.c $(INTERPOSE_SO) $(SHARED_LIB) $(BUILD_DIR)/libfake_cuda.so
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
-	    -o $@ $< -lfake_cuda -lnodus_interpose $(LDFLAGS)
+	    -o $@ $< -lfake_cuda -lnodus_interpose -lopen_vgpu $(LDFLAGS)
 
 $(BUILD_DIR)/test_interpose_hard_cap: tests/test_interpose_hard_cap.c $(INTERPOSE_SO) $(BUILD_DIR)/libfake_cuda.so
 	@mkdir -p $(dir $@)
@@ -174,11 +174,19 @@ test-interpose: $(BUILD_DIR)/test_interpose_conformance $(BUILD_DIR)/test_interp
 	$(BUILD_DIR)/test_interpose_mock_mode
 	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
 	    NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 $(BUILD_DIR)/test_interpose_conformance
+	rm -f /tmp/open_vgpu_best_effort_pulse.shm
 	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
-	    NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=0 $(BUILD_DIR)/test_interpose_hard_cap
+	    NODUS_WORKLOAD_CLASS=best_effort NODUS_PULSE_SHM=/tmp/open_vgpu_best_effort_pulse.shm \
+	    $(BUILD_DIR)/test_interpose_conformance
+	rm -f /tmp/open_vgpu_best_effort_pulse.shm
+	rm -f /tmp/open_vgpu_hard_cap_test.shm
 	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
-	    NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=1 NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 \
-	    $(BUILD_DIR)/test_interpose_hard_cap
+	    NODUS_SHARED=/tmp/open_vgpu_hard_cap_test.shm NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=0 $(BUILD_DIR)/test_interpose_hard_cap
+	rm -f /tmp/open_vgpu_hard_cap_test.shm
+	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
+	    NODUS_SHARED=/tmp/open_vgpu_hard_cap_test.shm NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=1 \
+	    NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 $(BUILD_DIR)/test_interpose_hard_cap
+	rm -f /tmp/open_vgpu_hard_cap_test.shm
 
 verify-chip-agnostic:
 	@echo "[open-vgpu runtime] Checking for ZERO vendor accelerator SDK headers..."
