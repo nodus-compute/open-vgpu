@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# Default values for the open-vgpu Helm chart.
+
+image:
+  # Prebuilt runtime image bundling libopenvgpu.so, libnodus_interpose.so,
+  # and the Go open-vgpu-k8s-plugin / nodus-dra-driver binaries.
+  repository: ghcr.io/nodus-compute/open-vgpu
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+nodeSelector:
+  # Only schedule onto nodes the cluster's own device plugin / GPU Operator
+  # has already labeled as GPU nodes.
+  nvidia.com/gpu.present: "true"
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+# --- Zero-code drop-in interposer ------------------------------------------
+interpose:
+  # When true, injected pods (classic Device Plugin path) get the full
+  # libnodus_interpose.so adoption layer (NodusLoom overcommit +
+  # NodusPulse/NodusYield colocation on top of the same hard VRAM cap).
+  # When false, only the lighter memory-only libopenvgpu.so shim is injected.
+  enabled: true
+  hostPath: /opt/open-vgpu/lib/libnodus_interpose.so
+  # Default NodusYield workload class for injected pods: "serving" or
+  # "best_effort". Override per-Pod with the gpu.nodus.io/workload-class
+  # annotation when using the DRA driver.
+  workloadClass: serving
+
+# --- Classic Kubernetes Device Plugin (open-vgpu.ai/gpu) -------------------
+devicePlugin:
+  enabled: true
+  slicesPerGPU: 4
+  reserveMB: 1024
+  hostLibDir: /opt/open-vgpu/lib
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# --- Dynamic Resource Allocation (DRA) driver (gpu.nodus.io) ----------------
+# Requires a Kubernetes cluster with the DRA feature gates enabled
+# (DynamicResourceAllocation; GA in 1.34+, beta with a feature gate in
+# 1.31-1.33) and the resource.k8s.io/v1 (or v1beta1/v1beta2) API group
+# enabled on the API server.
+draDriver:
+  enabled: false
+  slicesPerGPU: 4
+  reserveMB: 1024
+  hostLibDir: /opt/open-vgpu/lib
+  cdiDir: /var/run/cdi
+  kubeletPluginsDir: /var/lib/kubelet/plugins
+  kubeletRegistryDir: /var/lib/kubelet/plugins_registry
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  # Creates one DeviceClass (gpu.nodus.io) and an example ResourceClaimTemplate
+  # that pods can reference via resourceClaims, for a quick first run.
+  createDeviceClass: true
+  createExampleClaimTemplate: true
+
+serviceAccount:
+  create: true
+  name: ""
+
+rbac:
+  create: true

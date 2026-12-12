@@ -1,0 +1,84 @@
+{{- if .Values.draDriver.enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "open-vgpu.fullname" . }}-dra-driver
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "open-vgpu.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dra-driver
+spec:
+  selector:
+    matchLabels:
+      {{- include "open-vgpu.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: dra-driver
+  template:
+    metadata:
+      labels:
+        {{- include "open-vgpu.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: dra-driver
+    spec:
+      serviceAccountName: {{ include "open-vgpu.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      hostPID: false
+      hostNetwork: false
+      priorityClassName: system-node-critical
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: nodus-dra-driver
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/nodus-dra-driver"]
+          args:
+            - "--slices-per-gpu={{ .Values.draDriver.slicesPerGPU }}"
+            - "--reserve-mb={{ .Values.draDriver.reserveMB }}"
+            - "--cdi-dir={{ .Values.draDriver.cdiDir }}"
+            - "--interpose-host-path={{ .Values.interpose.hostPath }}"
+            - "--kubelet-plugins-dir={{ .Values.draDriver.kubeletPluginsDir }}"
+            - "--kubelet-registry-dir={{ .Values.draDriver.kubeletRegistryDir }}"
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            privileged: true # Required for the kubelet plugin registration Unix socket handshake.
+          resources:
+            {{- toYaml .Values.draDriver.resources | nindent 12 }}
+          volumeMounts:
+            - name: kubelet-plugins
+              mountPath: {{ .Values.draDriver.kubeletPluginsDir }}
+            - name: kubelet-plugins-registry
+              mountPath: {{ .Values.draDriver.kubeletRegistryDir }}
+            - name: cdi-dir
+              mountPath: {{ .Values.draDriver.cdiDir }}
+            - name: open-vgpu-lib
+              mountPath: {{ .Values.draDriver.hostLibDir }}
+              readOnly: true
+      volumes:
+        - name: kubelet-plugins
+          hostPath:
+            path: {{ .Values.draDriver.kubeletPluginsDir }}
+            type: DirectoryOrCreate
+        - name: kubelet-plugins-registry
+          hostPath:
+            path: {{ .Values.draDriver.kubeletRegistryDir }}
+            type: DirectoryOrCreate
+        - name: cdi-dir
+          hostPath:
+            path: {{ .Values.draDriver.cdiDir }}
+            type: DirectoryOrCreate
+        - name: open-vgpu-lib
+          hostPath:
+            path: {{ .Values.draDriver.hostLibDir }}
+{{- end }}

@@ -19,6 +19,14 @@ const (
 	ResourceName             = "open-vgpu.ai/gpu"
 	DefaultHostShimPath      = "/opt/open-vgpu/lib/libopenvgpu.so"
 	DefaultContainerShimPath = "/opt/open-vgpu/lib/libopenvgpu.so"
+
+	// DefaultInterposeHostPath/DefaultInterposeContainerPath locate the
+	// zero-code drop-in LD_PRELOAD adoption layer (libnodus_interpose.so),
+	// which layers NodusLoom same-VA VMM overcommit and NodusPulse/NodusYield
+	// colocation on top of the same hard VRAM cap libopenvgpu.so already
+	// enforces, with zero changes to the workload's image or command.
+	DefaultInterposeHostPath      = "/opt/open-vgpu/lib/libnodus_interpose.so"
+	DefaultInterposeContainerPath = "/opt/open-vgpu/lib/libnodus_interpose.so"
 )
 
 // PhysicalGPU describes one discovered NVIDIA GPU on a Kubernetes node.
@@ -31,11 +39,11 @@ type PhysicalGPU struct {
 
 // VirtualDevice is one fractional slice advertised to Kubelet via ListAndWatch.
 type VirtualDevice struct {
-	ID             string
-	PhysicalIndex  int
-	PhysicalUUID   string
-	MemoryLimitMB  uint64
-	Healthy        bool
+	ID            string
+	PhysicalIndex int
+	PhysicalUUID  string
+	MemoryLimitMB uint64
+	Healthy       bool
 }
 
 // MountSpec mirrors Kubelet Device Plugin Mount response.
@@ -64,6 +72,17 @@ type Config struct {
 	SlicesPerGPU      int
 	ReserveHeadroomMB uint64
 	HostShimPath      string
+
+	// UseInterpose switches pod injection from the memory-only libopenvgpu.so
+	// shim to the full libnodus_interpose.so zero-code drop-in adoption
+	// layer (NodusLoom overcommit + NodusPulse/NodusYield colocation on top
+	// of the same hard VRAM cap). InterposeHostPath overrides its host path
+	// when non-empty.
+	UseInterpose      bool
+	InterposeHostPath string
+	// WorkloadClass selects NodusYield's 2-class colocation pacing:
+	// "serving" (default, protected) or "best_effort" (yields to serving).
+	WorkloadClass string
 }
 
 // Allocator builds virtual device inventories and computes Kubelet Allocate() responses.
@@ -155,6 +174,40 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	}
 	sortedIDs := append([]string(nil), deviceIDs...)
 	sort.Strings(sortedIDs)
+
+	if a.cfg.UseInterpose {
+		hostPath := a.cfg.InterposeHostPath
+		if hostPath == "" {
+			hostPath = DefaultInterposeHostPath
+		}
+		workloadClass := a.cfg.WorkloadClass
+		if workloadClass == "" {
+			workloadClass = "serving"
+		}
+		return AllocationSpec{
+			Env: map[string]string{
+				"LD_PRELOAD":             DefaultInterposeContainerPath,
+				"NODUS_INTERPOSE_ENABLE": "1",
+				"NODUS_MEM_LIMIT_MB":     strconv.FormatUint(totalMem, 10),
+				"NODUS_WORKLOAD_CLASS":   workloadClass,
+				"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
+				"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
+			},
+			Mounts: []MountSpec{
+				{
+					HostPath:      hostPath,
+					ContainerPath: DefaultInterposeContainerPath,
+					ReadOnly:      true,
+				},
+			},
+			Devices: []DeviceNodeSpec{
+				{HostPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), ContainerPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), Permissions: "rw"},
+				{HostPath: "/dev/nvidiactl", ContainerPath: "/dev/nvidiactl", Permissions: "rw"},
+				{HostPath: "/dev/nvidia-uvm", ContainerPath: "/dev/nvidia-uvm", Permissions: "rw"},
+				{HostPath: "/dev/nvidia-uvm-tools", ContainerPath: "/dev/nvidia-uvm-tools", Permissions: "rw"},
+			},
+		}, nil
+	}
 
 	return AllocationSpec{
 		Env: map[string]string{

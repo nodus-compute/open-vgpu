@@ -1,0 +1,25 @@
+apiVersion: v2
+name: open-vgpu
+description: >-
+  Zero-code drop-in GPU virtualization for unmodified PyTorch, vLLM, and
+  SGLang: libnodus_interpose.so (LD_PRELOAD) injection, NodusLoom same-VA VMM
+  overcommit, NodusPulse/NodusYield colocation, a classic Kubernetes Device
+  Plugin, and an optional Dynamic Resource Allocation (DRA) driver.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/nodus-compute/open-vgpu
+sources:
+  - https://github.com/nodus-compute/open-vgpu
+keywords:
+  - gpu
+  - nvidia
+  - vgpu
+  - kubernetes
+  - dra
+  - device-plugin
+  - llm-inference
+maintainers:
+  - name: Nodus Compute
+    url: https://nodus-compute.ai
+icon: https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/docs/assets/readme/header-light.svg

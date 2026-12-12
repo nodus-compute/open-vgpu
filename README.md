@@ -75,6 +75,30 @@ The installer links `open-vgpu` alongside the short alias `vgpu` (plus backwards
 
 ---
 
+## Zero-code adoption: `libnodus_interpose.so` + Kubernetes
+
+[`runtime/`](runtime/) ships the **Nodus Loom & Wave** Apache-2.0 open-core
+primitives (`NodusBind` chip-agnostic HAL, `NodusLoom` same-VA VMM
+spill/restore overcommit, `NodusPulse` <10 ns lock-free SLO bus, `NodusYield`
+2-class compute yielding, the K8s DRA surface, and a stable C11 `nodus_ext_v1`
+plugin loader) plus `libnodus_interpose.so`, a transparent `LD_PRELOAD`
+adoption layer for **unmodified** PyTorch, vLLM, and SGLang:
+
+```sh
+make -C runtime test                 # full conformance + boundary audit, zero CUDA headers
+LD_PRELOAD=runtime/build/libnodus_interpose.so   NODUS_MEM_LIMIT_MB=12288 python3 train.py   # hard VRAM cap + NodusLoom overcommit, zero code changes
+```
+
+Install cluster-wide in one command with the [`charts/open-vgpu`](charts/open-vgpu/README.md) Helm chart (classic Device Plugin DaemonSet by default, optional Dynamic Resource Allocation driver):
+
+```sh
+helm install open-vgpu ./charts/open-vgpu
+```
+
+See [`runtime/ARCHITECTURE.md`](runtime/ARCHITECTURE.md) for the full open-core boundary and `nodus_ext_v1` plugin ABI.
+
+---
+
 ## Where you use it
 
 | Surface | For | Start |
@@ -82,6 +106,7 @@ The installer links `open-vgpu` alongside the short alias `vgpu` (plus backwards
 | **CLI (`open-vgpu`)** | Inventory, local PyTorch training, vLLM/SGLang serving, MIG splits, and cloud burst | `open-vgpu quickstart` |
 | **Local Web Console** | Real-time GPU utilization, memory, allocations, and quick launch at `127.0.0.1:7441` | `open-vgpu serve` |
 | **Kubernetes** | Generate digest-pinned vLLM and SGLang Pods and NetworkPolicies | [Kubernetes guide](kubernetes/README.md) |
+| **Helm chart (`charts/open-vgpu`)** | 1-command cluster install: Device Plugin DaemonSet + optional DRA driver, zero-code `libnodus_interpose.so` injection | `helm install open-vgpu ./charts/open-vgpu` ([chart docs](charts/open-vgpu/README.md)) |
 | **Nodus Fabric (BYOC)** | Fleet-wide monitoring, fractional vGPUs, and automatic idle capacity monetization | `open-vgpu share on --token ...` |
 
 ---

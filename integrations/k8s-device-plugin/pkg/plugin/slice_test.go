@@ -45,3 +45,37 @@ func TestAllocatorSlicesAndSumsContiguousVRAMWithoutRDMA(t *testing.T) {
 		t.Fatal("expected unknown device ID to fail")
 	}
 }
+
+func TestAllocatorInjectsInterposeWhenConfigured(t *testing.T) {
+	gpus := []PhysicalGPU{
+		{Index: 0, UUID: "GPU-h100-0", Name: "NVIDIA H100 80GB HBM3", TotalMemoryMB: 81920},
+	}
+	alloc, err := NewAllocator(gpus, Config{
+		SlicesPerGPU: 4, ReserveHeadroomMB: 1024,
+		UseInterpose: true, WorkloadClass: "best_effort",
+	})
+	if err != nil {
+		t.Fatalf("NewAllocator failed: %v", err)
+	}
+	spec, err := alloc.Allocate([]string{"open-vgpu-gpu0-s00"})
+	if err != nil {
+		t.Fatalf("Allocate failed: %v", err)
+	}
+	if spec.Env["LD_PRELOAD"] != DefaultInterposeContainerPath {
+		t.Fatalf("expected interpose LD_PRELOAD injection, got: %+v", spec.Env)
+	}
+	if spec.Env["NODUS_WORKLOAD_CLASS"] != "best_effort" {
+		t.Fatalf("expected NODUS_WORKLOAD_CLASS=best_effort, got: %+v", spec.Env)
+	}
+	if spec.Env["NODUS_MEM_LIMIT_MB"] != "20224" {
+		t.Fatalf("expected NODUS_MEM_LIMIT_MB=20224, got: %+v", spec.Env)
+	}
+	if len(spec.Mounts) != 1 || spec.Mounts[0].ContainerPath != DefaultInterposeContainerPath || !spec.Mounts[0].ReadOnly {
+		t.Fatalf("expected single read-only libnodus_interpose.so mount, got: %+v", spec.Mounts)
+	}
+	for _, d := range spec.Devices {
+		if strings.Contains(d.HostPath, "infiniband") || strings.Contains(d.HostPath, "rdma") {
+			t.Fatalf("RDMA device leaked into interpose allocation: %+v", d)
+		}
+	}
+}

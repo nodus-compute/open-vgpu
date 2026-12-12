@@ -54,6 +54,9 @@ func main() {
 	slicesPerGPU := flag.Int("slices-per-gpu", 4, "number of virtual slices advertised per physical GPU (1-16)")
 	reserveMB := flag.Uint64("reserve-mb", 1024, "physical VRAM headroom reserved per GPU (MiB)")
 	shimPath := flag.String("shim-path", plugin.DefaultHostShimPath, "host path to libopenvgpu.so")
+	useInterpose := flag.Bool("use-interpose", false, "inject libnodus_interpose.so (NodusLoom overcommit + NodusPulse/NodusYield colocation) instead of the memory-only libopenvgpu.so shim")
+	interposePath := flag.String("interpose-path", plugin.DefaultInterposeHostPath, "host path to libnodus_interpose.so (used when --use-interpose is set)")
+	workloadClass := flag.String("workload-class", "serving", "NodusYield workload class injected into pods: serving or best_effort")
 	flag.Parse()
 
 	gpus, err := discoverGPUs()
@@ -65,6 +68,9 @@ func main() {
 		SlicesPerGPU:      *slicesPerGPU,
 		ReserveHeadroomMB: *reserveMB,
 		HostShimPath:      *shimPath,
+		UseInterpose:      *useInterpose,
+		InterposeHostPath: *interposePath,
+		WorkloadClass:     *workloadClass,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)

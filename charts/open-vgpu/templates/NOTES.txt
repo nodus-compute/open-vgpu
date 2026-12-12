@@ -1,0 +1,44 @@
+open-vgpu has been installed.
+
+{{- if .Values.devicePlugin.enabled }}
+
+Classic Kubernetes Device Plugin (open-vgpu.ai/gpu) is running as a
+DaemonSet. Request a slice in a Pod:
+
+    resources:
+      limits:
+        open-vgpu.ai/gpu: "1"
+
+{{- if .Values.interpose.enabled }}
+Each slice transparently injects libnodus_interpose.so: unmodified PyTorch,
+vLLM, and SGLang workloads automatically get NodusLoom same-VA VMM
+overcommit and NodusPulse/NodusYield colocation on top of a hard per-slice
+VRAM cap, with zero image or command changes.
+{{- end }}
+{{- end }}
+
+{{- if .Values.draDriver.enabled }}
+
+The Dynamic Resource Allocation (DRA) driver (gpu.nodus.io) is also running.
+{{- if .Values.draDriver.createExampleClaimTemplate }}
+Reference the generated example claim template from a Pod:
+
+    spec:
+      resourceClaims:
+        - name: gpu
+          resourceClaimTemplateName: {{ include "open-vgpu.fullname" . }}-gpu-slice
+      containers:
+        - name: vllm
+          resources:
+            claims:
+              - name: gpu
+{{- end }}
+
+Requires a cluster with the DynamicResourceAllocation feature gate and the
+resource.k8s.io API group enabled (GA in Kubernetes 1.34+).
+{{- end }}
+
+Check rollout status:
+
+    kubectl -n {{ .Release.Namespace }} get daemonset -l app.kubernetes.io/instance={{ .Release.Name }}
+    kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }} --all-containers

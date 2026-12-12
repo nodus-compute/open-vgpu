@@ -6,3 +6,5 @@ dist/
 build/
 *.sqlite3*
 *.token
+build-asan/
+target/
