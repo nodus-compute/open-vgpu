@@ -1,0 +1,128 @@
+{{- if .Values.devicePlugin.enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "open-vgpu.fullname" . }}-device-plugin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "open-vgpu.labels" . | nindent 4 }}
+    app.kubernetes.io/component: device-plugin
+spec:
+  selector:
+    matchLabels:
+      {{- include "open-vgpu.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: device-plugin
+  template:
+    metadata:
+      labels:
+        {{- include "open-vgpu.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: device-plugin
+    spec:
+      serviceAccountName: {{ include "open-vgpu.serviceAccountName" . }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      hostPID: false
+      hostNetwork: false
+      priorityClassName: system-node-critical
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: stage-open-vgpu-libs
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/open-vgpu-k8s-plugin"]
+          args:
+            - "--stage-libs-from=/usr/share/open-vgpu/lib"
+            - "--stage-libs-to={{ .Values.devicePlugin.hostLibDir }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: open-vgpu-lib
+              mountPath: {{ .Values.devicePlugin.hostLibDir }}
+      containers:
+        - name: open-vgpu-k8s-plugin
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/open-vgpu-k8s-plugin"]
+          args:
+            - "--slices-per-gpu={{ .Values.devicePlugin.slicesPerGPU }}"
+            - "--reserve-mb={{ .Values.devicePlugin.reserveMB }}"
+            {{- if .Values.interpose.enabled }}
+            - "--use-interpose=true"
+            - "--interpose-path={{ .Values.interpose.hostPath }}"
+            - "--workload-class={{ .Values.interpose.workloadClass }}"
+            - "--pulse-dir={{ .Values.interpose.pulseDir }}"
+            {{- if .Values.interpose.pulseShmPath }}
+            - "--pulse-shm-path={{ .Values.interpose.pulseShmPath }}"
+            {{- end }}
+            {{- if .Values.interpose.pluginsHostDir }}
+            - "--plugins-dir={{ .Values.interpose.pluginsHostDir }}"
+            {{- end }}
+            {{- else }}
+            - "--shim-path={{ .Values.devicePlugin.hostLibDir }}/libopenvgpu.so"
+            {{- end }}
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: "all"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: "utility"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.devicePlugin.resources | nindent 12 }}
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: open-vgpu-lib
+              mountPath: {{ .Values.devicePlugin.hostLibDir }}
+              readOnly: true
+            - name: nodus-pulse
+              mountPath: {{ .Values.interpose.pulseDir }}
+            {{- if hasPrefix "/dev/shm/" .Values.interpose.pulseShmPath }}
+            - name: host-dev-shm
+              mountPath: /dev/shm
+            {{- end }}
+            {{- if .Values.interpose.pluginsHostDir }}
+            - name: open-vgpu-plugins
+              mountPath: {{ .Values.interpose.pluginsHostDir }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: open-vgpu-lib
+          hostPath:
+            path: {{ .Values.devicePlugin.hostLibDir }}
+            type: DirectoryOrCreate
+        - name: nodus-pulse
+          hostPath:
+            path: {{ .Values.interpose.pulseDir }}
+            type: DirectoryOrCreate
+        {{- if hasPrefix "/dev/shm/" .Values.interpose.pulseShmPath }}
+        - name: host-dev-shm
+          hostPath:
+            path: /dev/shm
+            type: Directory
+        {{- end }}
+        {{- if .Values.interpose.pluginsHostDir }}
+        - name: open-vgpu-plugins
+          hostPath:
+            path: {{ .Values.interpose.pluginsHostDir }}
+            type: DirectoryOrCreate
+        {{- end }}
+{{- end }}

@@ -22,6 +22,9 @@ jobs:
       run_tests: ${{ steps.impact.outputs.run_tests }}
       run_go: ${{ steps.native.outputs.run_go }}
       run_rust: ${{ steps.native.outputs.run_rust }}
+      run_runtime: ${{ steps.native.outputs.run_runtime }}
+      run_dra: ${{ steps.native.outputs.run_dra }}
+      run_helm: ${{ steps.native.outputs.run_helm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,10 +43,16 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             echo "run_go=true" >> "$GITHUB_OUTPUT"
             echo "run_rust=true" >> "$GITHUB_OUTPUT"
+            echo "run_runtime=true" >> "$GITHUB_OUTPUT"
+            echo "run_dra=true" >> "$GITHUB_OUTPUT"
+            echo "run_helm=true" >> "$GITHUB_OUTPUT"
           else
             CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
             echo "$CHANGED" | grep -q '^integrations/k8s-device-plugin/' && echo "run_go=true" >> "$GITHUB_OUTPUT" || echo "run_go=false" >> "$GITHUB_OUTPUT"
             echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -qE '^(runtime/|scripts/audit_boundary.sh)' && echo "run_runtime=true" >> "$GITHUB_OUTPUT" || echo "run_runtime=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -q '^integrations/dra-driver/' && echo "run_dra=true" >> "$GITHUB_OUTPUT" || echo "run_dra=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -qE '^(charts/open-vgpu/|Dockerfile$)' && echo "run_helm=true" >> "$GITHUB_OUTPUT" || echo "run_helm=false" >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -98,9 +107,66 @@ jobs:
           cargo test --verbose
           cargo build --release
 
+  test-runtime:
+    name: "Nodus Loom & Wave runtime (zero CUDA headers) + libnodus_interpose.so"
+    needs: scope
+    if: needs.scope.outputs.run_runtime == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & test open-core runtime + zero-code interposer
+        run: make -C runtime test
+      - name: ASan + UBSan sanitized open-core conformance
+        run: |
+          UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 make -C runtime test-sanitized
+      - name: TSan thread-safety conformance (NodusYield + NodusPulse)
+        run: make -C runtime test-tsan
+      - name: Apache-2.0 open-core boundary audit (6 gates)
+        run: ./scripts/audit_boundary.sh
+
+  test-dra-driver:
+    name: "Kubernetes DRA driver (gpu.nodus.io)"
+    needs: [scope, test-runtime]
+    if: needs.scope.outputs.run_dra == 'true' && (needs.test-runtime.result == 'success' || needs.test-runtime.result == 'skipped')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Build libopen_vgpu.a for the cgo node-local DRA claim manager binding
+        run: make -C runtime build/libopen_vgpu.a
+      - name: Vet & test the DRA driver
+        working-directory: integrations/dra-driver
+        run: |
+          go vet ./...
+          CGO_ENABLED=1 go test ./...
+          CGO_ENABLED=1 go build -o /dev/null .
+
+  test-helm:
+    name: "Helm chart (charts/open-vgpu)"
+    needs: scope
+    if: needs.scope.outputs.run_helm == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.16.4"
+      - name: helm lint
+        run: helm lint charts/open-vgpu
+      - name: helm template (default values)
+        run: helm template open-vgpu charts/open-vgpu > /tmp/render-default.yaml
+      - name: helm template (DRA driver enabled)
+        run: helm template open-vgpu charts/open-vgpu --set draDriver.enabled=true > /tmp/render-dra.yaml
+      - name: helm template (legacy libopenvgpu.so shim)
+        run: helm template open-vgpu charts/open-vgpu --set interpose.enabled=false > /tmp/render-noshim.yaml
+      - name: Verify Dockerfile builds cleanly
+        run: docker build --no-cache -t open-vgpu:ci-check .
+
   ci-ok:
     name: ci-ok
-    needs: [scope, test, test-k8s-go, test-rust]
+    needs: [scope, test, test-k8s-go, test-rust, test-runtime, test-dra-driver, test-helm]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -110,7 +176,10 @@ jobs:
             "scope:${{ needs.scope.result }}:strict" \
             "test:${{ needs.test.result }}:allow-skip" \
             "test-k8s-go:${{ needs.test-k8s-go.result }}:allow-skip" \
-            "test-rust:${{ needs.test-rust.result }}:allow-skip"; do
+            "test-rust:${{ needs.test-rust.result }}:allow-skip" \
+            "test-runtime:${{ needs.test-runtime.result }}:allow-skip" \
+            "test-dra-driver:${{ needs.test-dra-driver.result }}:allow-skip" \
+            "test-helm:${{ needs.test-helm.result }}:allow-skip"; do
             name="${pair%%:*}"
             rest="${pair#*:}"
             res="${rest%%:*}"
