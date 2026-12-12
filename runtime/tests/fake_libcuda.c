@@ -32,13 +32,19 @@ CUresult cuCtxGetCurrent(CUcontext *ctx) { if (ctx) *ctx = (void *)1; return CUD
 CUresult cuCtxGetDevice(CUdevice *dev) { if (dev) *dev = 0; return CUDA_SUCCESS; }
 CUresult cuCtxSynchronize(void) { return CUDA_SUCCESS; }
 
-CUresult cuMemAlloc(CUdeviceptr *dptr, size_t bytesize) {
+static CUresult fake_alloc(CUdeviceptr *dptr, size_t bytesize) {
     void *p = malloc(bytesize ? bytesize : 1);
     if (!p) return 2;
     *dptr = (CUdeviceptr)(uintptr_t)p;
     g_used += bytesize;
     return CUDA_SUCCESS;
 }
+static CUresult fake_free(CUdeviceptr dptr) {
+    free((void *)(uintptr_t)dptr);
+    return CUDA_SUCCESS;
+}
+CUresult cuMemAlloc(CUdeviceptr *dptr, size_t bytesize) { return fake_alloc(dptr, bytesize); }
+
 CUresult cuMemFree(CUdeviceptr dptr) {
     free((void *)(uintptr_t)dptr);
     return CUDA_SUCCESS;
@@ -159,4 +165,61 @@ CUresult cuMemsetD8Async(CUdeviceptr dst, unsigned char value, size_t n, CUstrea
     (void)stream;
     memset((void *)(uintptr_t)dst, value, n);
     return CUDA_SUCCESS;
+}
+
+CUresult cuMemAllocPitch_v2(CUdeviceptr *dptr, size_t *pPitch, size_t w, size_t h, unsigned int elem) {
+    (void)elem;
+    size_t pitch = ((w + 255) / 256) * 256;
+    if (pPitch) *pPitch = pitch;
+    return fake_alloc(dptr, pitch * h);
+}
+CUresult cuMemAllocPitch(CUdeviceptr *dptr, size_t *pPitch, size_t w, size_t h, unsigned int elem) {
+    return cuMemAllocPitch_v2(dptr, pPitch, w, h, elem);
+}
+CUresult cuMemAllocManaged(CUdeviceptr *dptr, size_t bytesize, unsigned int flags) {
+    (void)flags;
+    return fake_alloc(dptr, bytesize);
+}
+CUresult cuMemAllocAsync(CUdeviceptr *dptr, size_t bytesize, CUstream stream) {
+    (void)stream;
+    return fake_alloc(dptr, bytesize);
+}
+CUresult cuMemAllocAsync_ptsz(CUdeviceptr *dptr, size_t bytesize, CUstream stream) {
+    return cuMemAllocAsync(dptr, bytesize, stream);
+}
+CUresult cuMemFreeAsync(CUdeviceptr dptr, CUstream stream) {
+    (void)stream;
+    return fake_free(dptr);
+}
+CUresult cuMemFreeAsync_ptsz(CUdeviceptr dptr, CUstream stream) {
+    return cuMemFreeAsync(dptr, stream);
+}
+CUresult cuMemAllocFromPoolAsync(CUdeviceptr *dptr, size_t bytesize, void *pool, CUstream stream) {
+    (void)pool; (void)stream;
+    return fake_alloc(dptr, bytesize);
+}
+CUresult cuMemAllocFromPoolAsync_ptsz(CUdeviceptr *dptr, size_t bytesize, void *pool, CUstream stream) {
+    return cuMemAllocFromPoolAsync(dptr, bytesize, pool, stream);
+}
+CUresult cuCtxGetStreamPriorityRange(int *least, int *greatest) {
+    if (least) *least = 0;
+    if (greatest) *greatest = -1;
+    return CUDA_SUCCESS;
+}
+CUresult cuStreamCreateWithPriority(CUstream *s, unsigned int flags, int priority) {
+    (void)flags;
+    if (s) *s = (CUstream)(uintptr_t)(priority < 0 ? 2 : 1);
+    return CUDA_SUCCESS;
+}
+typedef struct { unsigned long long total, free, used; } fake_nvml_mem_t;
+typedef struct { unsigned int version; unsigned long long total, reserved, free, used; } fake_nvml_mem_v2_t;
+int nvmlDeviceGetMemoryInfo(void *dev, fake_nvml_mem_t *mem) {
+    (void)dev;
+    if (mem) { mem->total = FAKE_TOTAL_MEM; mem->used = g_used; mem->free = FAKE_TOTAL_MEM - g_used; }
+    return 0;
+}
+int nvmlDeviceGetMemoryInfo_v2(void *dev, fake_nvml_mem_v2_t *mem) {
+    (void)dev;
+    if (mem) { mem->version = 2; mem->total = FAKE_TOTAL_MEM; mem->reserved = 0; mem->used = g_used; mem->free = FAKE_TOTAL_MEM - g_used; }
+    return 0;
 }

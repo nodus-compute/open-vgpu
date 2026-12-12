@@ -52,6 +52,10 @@ typedef struct nodus_dra_driver* nodus_dra_driver_t;
 
 NODUS_API nodus_status_t nodus_dra_create(uint32_t num_devices, uint64_t mem_per_device_bytes,
                                 const char *pulse_shm_name, nodus_dra_driver_t *out_drv);
+NODUS_API nodus_status_t nodus_dra_create_per_device(uint32_t num_devices,
+                                           const uint64_t *mem_per_device_bytes,
+                                           const char *pulse_shm_name,
+                                           nodus_dra_driver_t *out_drv);
 NODUS_API void           nodus_dra_destroy(nodus_dra_driver_t drv);
 NODUS_API nodus_status_t nodus_dra_prepare_claim(nodus_dra_driver_t drv,
                                        const nodus_dra_claim_spec_t *spec,

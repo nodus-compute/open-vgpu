@@ -13,17 +13,19 @@ AR       ?= ar
 BUILD_DIR ?= build
 
 CXXFLAGS ?= -std=c++20 -O2 -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Iinclude
-CFLAGS   ?= -std=c11 -O2 -fPIC -Wall -Wextra -Werror -Iinclude
+CFLAGS   ?= -std=c11 -O2 -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Iinclude
 
 ifeq ($(UNAME_S),Darwin)
   SHLIB_EXT   := dylib
   SHLIB_FLAG  := -dynamiclib
   SONAME_FLAG := -install_name @rpath/libopen_vgpu.1.dylib
+  INTERPOSE_SONAME_FLAG := -install_name @rpath/libnodus_interpose.1.dylib
   LDFLAGS     ?= -pthread -ldl
 else
   SHLIB_EXT   := so
   SHLIB_FLAG  := -shared
   SONAME_FLAG := -Wl,-soname,libopen_vgpu.so.1
+  INTERPOSE_SONAME_FLAG := -Wl,-soname,libnodus_interpose.so.1 -Wl,--exclude-libs,ALL
   LDFLAGS     ?= -pthread -ldl -lrt
 endif
 
@@ -88,7 +90,8 @@ $(HAL_CUDA_ZH_OBJ): $(HAL_CUDA_ZH_SRC) include/nodus_bind.h
 
 $(INTERPOSE_SO): $(INTERPOSE_OBJ) $(HAL_CUDA_ZH_OBJ) $(STATIC_LIB)
 	@mkdir -p $(dir $@)
-	$(CXX) $(SHLIB_FLAG) -o $@ $(INTERPOSE_OBJ) $(HAL_CUDA_ZH_OBJ) $(STATIC_LIB) $(LDFLAGS)
+	$(CXX) $(SHLIB_FLAG) $(INTERPOSE_SONAME_FLAG) -o $@ $(INTERPOSE_OBJ) $(HAL_CUDA_ZH_OBJ) $(STATIC_LIB) $(LDFLAGS)
+	@if [ "$(UNAME_S)" != "Darwin" ]; then ln -sf libnodus_interpose.so $(BUILD_DIR)/libnodus_interpose.so.1; fi
 
 $(BUILD_DIR)/libhal_rocm.so: hal/hal_rocm.cc hal/hal_crc32c.hpp include/nodus_bind.h
 	@mkdir -p $(dir $@)
@@ -144,26 +147,38 @@ $(BUILD_DIR)/libfake_cuda.so: tests/fake_libcuda.c
 
 $(BUILD_DIR)/test_interpose_conformance: tests/test_interpose_conformance.c $(INTERPOSE_SO) $(BUILD_DIR)/libfake_cuda.so
 	@mkdir -p $(dir $@)
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
-	    -o $@ $< -lfake_cuda -lnodus_interpose -ldl
+	$(CC) $(CFLAGS) -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
+	    -o $@ $< -lfake_cuda -lnodus_interpose $(LDFLAGS)
 
 $(BUILD_DIR)/test_interpose_hard_cap: tests/test_interpose_hard_cap.c $(INTERPOSE_SO) $(BUILD_DIR)/libfake_cuda.so
 	@mkdir -p $(dir $@)
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
-	    -o $@ $< -lfake_cuda -lnodus_interpose
+	$(CC) $(CFLAGS) -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
+	    -o $@ $< -lfake_cuda -lnodus_interpose $(LDFLAGS)
 
 $(BUILD_DIR)/test_interpose_mock_mode: tests/test_interpose_mock_mode.c $(INTERPOSE_SO)
 	@mkdir -p $(dir $@)
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iinclude -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
-	    -o $@ $< -lnodus_interpose
+	$(CC) $(CFLAGS) -L$(BUILD_DIR) -Wl,-rpath,'$$ORIGIN' \
+	    -o $@ $< -lnodus_interpose $(LDFLAGS)
+
+$(BUILD_DIR)/test_hal_plugins: tests/test_hal_plugins.cc $(STATIC_LIB)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+
+test-python-interpose: $(INTERPOSE_SO) $(BUILD_DIR)/libfake_cuda.so
+	LD_PRELOAD=$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
+	    NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=1 NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 \
+	    python3 -c 'import ctypes; c=ctypes.CDLL("libcuda.so.1"); p1=ctypes.c_ulonglong(0); p2=ctypes.c_ulonglong(0); p3=ctypes.c_ulonglong(0); assert c.cuMemAlloc(ctypes.byref(p1),8<<20)==0 and p1.value!=0; assert c.cuMemAlloc(ctypes.byref(p2),8<<20)==0; assert c.cuMemAlloc(ctypes.byref(p3),12<<20)==2; assert c.cuMemFree(p1)==0 and c.cuMemFree(p2)==0; print("PASS: python3 dlopen(libcuda.so.1) interposition + spill + hard cap")'
 
 test-interpose: $(BUILD_DIR)/test_interpose_conformance $(BUILD_DIR)/test_interpose_hard_cap $(BUILD_DIR)/test_interpose_mock_mode
 	NODUS_INTERPOSE_MODE=mock $(BUILD_DIR)/test_interpose_mock_mode
 	$(BUILD_DIR)/test_interpose_mock_mode
-	LD_PRELOAD=$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
+	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
 	    NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 $(BUILD_DIR)/test_interpose_conformance
-	LD_PRELOAD=$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
+	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
 	    NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=0 $(BUILD_DIR)/test_interpose_hard_cap
+	LD_PRELOAD=$${INTERPOSE_PRELOAD_PREFIX}$(abspath $(INTERPOSE_SO)) LD_LIBRARY_PATH=$(BUILD_DIR) NODUS_INTERPOSE_MODE=cuda \
+	    NODUS_MEM_LIMIT_MB=10 NODUS_LOOM_ENABLE=1 NODUS_LOOM_OVERCOMMIT_MB=64 NODUS_LOOM_MIN_ALLOC_MB=1 \
+	    $(BUILD_DIR)/test_interpose_hard_cap
 
 verify-chip-agnostic:
 	@echo "[open-vgpu runtime] Checking for ZERO vendor accelerator SDK headers..."
@@ -179,9 +194,10 @@ audit-boundary:
 	../scripts/audit_boundary.sh
 
 ifeq ($(UNAME_S),Linux)
-test: verify-boundary test-headers all fake-drivers $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
+test: verify-boundary test-headers all fake-drivers $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance $(BUILD_DIR)/test_hal_plugins test-interpose test-python-interpose
 	./$(BUILD_DIR)/test_open_vgpu_c11
 	./$(BUILD_DIR)/test_open_vgpu_conformance
+	./$(BUILD_DIR)/test_hal_plugins
 else
 test: verify-boundary test-headers all $(BUILD_DIR)/test_open_vgpu_c11 $(BUILD_DIR)/test_open_vgpu_conformance test-interpose
 	./$(BUILD_DIR)/test_open_vgpu_c11
@@ -199,20 +215,30 @@ test-headers:
 test-sanitized:
 	$(MAKE) BUILD_DIR=build-asan \
 		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
-		CFLAGS="-std=c11 -O1 -g -fPIC -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
+		CFLAGS="-std=c11 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
 		LDFLAGS="-pthread -ldl -lrt -fsanitize=address,undefined" \
-		verify-boundary test-headers all build-asan/test_open_vgpu_c11 build-asan/test_open_vgpu_conformance
+		verify-boundary test-headers all build-asan/test_open_vgpu_c11 build-asan/test_open_vgpu_conformance \
+		build-asan/test_interpose_conformance build-asan/test_interpose_hard_cap build-asan/test_interpose_mock_mode
 	UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 ./build-asan/test_open_vgpu_c11
 	UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 ./build-asan/test_open_vgpu_conformance
+	INTERPOSE_PRELOAD_PREFIX="$$($(CC) -print-file-name=libasan.so):" UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1 $(MAKE) BUILD_DIR=build-asan \
+		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
+		CFLAGS="-std=c11 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude" \
+		LDFLAGS="-pthread -ldl -lrt -fsanitize=address,undefined" test-interpose
 
 test-tsan:
 	$(MAKE) BUILD_DIR=build-tsan \
 		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Wno-tsan -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
-		CFLAGS="-std=c11 -O1 -g -fPIC -Wall -Wextra -Werror -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
+		CFLAGS="-std=c11 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
 		LDFLAGS="-pthread -ldl -lrt -fsanitize=thread" \
-		verify-boundary build-tsan/libopen_vgpu.a build-tsan/test_open_vgpu_c11 build-tsan/test_open_vgpu_conformance
+		verify-boundary all build-tsan/test_open_vgpu_c11 build-tsan/test_open_vgpu_conformance \
+		build-tsan/test_interpose_conformance build-tsan/test_interpose_hard_cap build-tsan/test_interpose_mock_mode
 	TSAN_OPTIONS="halt_on_error=1" ./build-tsan/test_open_vgpu_c11
 	TSAN_OPTIONS="halt_on_error=1" ./build-tsan/test_open_vgpu_conformance
+	INTERPOSE_PRELOAD_PREFIX="$$($(CC) -print-file-name=libtsan.so):" TSAN_OPTIONS="halt_on_error=1" $(MAKE) BUILD_DIR=build-tsan \
+		CXXFLAGS="-std=c++20 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -Wno-tsan -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
+		CFLAGS="-std=c11 -O1 -g -fPIC -fvisibility=hidden -Wall -Wextra -Werror -fsanitize=thread -fno-omit-frame-pointer -Iinclude" \
+		LDFLAGS="-pthread -ldl -lrt -fsanitize=thread" test-interpose
 
 clean:
 	rm -rf build build-asan build-tsan

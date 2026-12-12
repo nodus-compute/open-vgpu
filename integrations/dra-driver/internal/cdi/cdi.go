@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -73,13 +75,7 @@ func Write(dir string, spec Spec) (cdiDeviceID string, err error) {
 						{"path": "/dev/nvidiactl", "type": "c", "permissions": "rw"},
 						{"path": "/dev/nvidia-uvm", "type": "c", "permissions": "rw"},
 					},
-					"mounts": []map[string]any{
-						{
-							"hostPath":      hostPath,
-							"containerPath": containerInterposePath,
-							"options":       []string{"ro", "nosuid", "nodev", "bind"},
-						},
-					},
+					"mounts": buildMounts(hostPath, spec.PulseSHMName),
 				},
 			},
 		},
@@ -134,4 +130,87 @@ func Remove(dir, claimUID string) error {
 		return fmt.Errorf("remove CDI spec: %w", err)
 	}
 	return nil
+}
+
+func buildMounts(hostPath, pulseSHMName string) []map[string]any {
+	mounts := []map[string]any{
+		{
+			"hostPath":      hostPath,
+			"containerPath": containerInterposePath,
+			"options":       []string{"ro", "nosuid", "nodev", "bind"},
+		},
+	}
+	// If PulseSHMName is a file-backed path in a shared host tmpfs directory
+	// (e.g. /run/nodus-pulse/gpu0.shm), bind-mount its parent directory rw so
+	// co-located pods share NodusPulse across separate container IPC namespaces.
+	if strings.HasPrefix(pulseSHMName, "/") && strings.Index(pulseSHMName[1:], "/") >= 0 {
+		pulseDir := filepath.Dir(pulseSHMName)
+		mounts = append(mounts, map[string]any{
+			"hostPath":      pulseDir,
+			"containerPath": pulseDir,
+			"options":       []string{"rw", "nosuid", "nodev", "bind"},
+		})
+	}
+	return mounts
+}
+
+// LoadExisting reads previously written CDI spec files from dir so the DRA
+// driver can rehydrate active claim quotas into nodus_dra on restart.
+func LoadExisting(dir string) ([]Spec, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read CDI dir %s: %w", dir, err)
+	}
+	var specs []Spec
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var doc struct {
+			Kind    string `json:"kind"`
+			Devices []struct {
+				Name           string `json:"name"`
+				ContainerEdits struct {
+					Env []string `json:"env"`
+				} `json:"containerEdits"`
+			} `json:"devices"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil || doc.Kind != Kind {
+			continue
+		}
+		for _, dev := range doc.Devices {
+			sp := Spec{ClaimUID: dev.Name, WorkloadClass: "serving"}
+			for _, kv := range dev.ContainerEdits.Env {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok {
+					continue
+				}
+				switch k {
+				case "NODUS_MEM_LIMIT_MB":
+					if mb, err := strconv.ParseUint(v, 10, 64); err == nil {
+						sp.MemLimitBytes = mb * 1024 * 1024
+					}
+				case "CUDA_VISIBLE_DEVICES":
+					if idx, err := strconv.ParseUint(v, 10, 32); err == nil {
+						sp.DeviceIndex = uint32(idx)
+					}
+				case "NODUS_WORKLOAD_CLASS":
+					sp.WorkloadClass = v
+				case "NODUS_PULSE_SHM":
+					sp.PulseSHMName = v
+				}
+			}
+			if sp.ClaimUID != "" && sp.MemLimitBytes > 0 {
+				specs = append(specs, sp)
+			}
+		}
+	}
+	return specs, nil
 }

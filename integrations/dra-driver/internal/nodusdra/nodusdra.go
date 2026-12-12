@@ -67,6 +67,26 @@ func NewManager(numDevices uint32, memPerDeviceBytes uint64, pulseSHMName string
 	return &Manager{drv: drv}, nil
 }
 
+// NewManagerPerDevice creates the node-local claim manager with heterogeneous
+// per-GPU memory capacities.
+func NewManagerPerDevice(memPerDeviceBytes []uint64, pulseSHMName string) (*Manager, error) {
+	if len(memPerDeviceBytes) == 0 {
+		return nil, fmt.Errorf("nodus_dra_create_per_device requires at least one device")
+	}
+	cname := C.CString(pulseSHMName)
+	defer C.free(unsafe.Pointer(cname))
+	caps := make([]C.uint64_t, len(memPerDeviceBytes))
+	for i, v := range memPerDeviceBytes {
+		caps[i] = C.uint64_t(v)
+	}
+	var drv C.nodus_dra_driver_t
+	rc := C.nodus_dra_create_per_device(C.uint32_t(len(caps)), &caps[0], cname, &drv)
+	if rc != C.NODUS_OK {
+		return nil, fmt.Errorf("nodus_dra_create_per_device failed: rc=%d", int(rc))
+	}
+	return &Manager{drv: drv}, nil
+}
+
 // Close releases the node-local claim manager.
 func (m *Manager) Close() {
 	m.mu.Lock()

@@ -13,6 +13,10 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+# Optional RuntimeClass (e.g. "nvidia") so the NVIDIA Container Toolkit injects
+# nvidia-smi and driver libraries into the distroless DaemonSet pods.
+runtimeClassName: ""
+
 nodeSelector:
   # Only schedule onto nodes the cluster's own device plugin / GPU Operator
   # has already labeled as GPU nodes.
@@ -35,6 +39,8 @@ interpose:
   # "best_effort". Override per-Pod with the gpu.nodus.io/workload-class
   # annotation when using the DRA driver.
   workloadClass: serving
+  # Shared host directory bind-mounted into co-located pods for cross-pod NodusPulse SHM.
+  pulseDir: /run/nodus-pulse
 
 # --- Classic Kubernetes Device Plugin (open-vgpu.ai/gpu) -------------------
 devicePlugin:

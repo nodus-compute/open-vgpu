@@ -267,7 +267,9 @@ nodus_status_t cpu_scrub_zero(nodus_hal_device_t, nodus_hal_tier_t, uint64_t dev
 
 nodus_status_t cpu_verify_zero(nodus_hal_device_t, nodus_hal_tier_t, uint64_t dev_va,
                                size_t size_bytes, uint64_t *out_nonzero) {
-    if (!dev_va || !out_nonzero) return NODUS_ERR_INVALID;
+    if (!out_nonzero) return NODUS_ERR_INVALID;
+    if (size_bytes == 0) { *out_nonzero = 0ULL; return NODUS_OK; }
+    if (!dev_va) return NODUS_ERR_INVALID;
     const auto *p = reinterpret_cast<const uint8_t *>(dev_va);
     uint64_t nz = 0;
     size_t i = 0;

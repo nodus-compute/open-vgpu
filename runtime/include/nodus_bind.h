@@ -219,6 +219,7 @@ typedef nodus_hal_vtable_t nodus_bind_vtable_t;
 
 /* NodusBind registration API (used by built-in reference HALs and nodus_ext_v1 HAL plugins). */
 NODUS_API nodus_status_t            nodus_bind_register(const nodus_bind_vtable_t *vtable);
+NODUS_API nodus_status_t            nodus_bind_unregister(const nodus_bind_vtable_t *vtable);
 NODUS_API const nodus_bind_vtable_t* nodus_bind_find(nodus_backend_kind_t kind);
 NODUS_API const nodus_bind_vtable_t* nodus_bind_find_by_name(const char *name);
 NODUS_API uint32_t                  nodus_bind_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);
@@ -228,6 +229,7 @@ NODUS_API const nodus_bind_vtable_t* nodus_bind_cpu_vtable(void);
 
 /* Legacy NodusBind aliases (ABI-identical). */
 NODUS_API nodus_status_t            nodus_hal_register(const nodus_hal_vtable_t *vtable);
+NODUS_API nodus_status_t            nodus_hal_unregister(const nodus_hal_vtable_t *vtable);
 NODUS_API const nodus_hal_vtable_t* nodus_hal_find(nodus_backend_kind_t kind);
 NODUS_API const nodus_hal_vtable_t* nodus_hal_find_by_name(const char *name);
 NODUS_API uint32_t                  nodus_hal_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_count);

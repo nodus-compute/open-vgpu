@@ -19,6 +19,7 @@ struct nodus_ext_handle {
     void *dl_handle{nullptr};
     const nodus_ext_plugin_v1_t *plugin{nullptr};
     void *plugin_state{nullptr};
+    const nodus_bind_vtable_t *registered_hal{nullptr};
     nodus_ext_manifest_v1_t manifest{};
     bool active{false};
 };
@@ -150,6 +151,21 @@ uint32_t nodus_ext_loaded_count(void) {
 nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle) {
     if (!plugin_path || !*plugin_path) return NODUS_ERR_INVALID;
 
+    /* Snapshot verifier BEFORE dlopen() so ELF .init_array constructors never execute
+     * on an unverified shared library. Pre-dlopen check passes manifest == nullptr. */
+    nodus_ext_verifier_fn verifier = nullptr;
+    void *vctx = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_ext_mu);
+        verifier = g_verifier;
+        vctx = g_verifier_ctx;
+    }
+    if (verifier) {
+        if (verifier(plugin_path, nullptr, vctx) != NODUS_OK) {
+            return NODUS_ERR_VERIFY;
+        }
+    }
+
     void *dl = dlopen(plugin_path, RTLD_NOW | RTLD_LOCAL);
     if (!dl) return NODUS_ERR_NOT_FOUND;
 
@@ -161,20 +177,29 @@ nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_h
         if (hal_fn) {
             const nodus_bind_vtable_t *vt = hal_fn();
             if (!vt || vt->abi_version != NODUS_BIND_ABI_VERSION || !vt->name) { dlclose(dl); return NODUS_ERR_ABI_MISMATCH; }
+            nodus_ext_manifest_v1_t hal_manifest{};
+            hal_manifest.magic = NODUS_EXT_ABI_MAGIC;
+            hal_manifest.abi_major = NODUS_EXT_ABI_VERSION_MAJOR;
+            hal_manifest.abi_minor = NODUS_EXT_ABI_VERSION_MINOR;
+            hal_manifest.struct_size = sizeof(nodus_ext_manifest_v1_t);
+            std::snprintf(hal_manifest.plugin_id, sizeof(hal_manifest.plugin_id), "hal.%s", vt->name);
+            std::snprintf(hal_manifest.plugin_version, sizeof(hal_manifest.plugin_version), "1.0.0");
+            std::snprintf(hal_manifest.license, sizeof(hal_manifest.license), "External-HAL");
+            hal_manifest.capabilities_mask = NODUS_EXT_CAP_HAL_BACKEND;
+            if (verifier) {
+                if (verifier(plugin_path, &hal_manifest, vctx) != NODUS_OK) {
+                    dlclose(dl);
+                    return NODUS_ERR_VERIFY;
+                }
+            }
             nodus_status_t rrc = nodus_bind_register(vt);
             if (rrc != NODUS_OK) { dlclose(dl); return rrc; }
             auto *h = new (std::nothrow) nodus_ext_handle{};
-            if (!h) { dlclose(dl); return NODUS_ERR_NOMEM; }
+            if (!h) { (void)nodus_bind_unregister(vt); dlclose(dl); return NODUS_ERR_NOMEM; }
             h->dl_handle = dl;
+            h->registered_hal = vt;
+            h->manifest = hal_manifest;
             h->active = true;
-            h->manifest.magic = NODUS_EXT_ABI_MAGIC;
-            h->manifest.abi_major = NODUS_EXT_ABI_VERSION_MAJOR;
-            h->manifest.abi_minor = NODUS_EXT_ABI_VERSION_MINOR;
-            h->manifest.struct_size = sizeof(nodus_ext_manifest_v1_t);
-            std::snprintf(h->manifest.plugin_id, sizeof(h->manifest.plugin_id), "hal.%s", vt->name);
-            std::snprintf(h->manifest.plugin_version, sizeof(h->manifest.plugin_version), "1.0.0");
-            std::snprintf(h->manifest.license, sizeof(h->manifest.license), "External-HAL");
-            h->manifest.capabilities_mask = NODUS_EXT_CAP_HAL_BACKEND;
             {
                 std::lock_guard<std::mutex> lk(g_ext_mu);
                 ++g_loaded_count;
@@ -203,14 +228,7 @@ nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_h
         return vrc;
     }
 
-    /* Run operator-installed signature / manifest verification hook BEFORE init(). */
-    nodus_ext_verifier_fn verifier = nullptr;
-    void *vctx = nullptr;
-    {
-        std::lock_guard<std::mutex> lk(g_ext_mu);
-        verifier = g_verifier;
-        vctx = g_verifier_ctx;
-    }
+    /* Post-dlopen manifest verification hook BEFORE init(). */
     if (verifier) {
         const nodus_status_t sig_rc = verifier(plugin_path, &plug->manifest, vctx);
         if (sig_rc != NODUS_OK) {
@@ -255,6 +273,10 @@ nodus_status_t nodus_ext_unload(nodus_ext_handle_t handle) {
     if (!handle || !handle->active) return NODUS_ERR_INVALID;
     if (handle->plugin && handle->plugin->shutdown) {
         handle->plugin->shutdown(handle->plugin_state);
+    }
+    if (handle->registered_hal) {
+        (void)nodus_bind_unregister(handle->registered_hal);
+        handle->registered_hal = nullptr;
     }
     handle->active = false;
     if (handle->dl_handle) {

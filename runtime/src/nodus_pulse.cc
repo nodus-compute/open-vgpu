@@ -47,9 +47,8 @@ struct alignas(128) ShmRecord {
     std::atomic<uint32_t> ttft_slo_us;
     std::atomic<uint32_t> tpot_slo_us;
     std::atomic<uint64_t> last_update_ns;
-    std::atomic<uint32_t> write_lock;
-    uint32_t lock_pad;
-    std::atomic<uint64_t> lock_ts_ns;
+    std::atomic<uint64_t> lock_word;
+    uint64_t lock_reserved;
     uint32_t reserved[16];
 };
 static_assert(sizeof(ShmRecord) == 128, "NodusPulse record must fit in two 64B cache lines");
@@ -74,21 +73,22 @@ inline nodus_pulse_phase_t derive_phase(uint32_t prefill, uint32_t decode) noexc
 void acquire_spin(ShmRecord *rec) noexcept {
     uint32_t spins = 0;
     for (;;) {
-        uint32_t expected = 0U;
-        if (rec->write_lock.compare_exchange_weak(
-                expected, 1U, std::memory_order_acquire, std::memory_order_relaxed)) {
-            rec->lock_ts_ns.store(nodus::internal::monotonic_ns(), std::memory_order_release);
+        const uint64_t now = nodus::internal::monotonic_ns();
+        const uint64_t locked_val = now | 1ULL;
+        uint64_t expected = 0ULL;
+        if (rec->lock_word.compare_exchange_weak(
+                expected, locked_val, std::memory_order_acquire, std::memory_order_relaxed)) {
             return;
         }
         ++spins;
         if (spins >= 1024U) {
-            /* SIGKILL recovery: if lock holder died mid-update, reclaim lock after kStaleLockNs. */
-            const uint64_t now = nodus::internal::monotonic_ns();
-            uint64_t ts = rec->lock_ts_ns.load(std::memory_order_acquire);
-            if (ts > 0ULL && now > ts && (now - ts) >= kStaleLockNs) {
-                if (rec->lock_ts_ns.compare_exchange_strong(
-                        ts, now, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-                    rec->write_lock.store(1U, std::memory_order_release);
+            /* SIGKILL recovery: single atomic 64-bit CAS reclaims stale lock with zero torn window. */
+            const uint64_t now2 = nodus::internal::monotonic_ns();
+            uint64_t cur = rec->lock_word.load(std::memory_order_acquire);
+            const uint64_t ts = cur & ~1ULL;
+            if (cur != 0ULL && now2 > ts && (now2 - ts) >= kStaleLockNs) {
+                if (rec->lock_word.compare_exchange_strong(
+                        cur, now2 | 1ULL, std::memory_order_acq_rel, std::memory_order_relaxed)) {
                     return;
                 }
             }
@@ -99,8 +99,7 @@ void acquire_spin(ShmRecord *rec) noexcept {
 }
 
 void release_spin(ShmRecord *rec) noexcept {
-    rec->lock_ts_ns.store(0ULL, std::memory_order_relaxed);
-    rec->write_lock.store(0U, std::memory_order_release);
+    rec->lock_word.store(0ULL, std::memory_order_release);
 }
 
 inline uint64_t begin_seqlock_write(ShmRecord *rec) noexcept {
@@ -122,7 +121,8 @@ struct nodus_pulse {
     ShmRecord *rec;
     std::string name;
     int fd;
-    bool owned_heap; /* Supports anonymous in-process mode when shm_name == nullptr */
+    bool owned_heap;  /* Supports anonymous in-process mode when shm_name == nullptr */
+    bool file_backed; /* True when shm_name is a filesystem path (e.g. /run/nodus-pulse/gpu0.shm) */
 };
 
 extern "C" {
@@ -154,20 +154,40 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
 
     std::string path = shm_name;
     if (path[0] != '/') path = "/" + path;
+    /* A path with an interior '/' (e.g. /run/nodus-pulse/gpu0.shm) uses file-backed
+     * mmap in a shared host tmpfs directory so co-located pods share NodusPulse
+     * across separate container IPC namespaces. A single-segment '/name' uses POSIX shm_open. */
+    const bool file_backed = (path.find('/', 1) != std::string::npos);
     bus->name = path;
+    bus->file_backed = file_backed;
 
     bool created_new = false;
     int fd = -1;
-    if (create) {
-        /* Try atomic O_CREAT|O_EXCL first so a second create=1 caller never clobbers live SHM. */
-        fd = shm_open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
-        if (fd >= 0) {
-            created_new = true;
-        } else if (errno == EEXIST) {
-            fd = shm_open(path.c_str(), O_RDWR, 0600);
+    if (file_backed) {
+        if (create) {
+            fd = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0660);
+            if (fd >= 0) {
+                created_new = true;
+                (void)fchmod(fd, 0660);
+            } else if (errno == EEXIST) {
+                fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0660);
+            }
+        } else {
+            fd = open(path.c_str(), O_RDWR | O_CLOEXEC, 0660);
         }
     } else {
-        fd = shm_open(path.c_str(), O_RDWR, 0600);
+        if (create) {
+            /* Try atomic O_CREAT|O_EXCL first so a second create=1 caller never clobbers live SHM. */
+            fd = shm_open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0660);
+            if (fd >= 0) {
+                created_new = true;
+                (void)fchmod(fd, 0660);
+            } else if (errno == EEXIST) {
+                fd = shm_open(path.c_str(), O_RDWR, 0660);
+            }
+        } else {
+            fd = shm_open(path.c_str(), O_RDWR, 0660);
+        }
     }
     if (fd < 0) {
         delete bus;
@@ -176,7 +196,8 @@ nodus_status_t nodus_pulse_open(const char *shm_name, int create, nodus_pulse_t 
     if (created_new) {
         if (ftruncate(fd, sizeof(ShmRecord)) != 0) {
             close(fd);
-            shm_unlink(path.c_str());
+            if (file_backed) unlink(path.c_str());
+            else shm_unlink(path.c_str());
             delete bus;
             return NODUS_ERR_IO;
         }
@@ -233,7 +254,10 @@ void nodus_pulse_close(nodus_pulse_t bus, int unlink_shm) {
     } else {
         if (bus->rec) munmap(bus->rec, sizeof(ShmRecord));
         if (bus->fd >= 0) close(bus->fd);
-        if (unlink_shm && !bus->name.empty()) shm_unlink(bus->name.c_str());
+        if (unlink_shm && !bus->name.empty()) {
+            if (bus->file_backed) unlink(bus->name.c_str());
+            else shm_unlink(bus->name.c_str());
+        }
     }
     delete bus;
 }

@@ -531,7 +531,9 @@ nodus_status_t pjrt_scrub_zero(nodus_hal_device_t dev, nodus_hal_tier_t tier,
 
 nodus_status_t pjrt_verify_zero(nodus_hal_device_t dev, nodus_hal_tier_t tier,
                                 uint64_t dev_va, size_t size_bytes, uint64_t *out_nonzero) {
-    if (!dev || !tier || !dev_va || size_bytes == 0 || !out_nonzero) return NODUS_ERR_INVALID;
+    if (!dev || !tier || !out_nonzero) return NODUS_ERR_INVALID;
+    if (size_bytes == 0) { *out_nonzero = 0ULL; return NODUS_OK; }
+    if (!dev_va) return NODUS_ERR_INVALID;
     auto *d = reinterpret_cast<PjrtDev *>(dev);
     std::lock_guard<std::mutex> lk(d->mu);
     PjrtPhys *pm = nullptr; size_t off = 0;

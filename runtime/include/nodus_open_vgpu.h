@@ -74,9 +74,8 @@ typedef struct nodus_pulse_line {
     uint32_t ttft_slo_us;
     uint32_t tpot_slo_us;
     uint64_t last_update_ns;
-    uint32_t write_lock;
-    uint32_t lock_pad;
-    uint64_t lock_ts_ns;
+    uint64_t lock_word;        /* 0 = unlocked; nonzero = (monotonic_ns | 1ULL) */
+    uint64_t lock_reserved;
     uint32_t reserved[16];
 } nodus_pulse_line_t;
 

@@ -52,7 +52,7 @@ jobs:
             echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
             echo "$CHANGED" | grep -qE '^(runtime/|scripts/audit_boundary.sh)' && echo "run_runtime=true" >> "$GITHUB_OUTPUT" || echo "run_runtime=false" >> "$GITHUB_OUTPUT"
             echo "$CHANGED" | grep -q '^integrations/dra-driver/' && echo "run_dra=true" >> "$GITHUB_OUTPUT" || echo "run_dra=false" >> "$GITHUB_OUTPUT"
-            echo "$CHANGED" | grep -q '^charts/open-vgpu/' && echo "run_helm=true" >> "$GITHUB_OUTPUT" || echo "run_helm=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -qE '^(charts/open-vgpu/|Dockerfile$)' && echo "run_helm=true" >> "$GITHUB_OUTPUT" || echo "run_helm=false" >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -161,6 +161,8 @@ jobs:
         run: helm template open-vgpu charts/open-vgpu --set draDriver.enabled=true > /tmp/render-dra.yaml
       - name: helm template (legacy libopenvgpu.so shim)
         run: helm template open-vgpu charts/open-vgpu --set interpose.enabled=false > /tmp/render-noshim.yaml
+      - name: Verify Dockerfile builds cleanly
+        run: docker build --no-cache -t open-vgpu:ci-check .
 
   ci-ok:
     name: ci-ok

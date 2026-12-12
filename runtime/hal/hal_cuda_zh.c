@@ -22,6 +22,7 @@
 #include "../include/nodus_bind.h"
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,7 @@ typedef unsigned long long CUdeviceptr, CUmemGenericAllocationHandle;
 #define CUDA_SUCCESS 0
 #define CU_EVENT_DEFAULT 0
 #define CU_STREAM_DEFAULT 0
+#define CU_STREAM_NON_BLOCKING 1
 #define CU_MEM_LOCATION_TYPE_DEVICE 1
 #define CU_MEM_ALLOCATION_TYPE_PINNED 1
 #define CU_MEM_ACCESS_FLAGS_PROT_READWRITE 3
@@ -59,7 +61,9 @@ typedef struct { int location_type, location_id, flags; } ZhAccessDesc;
  * RTLD_NEXT explicitly skips the calling module (this library) and finds
  * the real fake/real CUDA driver's definition instead. */
 extern void *nodus_interpose_raw_dlsym(void *handle, const char *symbol);
-#define RESOLVE(var, name) do { if (!(var)) (var) = nodus_interpose_raw_dlsym(RTLD_NEXT, name); } while (0)
+extern void *nodus_interpose_cuda_sym(const char *symbol);
+extern uint32_t nodus_crc32c_host(const void *data, size_t len);
+#define RESOLVE(var, name) do { if (!(var)) (var) = nodus_interpose_cuda_sym(name); } while (0)
 
 static CUresult (*p_cuInit)(unsigned);
 static CUresult (*p_cuDeviceGet)(CUdevice *, int);
@@ -70,6 +74,8 @@ static CUresult (*p_cuDevicePrimaryCtxRelease)(CUdevice);
 static CUresult (*p_cuCtxSetCurrent)(CUcontext);
 static CUresult (*p_cuMemGetInfo)(size_t *, size_t *);
 static CUresult (*p_cuStreamCreate)(CUstream *, unsigned);
+static CUresult (*p_cuStreamCreateWithPriority)(CUstream *, unsigned, int);
+static CUresult (*p_cuCtxGetStreamPriorityRange)(int *, int *);
 static CUresult (*p_cuStreamDestroy)(CUstream);
 static CUresult (*p_cuStreamSynchronize)(CUstream);
 static CUresult (*p_cuStreamWaitEvent)(CUstream, CUevent, unsigned);
@@ -91,11 +97,9 @@ static CUresult (*p_cuMemFreeHost)(void *);
 static CUresult (*p_cuMemcpyAsync)(CUdeviceptr, CUdeviceptr, size_t, CUstream);
 static CUresult (*p_cuMemsetD8Async)(CUdeviceptr, unsigned char, size_t, CUstream);
 
-static int g_resolved = 0;
+static pthread_once_t g_resolve_once = PTHREAD_ONCE_INIT;
 
-static void resolve_all(void) {
-    if (g_resolved) return;
-    g_resolved = 1;
+static void resolve_all_impl(void) {
     RESOLVE(p_cuInit, "cuInit");
     RESOLVE(p_cuDeviceGet, "cuDeviceGet");
     RESOLVE(p_cuDeviceGetCount, "cuDeviceGetCount");
@@ -106,6 +110,8 @@ static void resolve_all(void) {
     RESOLVE(p_cuMemGetInfo, "cuMemGetInfo_v2");
     RESOLVE(p_cuMemGetInfo, "cuMemGetInfo");
     RESOLVE(p_cuStreamCreate, "cuStreamCreate");
+    RESOLVE(p_cuStreamCreateWithPriority, "cuStreamCreateWithPriority");
+    RESOLVE(p_cuCtxGetStreamPriorityRange, "cuCtxGetStreamPriorityRange");
     RESOLVE(p_cuStreamDestroy, "cuStreamDestroy_v2");
     RESOLVE(p_cuStreamDestroy, "cuStreamDestroy");
     RESOLVE(p_cuStreamSynchronize, "cuStreamSynchronize");
@@ -128,6 +134,10 @@ static void resolve_all(void) {
     RESOLVE(p_cuMemFreeHost, "cuMemFreeHost");
     RESOLVE(p_cuMemcpyAsync, "cuMemcpyAsync");
     RESOLVE(p_cuMemsetD8Async, "cuMemsetD8Async");
+}
+
+static void resolve_all(void) {
+    pthread_once(&g_resolve_once, resolve_all_impl);
 }
 
 typedef struct { CUdevice dev; CUcontext ctx; size_t vmm_granularity; } ZhDevice;
@@ -200,12 +210,25 @@ static void zh_device_close(nodus_bind_device_t dev) {
 static nodus_status_t zh_tier_create(nodus_bind_device_t dev, nodus_tier_role_t role,
                                     uint32_t requested_units, nodus_bind_tier_t *out_tier,
                                     uint32_t *out_granted_units, void **out_native_stream) {
-    (void)role; (void)dev;
+    (void)dev;
     resolve_all();
-    if (!p_cuStreamCreate) return NODUS_ERR_UNSUPPORTED;
+    if (!p_cuStreamCreate && !p_cuStreamCreateWithPriority) return NODUS_ERR_UNSUPPORTED;
     ZhTier *t = calloc(1, sizeof *t);
     if (!t) return NODUS_ERR_NOMEM;
-    if (p_cuStreamCreate(&t->stream, CU_STREAM_DEFAULT) != CUDA_SUCCESS) { free(t); return NODUS_ERR_FAULT; }
+    CUresult sr = 1;
+    if (p_cuStreamCreateWithPriority && p_cuCtxGetStreamPriorityRange) {
+        int least = 0, greatest = 0;
+        if (p_cuCtxGetStreamPriorityRange(&least, &greatest) == CUDA_SUCCESS) {
+            int prio = (role == NODUS_TIER_PRIMARY_HIGH) ? greatest : least;
+            sr = p_cuStreamCreateWithPriority(&t->stream, CU_STREAM_NON_BLOCKING, prio);
+        }
+    }
+    if (sr != CUDA_SUCCESS) {
+        if (!p_cuStreamCreate || p_cuStreamCreate(&t->stream, CU_STREAM_DEFAULT) != CUDA_SUCCESS) {
+            free(t);
+            return NODUS_ERR_FAULT;
+        }
+    }
     *out_tier = (nodus_bind_tier_t)t;
     if (out_granted_units) *out_granted_units = requested_units;
     if (out_native_stream) *out_native_stream = t->stream;
@@ -386,11 +409,13 @@ static nodus_status_t zh_verify_zero(nodus_bind_device_t dev, nodus_bind_tier_t 
                                      uint64_t dev_va, size_t size_bytes, uint64_t *out_nonzero_count) {
     (void)dev;
     ZhTier *t = (ZhTier *)tier;
-    if (!p_cuMemcpyAsync || !p_cuStreamSynchronize) return NODUS_ERR_UNSUPPORTED;
+    if (!out_nonzero_count) return NODUS_ERR_INVALID;
     if (size_bytes == 0) {
-        if (out_nonzero_count) *out_nonzero_count = 0;
+        *out_nonzero_count = 0;
         return NODUS_OK;
     }
+    if (!dev_va) return NODUS_ERR_INVALID;
+    if (!p_cuMemcpyAsync || !p_cuStreamSynchronize) return NODUS_ERR_UNSUPPORTED;
     const size_t CHUNK = 4U << 20;
     unsigned char *staging = malloc(CHUNK < size_bytes ? CHUNK : size_bytes);
     if (!staging) return NODUS_ERR_NOMEM;
@@ -407,6 +432,47 @@ static nodus_status_t zh_verify_zero(nodus_bind_device_t dev, nodus_bind_tier_t 
     }
     free(staging);
     if (out_nonzero_count) *out_nonzero_count = nonzero;
+    return NODUS_OK;
+}
+
+
+/* Real D2H staging readback CRC32C so NodusLoom restore verifies actual restored
+ * device memory rather than re-hashing host_base against itself. */
+static nodus_status_t zh_crc32c_chunks(nodus_bind_device_t dev, nodus_bind_tier_t tier,
+                                       uint64_t dev_va, size_t size_bytes,
+                                       uint32_t num_chunks, uint32_t *out_crcs) {
+    (void)dev;
+    ZhTier *t = (ZhTier *)tier;
+    if (!dev_va || num_chunks == 0 || !out_crcs) return NODUS_ERR_INVALID;
+    if (size_bytes == 0) {
+        for (uint32_t c = 0; c < num_chunks; ++c) out_crcs[c] = 0U;
+        return NODUS_OK;
+    }
+    if (!p_cuMemcpyAsync || !p_cuStreamSynchronize) return NODUS_ERR_UNSUPPORTED;
+    size_t max_len = 0;
+    for (uint32_t c = 0; c < num_chunks; ++c) {
+        size_t off = (size_bytes * c) / num_chunks;
+        size_t end = (size_bytes * (c + 1U)) / num_chunks;
+        if (end - off > max_len) max_len = end - off;
+    }
+    unsigned char *staging = malloc(max_len ? max_len : 1);
+    if (!staging) return NODUS_ERR_NOMEM;
+    for (uint32_t c = 0; c < num_chunks; ++c) {
+        size_t off = (size_bytes * c) / num_chunks;
+        size_t len = (size_bytes * (c + 1U)) / num_chunks - off;
+        if (len == 0) {
+            out_crcs[c] = 0U;
+            continue;
+        }
+        if (p_cuMemcpyAsync((CUdeviceptr)(uintptr_t)staging, (CUdeviceptr)(dev_va + off), len,
+                            t ? t->stream : NULL) != CUDA_SUCCESS ||
+            p_cuStreamSynchronize(t ? t->stream : NULL) != CUDA_SUCCESS) {
+            free(staging);
+            return NODUS_ERR_FAULT;
+        }
+        out_crcs[c] = nodus_crc32c_host(staging, len);
+    }
+    free(staging);
     return NODUS_OK;
 }
 
@@ -439,7 +505,7 @@ static const nodus_bind_vtable_t g_zh_cuda_vtable = {
     .dma_async = zh_dma_async,
     .device_scrub_zero = zh_scrub_zero,
     .device_verify_zero = zh_verify_zero,
-    .device_crc32c_chunks = NULL, /* Falls back to NodusLoom's host-side parallel CRC32C. */
+    .device_crc32c_chunks = zh_crc32c_chunks,
     .peer_copy_async = NULL,
     .comm_init = NULL,
     .comm_get_unique_id = NULL,

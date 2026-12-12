@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Multi-stage build producing the open-vgpu runtime image referenced by
 # charts/open-vgpu: libopenvgpu.so + libnodus_interpose.so (C/C++, zero CUDA
-# headers), the classic Kubernetes Device Plugin, and the DRA driver (Go).
+# headers), the Kubernetes Device Plugin gRPC daemon, and the DRA driver (Go).
 
 FROM golang:1.26-bookworm AS go-build
 WORKDIR /src
@@ -19,11 +19,17 @@ COPY runtime/ ./runtime/
 COPY shim/ ./shim/
 RUN cd runtime && make all
 RUN sh shim/build.sh shim/build
+RUN mkdir -p /staged/lib && \
+    cp /src/runtime/build/libnodus_interpose.so /staged/lib/libnodus_interpose.so && \
+    cp /src/runtime/build/libopen_vgpu.so /staged/lib/libopen_vgpu.so && \
+    cp /src/shim/build/libopenvgpu.so /staged/lib/libopenvgpu.so && \
+    ln -sf libopen_vgpu.so /staged/lib/libopen_vgpu.so.1 && \
+    ln -sf libnodus_interpose.so /staged/lib/libnodus_interpose.so.1
 
 FROM gcr.io/distroless/cc-debian12
 COPY --from=go-build /out/open-vgpu-k8s-plugin /usr/local/bin/open-vgpu-k8s-plugin
 COPY --from=go-build /out/nodus-dra-driver /usr/local/bin/nodus-dra-driver
-COPY --from=runtime-build /src/runtime/build/libnodus_interpose.so /opt/open-vgpu/lib/libnodus_interpose.so
-COPY --from=runtime-build /src/runtime/build/libopen_vgpu.so /opt/open-vgpu/lib/libopen_vgpu.so
-COPY --from=runtime-build /src/shim/build/libopenvgpu.so /opt/open-vgpu/lib/libopenvgpu.so
+# Stage libraries outside /opt/open-vgpu/lib so the DaemonSet initContainer can
+# atomically install them onto the host's /opt/open-vgpu/lib hostPath volume.
+COPY --from=runtime-build /staged/lib/ /usr/share/open-vgpu/lib/
 ENTRYPOINT ["/usr/local/bin/open-vgpu-k8s-plugin"]

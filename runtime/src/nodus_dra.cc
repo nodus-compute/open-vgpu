@@ -38,7 +38,7 @@ struct ClaimRecord {
 struct nodus_dra_driver {
     std::mutex mu;
     uint32_t num_devices{0};
-    uint64_t mem_per_device_bytes{0};
+    std::vector<uint64_t> dev_cap_bytes;
     std::string pulse_shm_name;
     std::vector<uint64_t> dev_used_bytes;
     std::unordered_map<std::string, ClaimRecord> claims;
@@ -83,17 +83,29 @@ void nodus_openvgpu_release(uint64_t bytes) {
     }
 }
 
-nodus_status_t nodus_dra_create(uint32_t num_devices, uint64_t mem_per_device_bytes,
-                                const char *pulse_shm_name, nodus_dra_driver_t *out_drv) {
-    if (!out_drv || num_devices == 0 || mem_per_device_bytes == 0) return NODUS_ERR_INVALID;
+nodus_status_t nodus_dra_create_per_device(uint32_t num_devices,
+                                           const uint64_t *mem_per_device_bytes,
+                                           const char *pulse_shm_name,
+                                           nodus_dra_driver_t *out_drv) {
+    if (!out_drv || num_devices == 0 || !mem_per_device_bytes) return NODUS_ERR_INVALID;
+    for (uint32_t i = 0; i < num_devices; ++i) {
+        if (mem_per_device_bytes[i] == 0) return NODUS_ERR_INVALID;
+    }
     auto *d = new (std::nothrow) nodus_dra_driver{};
     if (!d) return NODUS_ERR_NOMEM;
     d->num_devices = num_devices;
-    d->mem_per_device_bytes = mem_per_device_bytes;
+    d->dev_cap_bytes.assign(mem_per_device_bytes, mem_per_device_bytes + num_devices);
     d->pulse_shm_name = (pulse_shm_name && *pulse_shm_name) ? pulse_shm_name : "/nodus_pulse_dra";
     d->dev_used_bytes.assign(num_devices, 0ULL);
     *out_drv = d;
     return NODUS_OK;
+}
+
+nodus_status_t nodus_dra_create(uint32_t num_devices, uint64_t mem_per_device_bytes,
+                                const char *pulse_shm_name, nodus_dra_driver_t *out_drv) {
+    if (!out_drv || num_devices == 0 || mem_per_device_bytes == 0) return NODUS_ERR_INVALID;
+    std::vector<uint64_t> caps(num_devices, mem_per_device_bytes);
+    return nodus_dra_create_per_device(num_devices, caps.data(), pulse_shm_name, out_drv);
 }
 
 void nodus_dra_destroy(nodus_dra_driver_t drv) {
@@ -112,9 +124,10 @@ nodus_status_t nodus_dra_prepare_claim(nodus_dra_driver_t drv,
     const std::string uid(spec->claim_uid);
     if (drv->claims.find(uid) != drv->claims.end()) return NODUS_ERR_BUSY;
 
+    const uint64_t cap = drv->dev_cap_bytes[spec->device_index];
     const uint64_t used = drv->dev_used_bytes[spec->device_index];
-    if (spec->mem_limit_bytes > drv->mem_per_device_bytes ||
-        used > drv->mem_per_device_bytes - spec->mem_limit_bytes) {
+    if (spec->mem_limit_bytes > cap ||
+        used > cap - spec->mem_limit_bytes) {
         return NODUS_ERR_QUOTA;
     }
 
@@ -165,7 +178,7 @@ nodus_status_t nodus_dra_get_stats(nodus_dra_driver_t drv, nodus_dra_node_stats_
     std::lock_guard<std::mutex> lk(drv->mu);
     nodus_dra_node_stats_t st{};
     st.active_claims = static_cast<uint32_t>(drv->claims.size());
-    st.total_quota_bytes = static_cast<uint64_t>(drv->num_devices) * drv->mem_per_device_bytes;
+    for (uint64_t c : drv->dev_cap_bytes) st.total_quota_bytes += c;
     for (const auto &kv : drv->claims) {
         if (kv.second.spec.workload_class == NODUS_DRA_CLASS_SERVING) ++st.serving_claims;
         else ++st.best_effort_claims;

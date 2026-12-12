@@ -52,6 +52,12 @@ type virtualDevice struct {
 }
 
 func buildVirtualDevices(gpus []discovery.PhysicalGPU, slicesPerGPU int, reserveMB uint64) ([]virtualDevice, error) {
+	if slicesPerGPU < 1 || slicesPerGPU > 16 {
+		return nil, fmt.Errorf("slices-per-gpu must be in [1, 16], got %d", slicesPerGPU)
+	}
+	if len(gpus) == 0 {
+		return nil, fmt.Errorf("at least one physical GPU is required")
+	}
 	var out []virtualDevice
 	for _, g := range gpus {
 		if g.TotalMemoryMB <= reserveMB {
@@ -114,6 +120,7 @@ func (d *driver) PrepareResourceClaims(ctx context.Context, claims []*resourceap
 			continue
 		}
 		var devs []kubeletplugin.Device
+		var preparedKeys []string
 		var prepErr error
 		for _, res := range claim.Status.Allocation.Devices.Results {
 			if res.Driver != driverName || res.Pool != poolName {
@@ -144,6 +151,7 @@ func (d *driver) PrepareResourceClaims(ctx context.Context, claims []*resourceap
 				prepErr = fmt.Errorf("write CDI spec: %w", err)
 				break
 			}
+			preparedKeys = append(preparedKeys, claimKey)
 			devs = append(devs, kubeletplugin.Device{
 				Requests:     []string{res.Request},
 				PoolName:     poolName,
@@ -152,6 +160,11 @@ func (d *driver) PrepareResourceClaims(ctx context.Context, claims []*resourceap
 			})
 		}
 		if prepErr != nil {
+			// Transactional rollback: undo all previously prepared sub-requests in this claim.
+			for i := len(preparedKeys) - 1; i >= 0; i-- {
+				_ = d.mgr.Unprepare(preparedKeys[i])
+				_ = cdi.Remove(d.cdiDir, preparedKeys[i])
+			}
 			logger.Error(prepErr, "failed to prepare claim", "claim", claim.Name, "namespace", claim.Namespace)
 			result[claim.UID] = kubeletplugin.PrepareResult{Err: prepErr}
 			continue
@@ -193,6 +206,24 @@ func (d *driver) UnprepareResourceClaims(ctx context.Context, claims []kubeletpl
 	return result, nil
 }
 
+
+// Rehydrate replays existing CDI specs from cdiDir into the node-local quota
+// ledger at startup so driver restarts never forget active claim quotas.
+func (d *driver) Rehydrate() (int, error) {
+	specs, err := cdi.LoadExisting(d.cdiDir)
+	if err != nil {
+		return 0, err
+	}
+	rehydrated := 0
+	for _, sp := range specs {
+		bestEffort := sp.WorkloadClass == "best_effort"
+		if _, err := d.mgr.Prepare(sp.ClaimUID, "rehydrated", sp.ClaimUID, sp.DeviceIndex, 100, sp.MemLimitBytes, bestEffort); err == nil {
+			rehydrated++
+		}
+	}
+	return rehydrated, nil
+}
+
 func (d *driver) HandleError(ctx context.Context, err error, msg string) {
 	klog.FromContext(ctx).Error(err, msg)
 }
@@ -219,6 +250,7 @@ func main() {
 	slicesPerGPU := flag.Int("slices-per-gpu", 4, "number of virtual slices advertised per physical GPU (1-16)")
 	reserveMB := flag.Uint64("reserve-mb", 1024, "physical VRAM headroom reserved per GPU (MiB)")
 	cdiDir := flag.String("cdi-dir", "/var/run/cdi", "directory to write per-claim CDI spec files")
+	pulseSHMPath := flag.String("pulse-shm-path", "/run/nodus-pulse/nodus_pulse_dra.shm", "shared file-backed NodusPulse SHM path bind-mounted into pods")
 	hostPath := flag.String("interpose-host-path", cdi.DefaultInterposeHostPath, "host path to libnodus_interpose.so")
 	kubeletPluginsDir := flag.String("kubelet-plugins-dir", "/var/lib/kubelet/plugins", "kubelet plugins directory")
 	kubeletRegistryDir := flag.String("kubelet-registry-dir", "/var/lib/kubelet/plugins_registry", "kubelet plugin registration directory")
@@ -254,12 +286,11 @@ func main() {
 		byName[d.name] = d
 	}
 
-	mgr, err := nodusdra.NewManager(uint32(len(gpus)), func() uint64 {
-		if len(gpus) == 0 {
-			return 0
-		}
-		return (gpus[0].TotalMemoryMB - *reserveMB) * 1024 * 1024
-	}(), "/nodus_pulse_dra")
+	perDeviceCaps := make([]uint64, len(gpus))
+	for i, g := range gpus {
+		perDeviceCaps[i] = (g.TotalMemoryMB - *reserveMB) * 1024 * 1024
+	}
+	mgr, err := nodusdra.NewManagerPerDevice(perDeviceCaps, *pulseSHMPath)
 	if err != nil {
 		logger.Error(err, "failed to initialize node-local DRA claim manager")
 		os.Exit(1)
@@ -278,6 +309,11 @@ func main() {
 	}
 
 	drv := &driver{mgr: mgr, cdiDir: *cdiDir, hostPath: *hostPath, byName: byName}
+	if n, rerr := drv.Rehydrate(); rerr != nil {
+		logger.Error(rerr, "failed to rehydrate existing CDI claims")
+	} else if n > 0 {
+		logger.Info("rehydrated active DRA claims from CDI directory", "count", n)
+	}
 
 	resources := buildDriverResources(nodeName, devices)
 	sliceCtrl, err := resourceslice.StartController(ctx, resourceslice.Options{

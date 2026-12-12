@@ -1,15 +1,18 @@
-// Command open-vgpu-k8s-plugin discovers NVIDIA GPUs on a Kubernetes node and outputs
-// CDI / Kubelet Device Plugin virtual GPU slice inventory for `open-vgpu.ai/gpu`.
+// Command open-vgpu-k8s-plugin discovers NVIDIA GPUs on a Kubernetes node and
+// runs the Kubelet Device Plugin v1beta1 gRPC daemon advertising `open-vgpu.ai/gpu`.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/nodus-compute/open-vgpu/integrations/k8s-device-plugin/pkg/plugin"
 )
@@ -57,7 +60,25 @@ func main() {
 	useInterpose := flag.Bool("use-interpose", false, "inject libnodus_interpose.so (NodusLoom overcommit + NodusPulse/NodusYield colocation) instead of the memory-only libopenvgpu.so shim")
 	interposePath := flag.String("interpose-path", plugin.DefaultInterposeHostPath, "host path to libnodus_interpose.so (used when --use-interpose is set)")
 	workloadClass := flag.String("workload-class", "serving", "NodusYield workload class injected into pods: serving or best_effort")
+	pulseDir := flag.String("pulse-dir", "", "shared host directory bind-mounted for cross-pod NodusPulse SHM (e.g. /run/nodus-pulse)")
+	socketPath := flag.String("socket", plugin.DefaultPluginSocket, "device plugin Unix domain socket path")
+	kubeletSocket := flag.String("kubelet-socket", plugin.DefaultKubeletSocket, "kubelet registration Unix domain socket path")
+	printInventory := flag.Bool("print-inventory", false, "print discovered virtual device JSON once and exit (diagnostic mode)")
+	stageFrom := flag.String("stage-libs-from", "", "initContainer mode: atomically copy .so files and symlinks from this directory")
+	stageTo := flag.String("stage-libs-to", "", "initContainer mode: destination host directory (e.g. /opt/open-vgpu/lib)")
 	flag.Parse()
+
+	if *stageFrom != "" || *stageTo != "" {
+		if *stageFrom == "" || *stageTo == "" {
+			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: both --stage-libs-from and --stage-libs-to are required")
+			os.Exit(1)
+		}
+		if err := plugin.StageLibraries(*stageFrom, *stageTo); err != nil {
+			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: stage libraries failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	gpus, err := discoverGPUs()
 	if err != nil {
@@ -71,15 +92,31 @@ func main() {
 		UseInterpose:      *useInterpose,
 		InterposeHostPath: *interposePath,
 		WorkloadClass:     *workloadClass,
+		PulseSHMDir:       *pulseDir,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)
 		os.Exit(1)
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]any{
-		"resource": plugin.ResourceName,
-		"devices":  alloc.Devices(),
-	})
+
+	if *printInventory {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{
+			"resource": plugin.ResourceName,
+			"devices":  alloc.Devices(),
+		})
+		return
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	srv := plugin.NewServer(alloc)
+	fmt.Fprintf(os.Stderr, "open-vgpu-k8s-plugin: serving %s (%d virtual slices across %d GPUs) on %s\n",
+		plugin.ResourceName, len(alloc.Devices()), len(gpus), *socketPath)
+	if err := srv.ServeAndRegister(ctx, *socketPath, *kubeletSocket); err != nil {
+		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)
+		os.Exit(1)
+	}
 }

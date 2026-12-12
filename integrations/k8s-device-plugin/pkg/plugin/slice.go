@@ -83,6 +83,10 @@ type Config struct {
 	// WorkloadClass selects NodusYield's 2-class colocation pacing:
 	// "serving" (default, protected) or "best_effort" (yields to serving).
 	WorkloadClass string
+	// PulseSHMDir, when non-empty, bind-mounts a shared host tmpfs directory
+	// (e.g. /run/nodus-pulse) into pods and sets NODUS_PULSE_SHM to a
+	// per-GPU file-backed path inside it so co-located pods share NodusPulse.
+	PulseSHMDir string
 }
 
 // Allocator builds virtual device inventories and computes Kubelet Allocate() responses.
@@ -184,22 +188,32 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 		if workloadClass == "" {
 			workloadClass = "serving"
 		}
+		envMap := map[string]string{
+			"LD_PRELOAD":             DefaultInterposeContainerPath,
+			"NODUS_INTERPOSE_ENABLE": "1",
+			"NODUS_MEM_LIMIT_MB":     strconv.FormatUint(totalMem, 10),
+			"NODUS_WORKLOAD_CLASS":   workloadClass,
+			"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
+			"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
+		}
+		mounts := []MountSpec{
+			{
+				HostPath:      hostPath,
+				ContainerPath: DefaultInterposeContainerPath,
+				ReadOnly:      true,
+			},
+		}
+		if a.cfg.PulseSHMDir != "" {
+			envMap["NODUS_PULSE_SHM"] = fmt.Sprintf("%s/gpu%d.shm", strings.TrimRight(a.cfg.PulseSHMDir, "/"), gpuIdx)
+			mounts = append(mounts, MountSpec{
+				HostPath:      a.cfg.PulseSHMDir,
+				ContainerPath: a.cfg.PulseSHMDir,
+				ReadOnly:      false,
+			})
+		}
 		return AllocationSpec{
-			Env: map[string]string{
-				"LD_PRELOAD":             DefaultInterposeContainerPath,
-				"NODUS_INTERPOSE_ENABLE": "1",
-				"NODUS_MEM_LIMIT_MB":     strconv.FormatUint(totalMem, 10),
-				"NODUS_WORKLOAD_CLASS":   workloadClass,
-				"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
-				"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
-			},
-			Mounts: []MountSpec{
-				{
-					HostPath:      hostPath,
-					ContainerPath: DefaultInterposeContainerPath,
-					ReadOnly:      true,
-				},
-			},
+			Env:    envMap,
+			Mounts: mounts,
 			Devices: []DeviceNodeSpec{
 				{HostPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), ContainerPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), Permissions: "rw"},
 				{HostPath: "/dev/nvidiactl", ContainerPath: "/dev/nvidiactl", Permissions: "rw"},

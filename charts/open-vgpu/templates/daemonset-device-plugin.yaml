@@ -19,6 +19,9 @@ spec:
         app.kubernetes.io/component: device-plugin
     spec:
       serviceAccountName: {{ include "open-vgpu.serviceAccountName" . }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName }}
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -34,6 +37,17 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      initContainers:
+        - name: stage-open-vgpu-libs
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/open-vgpu-k8s-plugin"]
+          args:
+            - "--stage-libs-from=/usr/share/open-vgpu/lib"
+            - "--stage-libs-to={{ .Values.devicePlugin.hostLibDir }}"
+          volumeMounts:
+            - name: open-vgpu-lib
+              mountPath: {{ .Values.devicePlugin.hostLibDir }}
       containers:
         - name: open-vgpu-k8s-plugin
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -46,9 +60,15 @@ spec:
             - "--use-interpose=true"
             - "--interpose-path={{ .Values.interpose.hostPath }}"
             - "--workload-class={{ .Values.interpose.workloadClass }}"
+            - "--pulse-dir={{ .Values.interpose.pulseDir }}"
             {{- else }}
             - "--shim-path={{ .Values.devicePlugin.hostLibDir }}/libopenvgpu.so"
             {{- end }}
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: "all"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: "utility"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -62,6 +82,8 @@ spec:
             - name: open-vgpu-lib
               mountPath: {{ .Values.devicePlugin.hostLibDir }}
               readOnly: true
+            - name: nodus-pulse
+              mountPath: {{ .Values.interpose.pulseDir }}
       volumes:
         - name: device-plugin
           hostPath:
@@ -69,4 +91,9 @@ spec:
         - name: open-vgpu-lib
           hostPath:
             path: {{ .Values.devicePlugin.hostLibDir }}
+            type: DirectoryOrCreate
+        - name: nodus-pulse
+          hostPath:
+            path: {{ .Values.interpose.pulseDir }}
+            type: DirectoryOrCreate
 {{- end }}

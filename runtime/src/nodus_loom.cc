@@ -167,7 +167,9 @@ nodus_status_t nodus_loom_create(nodus_ctx_t ctx, size_t pinned_arena_bytes,
     p->ctx         = ctx;
     p->arena_bytes = pinned_arena_bytes;
     p->arena_free.push_back(ArenaInterval{0, pinned_arena_bytes});
-    p->chunk_bytes = chunk_bytes ? chunk_bytes : (64U << 20);
+    uint32_t eff_chunk = chunk_bytes ? chunk_bytes : (64U << 20);
+    if (eff_chunk < 4096U) eff_chunk = 4096U;
+    p->chunk_bytes = eff_chunk;
     const uint32_t streams = std::max<uint32_t>(1U, std::min<uint32_t>(dma_streams ? dma_streams : 4U, 8U));
 
     nodus_status_t rc = NODUS_OK;
@@ -302,8 +304,9 @@ nodus_status_t nodus_loom_spill_slab(nodus_loom_t p, nodus_loom_slab_id_t id,
     m.va_before = s.va;
     m.slab_bytes = s.size_bytes;
 
+    const size_t raw_chunks = (s.size_bytes + p->chunk_bytes - 1) / p->chunk_bytes;
     const uint32_t dma_chunks = static_cast<uint32_t>(
-        std::max<size_t>(1, (s.size_bytes + p->chunk_bytes - 1) / p->chunk_bytes));
+        std::min<size_t>(std::max<size_t>(1, raw_chunks), 16384U));
     const uint32_t crc_lanes = choose_crc_lanes(s.size_bytes, dma_chunks);
     std::vector<uint32_t> lane_crcs(crc_lanes, 0U);
 

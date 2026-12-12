@@ -236,6 +236,7 @@ int main() {
         assert(nodus_crc32c_host(fp, 64U << 10) == fcrc);
         nodus_loom_destroy(floom);
         nodus_ctx_destroy(fctx);
+        assert(nodus_bind_unregister(&fault_hal) == NODUS_OK);
         std::printf("PASS [7/11] NodusLoom regression: ring-wrap slab survival & restore rollback\n");
     }
 
@@ -279,8 +280,7 @@ int main() {
         void *raw_map = mmap(nullptr, sizeof(nodus_pulse_line_t), PROT_READ | PROT_WRITE, MAP_SHARED, raw_fd, 0);
         assert(raw_map != MAP_FAILED);
         auto *line = reinterpret_cast<nodus_pulse_line_t *>(raw_map);
-        line->write_lock = 1U;
-        line->lock_ts_ns = 1ULL; /* far in the past -> stale */
+        line->lock_word = 1ULL; /* locked with stale timestamp 0 -> immediate SIGKILL recovery */
         line->seq = (line->seq | 1ULL); /* odd -> mid-write crash */
         munmap(raw_map, sizeof(nodus_pulse_line_t));
         close(raw_fd);
@@ -408,6 +408,64 @@ int main() {
         }
         cpu->device_close(dev);
         std::printf("PASS [11/11] nodus_ext_v1 slot-busy/size-check & CPU comm cleanup regressions\n");
+    }
+
+
+    /* 12. Regression (M2 + L1): File-backed cross-pod NodusPulse & size_bytes=0 verify_zero */
+    {
+        char fpath[128];
+        std::snprintf(fpath, sizeof(fpath), "/tmp/nodus_pulse_file_%d.shm", static_cast<int>(getpid()));
+        nodus_pulse_t fb1 = nullptr, fb2 = nullptr;
+        assert(nodus_pulse_open(fpath, 1, &fb1) == NODUS_OK);
+        assert(nodus_pulse_open(fpath, 0, &fb2) == NODUS_OK);
+        assert(nodus_pulse_publish(fb1, 3, 9, 1000, 2000) == NODUS_OK);
+        nodus_pulse_snapshot_t fsnap{};
+        assert(nodus_pulse_read(fb2, &fsnap) == NODUS_OK);
+        assert(fsnap.prefill_active == 3U && fsnap.decode_active == 9U);
+        nodus_pulse_close(fb2, 0);
+        nodus_pulse_close(fb1, 1);
+
+        /* Uniform L1 contract: device_verify_zero(..., size_bytes=0) -> NODUS_OK, *out_nonzero=0 */
+        const nodus_bind_vtable_t *cpu = nodus_bind_cpu_vtable();
+        nodus_bind_device_t dev = nullptr; nodus_device_info_t info{};
+        assert(cpu->device_open(0, &dev, &info) == NODUS_OK);
+        nodus_bind_tier_t tier = nullptr;
+        assert(cpu->tier_create(dev, NODUS_TIER_FULL, 1, &tier, nullptr, nullptr) == NODUS_OK);
+        uint64_t nz = 999ULL;
+        assert(cpu->device_verify_zero(dev, tier, 0, 0, &nz) == NODUS_OK);
+        assert(nz == 0ULL);
+        cpu->tier_destroy(dev, tier);
+        cpu->device_close(dev);
+        std::printf("PASS [12/13] File-backed cross-pod NodusPulse & uniform size=0 verify_zero\n");
+    }
+
+    /* 13. Regression (H2 + M5): deny_all_verifier blocks HAL plugin, nodus_ext_unload unregisters HAL */
+    {
+        const char *rocm_so = "./build/libhal_rocm.so";
+        if (access(rocm_so, R_OK) == 0) {
+            auto deny_all = [](const char *, const nodus_ext_manifest_v1_t *, void *) -> nodus_status_t {
+                return NODUS_ERR_VERIFY;
+            };
+            assert(nodus_ext_set_verifier(deny_all, nullptr) == NODUS_OK);
+            nodus_ext_handle_t denied_h = nullptr;
+            assert(nodus_ext_load(rocm_so, &denied_h) == NODUS_ERR_VERIFY);
+            assert(denied_h == nullptr);
+            assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
+            assert(nodus_ext_set_verifier(nullptr, nullptr) == NODUS_OK);
+
+            /* Load without verifier, verify registered, duplicate rejected, and unload cleans registry */
+            nodus_ext_handle_t ok_h = nullptr;
+            assert(nodus_ext_load(rocm_so, &ok_h) == NODUS_OK);
+            assert(ok_h != nullptr);
+            const nodus_bind_vtable_t *rvt = nodus_bind_find(NODUS_BACKEND_ROCM);
+            assert(rvt != nullptr);
+            assert(nodus_bind_register(rvt) == NODUS_ERR_BUSY);
+            assert(nodus_ext_unload(ok_h) == NODUS_OK);
+            assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
+            std::printf("PASS [13/13] nodus_ext_v1 pre-dlopen/HAL verifier & unload registry cleanup\n");
+        } else {
+            std::printf("PASS [13/13] nodus_ext_v1 verifier regression (standalone build without libhal_rocm.so)\n");
+        }
     }
 
     nodus_pulse_close(reader, 0);

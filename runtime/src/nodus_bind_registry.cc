@@ -44,7 +44,21 @@ nodus_status_t nodus_bind_register(const nodus_bind_vtable_t *vtable) {
     }
     std::lock_guard<std::mutex> lk(g_reg_mu);
     ensure_builtin_registered_locked();
+    if (g_backends[idx] != nullptr) {
+        return NODUS_ERR_BUSY;
+    }
     g_backends[idx] = vtable;
+    return NODUS_OK;
+}
+
+nodus_status_t nodus_bind_unregister(const nodus_bind_vtable_t *vtable) {
+    if (!vtable) return NODUS_ERR_INVALID;
+    const size_t idx = static_cast<size_t>(vtable->kind);
+    if (idx >= g_backends.size()) return NODUS_ERR_INVALID;
+    std::lock_guard<std::mutex> lk(g_reg_mu);
+    ensure_builtin_registered_locked();
+    if (g_backends[idx] != vtable) return NODUS_ERR_NOT_FOUND;
+    g_backends[idx] = nullptr;
     return NODUS_OK;
 }
 
@@ -85,6 +99,9 @@ uint32_t nodus_bind_list_backends(nodus_backend_kind_t *out_kinds, uint32_t max_
 /* Legacy NodusBind aliases */
 nodus_status_t nodus_hal_register(const nodus_hal_vtable_t *vtable) {
     return nodus_bind_register(vtable);
+}
+nodus_status_t nodus_hal_unregister(const nodus_hal_vtable_t *vtable) {
+    return nodus_bind_unregister(vtable);
 }
 const nodus_hal_vtable_t* nodus_hal_find(nodus_backend_kind_t kind) {
     return nodus_bind_find(kind);

@@ -651,7 +651,9 @@ nodus_status_t rocm_scrub_zero(nodus_hal_device_t dev, nodus_hal_tier_t tier,
 nodus_status_t rocm_verify_zero(nodus_hal_device_t dev, nodus_hal_tier_t tier,
                                 uint64_t dev_va, size_t size_bytes,
                                 uint64_t *out_nonzero) {
-    if (!dev || !tier || !dev_va || size_bytes == 0 || !out_nonzero) return NODUS_ERR_INVALID;
+    if (!dev || !tier || !out_nonzero) return NODUS_ERR_INVALID;
+    if (size_bytes == 0) { *out_nonzero = 0ULL; return NODUS_OK; }
+    if (!dev_va) return NODUS_ERR_INVALID;
     g_hip.set_device(static_cast<int>(reinterpret_cast<RocmDev *>(dev)->index));
     hipStream_t st = reinterpret_cast<RocmTier *>(tier)->stream;
 #if defined(NODUS_HAVE_ROCM_KERNELS)
