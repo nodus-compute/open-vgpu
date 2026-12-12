@@ -64,6 +64,11 @@ type Config struct {
 	SlicesPerGPU      int
 	ReserveHeadroomMB uint64
 	HostShimPath      string
+	// PulseBPFMapPath optionally mounts a kernel-owned read-only NodusPulse BPF map
+	// (e.g. /sys/fs/bpf/nodus/pulse_map) into the container and sets NODUS_PULSE_SHM.
+	PulseBPFMapPath   string
+	// WorkloadClass optionally labels the container workload class ("serving" or "best_effort").
+	WorkloadClass     string
 }
 
 // Allocator builds virtual device inventories and computes Kubelet Allocate() responses.
@@ -156,21 +161,35 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	sortedIDs := append([]string(nil), deviceIDs...)
 	sort.Strings(sortedIDs)
 
+	env := map[string]string{
+		"LD_PRELOAD":             DefaultContainerShimPath,
+		"VGPU_MEM_LIMIT_MB":      strconv.FormatUint(totalMem, 10),
+		"VGPU_NAME":              strings.Join(sortedIDs, "+"),
+		"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
+		"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
+	}
+	mounts := []MountSpec{
+		{
+			HostPath:      a.cfg.HostShimPath,
+			ContainerPath: DefaultContainerShimPath,
+			ReadOnly:      true,
+		},
+	}
+	if a.cfg.PulseBPFMapPath != "" {
+		env["NODUS_PULSE_SHM"] = a.cfg.PulseBPFMapPath
+		mounts = append(mounts, MountSpec{
+			HostPath:      a.cfg.PulseBPFMapPath,
+			ContainerPath: a.cfg.PulseBPFMapPath,
+			ReadOnly:      true,
+		})
+	}
+	if a.cfg.WorkloadClass != "" {
+		env["NODUS_WORKLOAD_CLASS"] = a.cfg.WorkloadClass
+	}
+
 	return AllocationSpec{
-		Env: map[string]string{
-			"LD_PRELOAD":             DefaultContainerShimPath,
-			"VGPU_MEM_LIMIT_MB":      strconv.FormatUint(totalMem, 10),
-			"VGPU_NAME":              strings.Join(sortedIDs, "+"),
-			"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
-			"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
-		},
-		Mounts: []MountSpec{
-			{
-				HostPath:      a.cfg.HostShimPath,
-				ContainerPath: DefaultContainerShimPath,
-				ReadOnly:      true,
-			},
-		},
+		Env:    env,
+		Mounts: mounts,
 		Devices: []DeviceNodeSpec{
 			{HostPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), ContainerPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx), Permissions: "rw"},
 			{HostPath: "/dev/nvidiactl", ContainerPath: "/dev/nvidiactl", Permissions: "rw"},
