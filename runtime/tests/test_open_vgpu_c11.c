@@ -78,9 +78,16 @@ int main(void) {
     assert(nodus_dra_unprepare_claim(dra, "claim-serving-01") == NODUS_OK);
     nodus_dra_destroy(dra);
 
-    /* 6. nodus_ext_v1 plugin host API checks */
+    /* 6. nodus_ext_v1.1 plugin host API & neutral vtable checks */
     assert(nodus_ext_host_api() != NULL);
     assert(nodus_ext_host_api()->abi_major == NODUS_EXT_ABI_VERSION_MAJOR);
+    assert(nodus_ext_host_api()->abi_minor == NODUS_EXT_ABI_VERSION_MINOR);
+    assert(nodus_ext_host_api()->loom_spill_slab != NULL);
+    assert(nodus_ext_host_api()->loom_restore_slab != NULL);
+    assert(nodus_ext_host_api()->pulse_read != NULL);
+    assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) > sizeof(uint32_t));
+    assert(sizeof(nodus_ext_elastic_comm_vtable_v1_t) > sizeof(uint32_t));
+    assert(sizeof(nodus_ext_fleet_orch_vtable_v1_t) > sizeof(uint32_t));
     assert(nodus_ext_query_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB) == NULL);
     assert(nodus_ext_loaded_count() == 0);
 

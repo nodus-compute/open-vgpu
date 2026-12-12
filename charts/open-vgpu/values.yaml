@@ -44,6 +44,15 @@ interpose:
   workloadClass: serving
   # Shared host directory bind-mounted into co-located pods for cross-pod NodusPulse SHM.
   pulseDir: /run/nodus-pulse
+  # Optional explicit NodusPulse SHM path override. On Linux, POSIX shm_open("/nodus_pulse_dra")
+  # maps to /dev/shm/nodus_pulse_dra; set this to "/dev/shm/nodus_pulse_dra" when co-located
+  # charts or agents open POSIX /nodus_pulse_dra directly. Empty uses <pulseDir>/nodus_pulse_dra.shm
+  # (DRA) or <pulseDir>/gpu<idx>.shm (Device Plugin).
+  pulseShmPath: ""
+  # Optional host directory containing nodus_ext_v1 extension plugin DSOs (.so).
+  # When present on the host, it is bind-mounted read-only at /var/lib/open-vgpu/plugins
+  # inside workload pods so external plugins staged on the node are visible.
+  pluginsHostDir: /var/lib/open-vgpu/plugins
 
 # --- Classic Kubernetes Device Plugin (open-vgpu.ai/gpu) -------------------
 devicePlugin:

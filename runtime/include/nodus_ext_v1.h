@@ -25,15 +25,17 @@ extern "C" {
 
 #define NODUS_EXT_ABI_MAGIC          0x4E444558U /* "NDEX" */
 #define NODUS_EXT_ABI_VERSION_MAJOR  1U
-#define NODUS_EXT_ABI_VERSION_MINOR  0U
+#define NODUS_EXT_ABI_VERSION_MINOR  1U
 #define NODUS_EXT_ENTRYPOINT_SYMBOL  "nodus_ext_plugin_entry_v1"
 
-/* Forward declarations of opaque open-vgpu handles passed across host ABI. */
+/* Forward declarations of opaque open-vgpu handles & structs passed across host ABI. */
 typedef struct nodus_ctx*           nodus_ctx_t;
 typedef struct nodus_pulse*         nodus_pulse_t;
 typedef struct nodus_loom*          nodus_loom_t;
 typedef uint64_t                    nodus_loom_slab_id_t;
 typedef struct nodus_ext_handle*    nodus_ext_handle_t;
+struct nodus_loom_metrics;
+struct nodus_pulse_snapshot;
 
 /* Generic extension slot identifiers (vendor- and license-neutral). */
 typedef enum nodus_ext_slot_kind {
@@ -106,6 +108,35 @@ typedef struct nodus_ext_scrub_vtable_v1 {
                                        nodus_scrub_receipt_t *out_receipt);
     nodus_status_t (*verify_receipt)(const nodus_scrub_receipt_t *receipt);
 } nodus_ext_scrub_vtable_v1_t;
+
+/* Slot 2: Disaggregated KV / tensor streaming extension vtable (neutral ABI v1.1). */
+typedef struct nodus_ext_kv_stream_vtable_v1 {
+    uint32_t struct_size;
+    nodus_status_t (*stream_open)(nodus_ctx_t ctx, uint32_t peer_device, void **out_stream);
+    void           (*stream_close)(void *stream);
+    nodus_status_t (*stream_push)(void *stream, uint64_t src_va, uint64_t dst_va,
+                                  size_t size_bytes, void *native_stream);
+    nodus_status_t (*stream_sync)(void *stream);
+} nodus_ext_kv_stream_vtable_v1_t;
+
+/* Slot 3: Elastic collective fault-recovery extension vtable (neutral ABI v1.1). */
+typedef struct nodus_ext_elastic_comm_vtable_v1 {
+    uint32_t struct_size;
+    nodus_status_t (*domain_create)(nodus_ctx_t ctx, uint32_t rank, uint32_t world_size,
+                                    void **out_domain);
+    void           (*domain_destroy)(void *domain);
+    nodus_status_t (*domain_abort)(void *domain);
+    nodus_status_t (*domain_reconfigure)(void *domain, uint32_t new_rank,
+                                         uint32_t new_world_size);
+} nodus_ext_elastic_comm_vtable_v1_t;
+
+/* Slot 4: Multi-node fleet orchestrator extension vtable (neutral ABI v1.1). */
+typedef struct nodus_ext_fleet_orch_vtable_v1 {
+    uint32_t struct_size;
+    nodus_status_t (*heartbeat)(nodus_ctx_t ctx, nodus_pulse_t bus, uint64_t now_ns);
+    nodus_status_t (*advise_placement)(nodus_ctx_t ctx, uint64_t req_bytes,
+                                       uint32_t *out_device_index);
+} nodus_ext_fleet_orch_vtable_v1_t;
 
 /* Slot 5: Pillar-4 Acceleration Engine extension vtable (implemented by accelerator plugins). */
 typedef enum nodus_accel_op_kind {
@@ -185,6 +216,14 @@ typedef struct nodus_ext_host_api_v1 {
     uint32_t (*crc32c_host)(const void *data, size_t len);
     void     (*sha256_host)(const void *data, size_t len, uint8_t out[32]);
     uint64_t (*monotonic_ns)(void);
+
+    /* ABI v1.1 additions (appended for binary compatibility with v1.0 plugins;
+     * lets RTLD_LOCAL plugins invoke NodusLoom & NodusPulse without RTLD_DEFAULT). */
+    nodus_status_t (*loom_spill_slab)(nodus_loom_t loom, nodus_loom_slab_id_t id,
+                                      struct nodus_loom_metrics *out_metrics);
+    nodus_status_t (*loom_restore_slab)(nodus_loom_t loom, nodus_loom_slab_id_t id,
+                                        struct nodus_loom_metrics *out_metrics);
+    nodus_status_t (*pulse_read)(nodus_pulse_t bus, struct nodus_pulse_snapshot *out_snap);
 } nodus_ext_host_api_v1_t;
 
 /* Plugin descriptor returned by `nodus_ext_plugin_entry_v1()`. */
@@ -214,8 +253,24 @@ typedef nodus_status_t (*nodus_ext_verifier_fn)(const char *plugin_path,
                                                 const nodus_ext_manifest_v1_t *manifest,
                                                 void *user_ctx);
 
+/* Pre-dlopen sealed-snapshot verification hook (ABI v1.1).
+ *
+ * On Linux, nodus_ext_load() snapshots the plugin DSO into an immutable,
+ * kernel-sealed memfd (F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL),
+ * computes its SHA-256 digest, and invokes this callback BEFORE calling
+ * dlopen("/proc/self/fd/<sealed_fd>", RTLD_NOW | RTLD_LOCAL). This eliminates
+ * path TOCTOU races and prevents unverified ELF .init_array execution.
+ * Returning non-NODUS_OK aborts loading without calling dlopen().
+ */
+typedef nodus_status_t (*nodus_ext_preverifier_fn)(const char *plugin_path,
+                                                   int sealed_fd,
+                                                   const uint8_t file_sha256[32],
+                                                   size_t file_size,
+                                                   void *user_ctx);
+
 /* Host-side plugin lifecycle API (exported by open-vgpu). */
 NODUS_API nodus_status_t nodus_ext_set_verifier(nodus_ext_verifier_fn fn, void *user_ctx);
+NODUS_API nodus_status_t nodus_ext_set_preverifier(nodus_ext_preverifier_fn fn, void *user_ctx);
 NODUS_API nodus_status_t nodus_ext_load(const char *plugin_path, nodus_ext_handle_t *out_handle);
 NODUS_API nodus_status_t nodus_ext_unload(nodus_ext_handle_t handle);
 NODUS_API nodus_status_t nodus_ext_get_manifest(nodus_ext_handle_t handle,

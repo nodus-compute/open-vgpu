@@ -60,7 +60,14 @@ spec:
             - "--reserve-mb={{ .Values.draDriver.reserveMB }}"
             - "--cdi-dir={{ .Values.draDriver.cdiDir }}"
             - "--interpose-host-path={{ .Values.interpose.hostPath }}"
+            {{- if .Values.interpose.pulseShmPath }}
+            - "--pulse-shm-path={{ .Values.interpose.pulseShmPath }}"
+            {{- else }}
             - "--pulse-shm-path={{ .Values.interpose.pulseDir }}/nodus_pulse_dra.shm"
+            {{- end }}
+            {{- if .Values.interpose.pluginsHostDir }}
+            - "--plugins-host-dir={{ .Values.interpose.pluginsHostDir }}"
+            {{- end }}
             - "--kubelet-plugins-dir={{ .Values.draDriver.kubeletPluginsDir }}"
             - "--kubelet-registry-dir={{ .Values.draDriver.kubeletRegistryDir }}"
           env:
@@ -88,6 +95,11 @@ spec:
               readOnly: true
             - name: nodus-pulse
               mountPath: {{ .Values.interpose.pulseDir }}
+            {{- if .Values.interpose.pluginsHostDir }}
+            - name: open-vgpu-plugins
+              mountPath: {{ .Values.interpose.pluginsHostDir }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: kubelet-plugins
           hostPath:
@@ -109,4 +121,10 @@ spec:
           hostPath:
             path: {{ .Values.interpose.pulseDir }}
             type: DirectoryOrCreate
+        {{- if .Values.interpose.pluginsHostDir }}
+        - name: open-vgpu-plugins
+          hostPath:
+            path: {{ .Values.interpose.pluginsHostDir }}
+            type: DirectoryOrCreate
+        {{- end }}
 {{- end }}

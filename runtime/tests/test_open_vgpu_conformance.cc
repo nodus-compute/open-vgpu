@@ -17,6 +17,7 @@
 #include <thread>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <vector>
 
@@ -379,10 +380,20 @@ int main() {
         std::printf("PASS [10/11] HAL device_verify_zero regression: non-16B tail bytes verified\n");
     }
 
-    /* 11. Regression (H7 + M4): nodus_ext_v1 duplicate-slot NODUS_ERR_BUSY, vtable_size check & CPU comm cleanup */
+    /* 11. Regression (H7 + M4 + ABI v1.1): nodus_ext_v1.1 host API, duplicate-slot NODUS_ERR_BUSY, vtable_size check & CPU comm cleanup */
     {
         const nodus_ext_host_api_v1_t *host = nodus_ext_host_api();
         assert(host != nullptr);
+        assert(host->abi_major == NODUS_EXT_ABI_VERSION_MAJOR);
+        assert(host->abi_minor == NODUS_EXT_ABI_VERSION_MINOR);
+        assert(host->loom_spill_slab != nullptr);
+        assert(host->loom_restore_slab != nullptr);
+        assert(host->pulse_read != nullptr);
+        nodus_pulse_snapshot_t hsnap{};
+        assert(host->pulse_read(reader, &hsnap) == NODUS_OK);
+        static_assert(sizeof(nodus_ext_kv_stream_vtable_v1_t) > sizeof(uint32_t));
+        static_assert(sizeof(nodus_ext_elastic_comm_vtable_v1_t) > sizeof(uint32_t));
+        static_assert(sizeof(nodus_ext_fleet_orch_vtable_v1_t) > sizeof(uint32_t));
         nodus_ext_scrub_vtable_v1_t fake_scrub{};
         fake_scrub.struct_size = static_cast<uint32_t>(sizeof(fake_scrub));
         assert(host->register_slot(NODUS_EXT_SLOT_ATTESTED_SCRUB, &fake_scrub, sizeof(fake_scrub)) == NODUS_OK);
@@ -453,7 +464,34 @@ int main() {
             assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
             assert(nodus_ext_set_verifier(nullptr, nullptr) == NODUS_OK);
 
-            /* Load without verifier, verify registered, duplicate rejected, and unload cleans registry */
+            /* Pre-verifier receives sealed memfd + SHA-256; even if it returns OK,
+             * unsigned nodus_bind_hal_vtable_v1 DSOs MUST be rejected with NODUS_ERR_VERIFY. */
+            struct PreState { int calls{0}; int sealed_ok{0}; int hash_nonzero{0}; } pre_st;
+            auto allow_pre = [](const char *, int sealed_fd, const uint8_t sha[32],
+                                size_t sz, void *uctx) -> nodus_status_t {
+                auto *st = static_cast<PreState *>(uctx);
+                st->calls++;
+#ifdef __linux__
+                if (sealed_fd >= 0 && sz > 0) {
+                    const int seals = fcntl(sealed_fd, F_GET_SEALS);
+                    const int want = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
+                    if (seals >= 0 && (seals & want) == want) st->sealed_ok = 1;
+                }
+#else
+                (void)sealed_fd; (void)sz; st->sealed_ok = 1;
+#endif
+                for (int i = 0; i < 32; ++i) { if (sha[i] != 0) { st->hash_nonzero = 1; break; } }
+                return NODUS_OK;
+            };
+            assert(nodus_ext_set_preverifier(allow_pre, &pre_st) == NODUS_OK);
+            nodus_ext_handle_t unsigned_hal_h = nullptr;
+            assert(nodus_ext_load(rocm_so, &unsigned_hal_h) == NODUS_ERR_VERIFY);
+            assert(unsigned_hal_h == nullptr);
+            assert(pre_st.calls == 1 && pre_st.sealed_ok == 1 && pre_st.hash_nonzero == 1);
+            assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
+            assert(nodus_ext_set_preverifier(nullptr, nullptr) == NODUS_OK);
+
+            /* Load without verifier (via sealed memfd), verify registered, duplicate rejected, and unload cleans registry */
             nodus_ext_handle_t ok_h = nullptr;
             assert(nodus_ext_load(rocm_so, &ok_h) == NODUS_OK);
             assert(ok_h != nullptr);
@@ -462,7 +500,7 @@ int main() {
             assert(nodus_bind_register(rvt) == NODUS_ERR_BUSY);
             assert(nodus_ext_unload(ok_h) == NODUS_OK);
             assert(nodus_bind_find(NODUS_BACKEND_ROCM) == nullptr);
-            std::printf("PASS [13/13] nodus_ext_v1 pre-dlopen/HAL verifier & unload registry cleanup\n");
+            std::printf("PASS [13/13] nodus_ext_v1.1 sealed-memfd pre-verifier, unsigned HAL rejection & unload cleanup\n");
         } else {
             std::printf("PASS [13/13] nodus_ext_v1 verifier regression (standalone build without libhal_rocm.so)\n");
         }

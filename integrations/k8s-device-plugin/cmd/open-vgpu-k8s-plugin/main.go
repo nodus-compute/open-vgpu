@@ -61,6 +61,8 @@ func main() {
 	interposePath := flag.String("interpose-path", plugin.DefaultInterposeHostPath, "host path to libnodus_interpose.so (used when --use-interpose is set)")
 	workloadClass := flag.String("workload-class", "serving", "NodusYield workload class injected into pods: serving or best_effort")
 	pulseDir := flag.String("pulse-dir", "", "shared host directory bind-mounted for cross-pod NodusPulse SHM (e.g. /run/nodus-pulse)")
+	pulseSHMPath := flag.String("pulse-shm-path", "", "optional explicit NodusPulse SHM path overriding --pulse-dir (e.g. /dev/shm/nodus_pulse_dra)")
+	pluginsDir := flag.String("plugins-dir", plugin.DefaultPluginsHostDir, "optional host directory of nodus_ext_v1 plugins bind-mounted read-only into pods when present")
 	socketPath := flag.String("socket", plugin.DefaultPluginSocket, "device plugin Unix domain socket path")
 	kubeletSocket := flag.String("kubelet-socket", plugin.DefaultKubeletSocket, "kubelet registration Unix domain socket path")
 	printInventory := flag.Bool("print-inventory", false, "print discovered virtual device JSON once and exit (diagnostic mode)")
@@ -93,6 +95,8 @@ func main() {
 		InterposeHostPath: *interposePath,
 		WorkloadClass:     *workloadClass,
 		PulseSHMDir:       *pulseDir,
+		PulseSHMPath:      *pulseSHMPath,
+		PluginsHostDir:    *pluginsDir,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)

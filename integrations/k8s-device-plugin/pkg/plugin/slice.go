@@ -10,6 +10,8 @@ package plugin
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +29,12 @@ const (
 	// enforces, with zero changes to the workload's image or command.
 	DefaultInterposeHostPath      = "/opt/open-vgpu/lib/libnodus_interpose.so"
 	DefaultInterposeContainerPath = "/opt/open-vgpu/lib/libnodus_interpose.so"
+
+	// DefaultPluginsHostDir/DefaultPluginsContainerDir locate optional
+	// nodus_ext_v1 extension plugin DSOs staged on the node. When present on
+	// the host, the directory is bind-mounted read-only into workload pods.
+	DefaultPluginsHostDir      = "/var/lib/open-vgpu/plugins"
+	DefaultPluginsContainerDir = "/var/lib/open-vgpu/plugins"
 )
 
 // PhysicalGPU describes one discovered NVIDIA GPU on a Kubernetes node.
@@ -87,6 +95,13 @@ type Config struct {
 	// (e.g. /run/nodus-pulse) into pods and sets NODUS_PULSE_SHM to a
 	// per-GPU file-backed path inside it so co-located pods share NodusPulse.
 	PulseSHMDir string
+	// PulseSHMPath, when non-empty, overrides PulseSHMDir with an explicit
+	// NodusPulse SHM path (e.g. /dev/shm/nodus_pulse_dra to align with POSIX
+	// /nodus_pulse_dra). Paths under /dev/shm/ bind-mount only that file rw.
+	PulseSHMPath string
+	// PluginsHostDir, when non-empty and present on the host as a directory,
+	// is bind-mounted read-only at /var/lib/open-vgpu/plugins inside pods.
+	PluginsHostDir string
 }
 
 // Allocator builds virtual device inventories and computes Kubelet Allocate() responses.
@@ -203,13 +218,38 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 				ReadOnly:      true,
 			},
 		}
-		if a.cfg.PulseSHMDir != "" {
+		if a.cfg.PulseSHMPath != "" {
+			envMap["NODUS_PULSE_SHM"] = a.cfg.PulseSHMPath
+			if strings.HasPrefix(a.cfg.PulseSHMPath, "/dev/shm/") && len(a.cfg.PulseSHMPath) > len("/dev/shm/") {
+				mounts = append(mounts, MountSpec{
+					HostPath:      a.cfg.PulseSHMPath,
+					ContainerPath: a.cfg.PulseSHMPath,
+					ReadOnly:      false,
+				})
+			} else if strings.HasPrefix(a.cfg.PulseSHMPath, "/") && strings.Index(a.cfg.PulseSHMPath[1:], "/") >= 0 {
+				pulseDir := filepath.Dir(a.cfg.PulseSHMPath)
+				mounts = append(mounts, MountSpec{
+					HostPath:      pulseDir,
+					ContainerPath: pulseDir,
+					ReadOnly:      false,
+				})
+			}
+		} else if a.cfg.PulseSHMDir != "" {
 			envMap["NODUS_PULSE_SHM"] = fmt.Sprintf("%s/gpu%d.shm", strings.TrimRight(a.cfg.PulseSHMDir, "/"), gpuIdx)
 			mounts = append(mounts, MountSpec{
 				HostPath:      a.cfg.PulseSHMDir,
 				ContainerPath: a.cfg.PulseSHMDir,
 				ReadOnly:      false,
 			})
+		}
+		if a.cfg.PluginsHostDir != "" {
+			if info, err := os.Stat(a.cfg.PluginsHostDir); err == nil && info.IsDir() {
+				mounts = append(mounts, MountSpec{
+					HostPath:      a.cfg.PluginsHostDir,
+					ContainerPath: DefaultPluginsContainerDir,
+					ReadOnly:      true,
+				})
+			}
 		}
 		return AllocationSpec{
 			Env:    envMap,

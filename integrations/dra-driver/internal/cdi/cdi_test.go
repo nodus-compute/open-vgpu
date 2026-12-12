@@ -98,3 +98,50 @@ foundDevNode:
 		t.Fatalf("second Remove should be a no-op, got: %v", err)
 	}
 }
+
+func TestWriteMountsPluginsDirAndDevShmPulseFile(t *testing.T) {
+	dir := t.TempDir()
+	pluginsDir := t.TempDir()
+
+	_, err := Write(dir, Spec{
+		ClaimUID:       "claim-plugins/req-0",
+		DeviceIndex:    0,
+		MemLimitBytes:  4 * 1024 * 1024 * 1024,
+		WorkloadClass:  "serving",
+		PulseSHMName:   "/dev/shm/nodus_pulse_dra",
+		PluginsHostDir: pluginsDir,
+	})
+	if err != nil {
+		t.Fatalf("Write failed: %v", err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, Sanitize("claim-plugins/req-0")+".json"))
+	if err != nil {
+		t.Fatalf("read CDI spec: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("unmarshal CDI spec: %v", err)
+	}
+	edits := doc["devices"].([]any)[0].(map[string]any)["containerEdits"].(map[string]any)
+	mounts := edits["mounts"].([]any)
+	if len(mounts) != 3 {
+		t.Fatalf("expected 3 mounts (interpose + /dev/shm file + plugins dir), got %d: %v", len(mounts), mounts)
+	}
+	var sawPulseFile, sawPlugins bool
+	for _, m := range mounts {
+		mm := m.(map[string]any)
+		if mm["hostPath"] == "/dev/shm/nodus_pulse_dra" && mm["containerPath"] == "/dev/shm/nodus_pulse_dra" {
+			sawPulseFile = true
+		}
+		if mm["hostPath"] == pluginsDir && mm["containerPath"] == DefaultPluginsContainerDir {
+			sawPlugins = true
+		}
+	}
+	if !sawPulseFile {
+		t.Fatalf("expected /dev/shm/nodus_pulse_dra file mount, got %v", mounts)
+	}
+	if !sawPlugins {
+		t.Fatalf("expected plugins dir read-only mount, got %v", mounts)
+	}
+}

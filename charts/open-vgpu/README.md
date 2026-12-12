@@ -50,10 +50,23 @@ This installs:
             - name: gpu
   ```
 
+## Extension Plugins & NodusPulse SHM Alignment
+
+- **Extension plugins (`interpose.pluginsHostDir`)**: defaults to
+  `/var/lib/open-vgpu/plugins`. When present on the node, both the classic
+  Device Plugin and the DRA driver bind-mount it read-only at
+  `/var/lib/open-vgpu/plugins` inside workload pods so external `nodus_ext_v1`
+  plugins staged on the node are visible with zero pod changes.
+- **NodusPulse SHM (`NODUS_PULSE_SHM`)**: by default, co-located pods share
+  file-backed SHM under `interpose.pulseDir` (`/run/nodus-pulse`). On Linux,
+  POSIX `shm_open("/nodus_pulse_dra")` resolves to `/dev/shm/nodus_pulse_dra`;
+  set `--set interpose.pulseShmPath=/dev/shm/nodus_pulse_dra` to bind-mount
+  that exact file into workload pods when aligning with POSIX `/nodus_pulse_dra`.
+
 ## Values
 
 See [`values.yaml`](values.yaml) for the full set of configurable values,
-including `interpose.enabled`/`interpose.workloadClass`,
+including `interpose.enabled`/`interpose.workloadClass`/`interpose.pluginsHostDir`/`interpose.pulseShmPath`,
 `devicePlugin.slicesPerGPU`/`reserveMB`, and `draDriver.*`.
 
 ## Uninstall

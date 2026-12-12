@@ -23,16 +23,23 @@ const (
 	// Helm chart's default values.
 	DefaultInterposeHostPath = "/opt/open-vgpu/lib/libnodus_interpose.so"
 	containerInterposePath   = "/opt/open-vgpu/lib/libnodus_interpose.so"
+
+	// DefaultPluginsHostDir/DefaultPluginsContainerDir locate optional
+	// nodus_ext_v1 extension plugin DSOs staged on the node. When present on
+	// the host, the directory is bind-mounted read-only into workload pods.
+	DefaultPluginsHostDir      = "/var/lib/open-vgpu/plugins"
+	DefaultPluginsContainerDir = "/var/lib/open-vgpu/plugins"
 )
 
 // Spec describes the NodusBind runtime configuration for one prepared claim.
 type Spec struct {
-	ClaimUID      string
-	DeviceIndex   uint32
-	MemLimitBytes uint64
-	WorkloadClass string // "serving" | "best_effort"
-	PulseSHMName  string
+	ClaimUID          string
+	DeviceIndex       uint32
+	MemLimitBytes     uint64
+	WorkloadClass     string // "serving" | "best_effort"
+	PulseSHMName      string
 	InterposeHostPath string
+	PluginsHostDir    string
 }
 
 // Write renders and atomically writes the CDI spec JSON for one claim to
@@ -75,7 +82,7 @@ func Write(dir string, spec Spec) (cdiDeviceID string, err error) {
 						{"path": "/dev/nvidiactl", "type": "c", "permissions": "rw"},
 						{"path": "/dev/nvidia-uvm", "type": "c", "permissions": "rw"},
 					},
-					"mounts": buildMounts(hostPath, spec.PulseSHMName),
+					"mounts": buildMounts(hostPath, spec.PulseSHMName, spec.PluginsHostDir),
 				},
 			},
 		},
@@ -132,7 +139,7 @@ func Remove(dir, claimUID string) error {
 	return nil
 }
 
-func buildMounts(hostPath, pulseSHMName string) []map[string]any {
+func buildMounts(hostPath, pulseSHMName, pluginsHostDir string) []map[string]any {
 	mounts := []map[string]any{
 		{
 			"hostPath":      hostPath,
@@ -140,16 +147,34 @@ func buildMounts(hostPath, pulseSHMName string) []map[string]any {
 			"options":       []string{"ro", "nosuid", "nodev", "bind"},
 		},
 	}
-	// If PulseSHMName is a file-backed path in a shared host tmpfs directory
-	// (e.g. /run/nodus-pulse/gpu0.shm), bind-mount its parent directory rw so
-	// co-located pods share NodusPulse across separate container IPC namespaces.
-	if strings.HasPrefix(pulseSHMName, "/") && strings.Index(pulseSHMName[1:], "/") >= 0 {
+	// NodusPulse SHM alignment:
+	//   - POSIX name "/nodus_pulse_dra" resolves to /dev/shm/nodus_pulse_dra on Linux.
+	//   - Explicit "/dev/shm/<name>" bind-mounts ONLY that file rw (never all of /dev/shm).
+	//   - Any other multi-segment path (e.g. /run/nodus-pulse/nodus_pulse_dra.shm)
+	//     bind-mounts its parent directory rw for cross-pod IPC sharing.
+	if strings.HasPrefix(pulseSHMName, "/dev/shm/") && len(pulseSHMName) > len("/dev/shm/") {
+		mounts = append(mounts, map[string]any{
+			"hostPath":      pulseSHMName,
+			"containerPath": pulseSHMName,
+			"options":       []string{"rw", "nosuid", "nodev", "bind"},
+		})
+	} else if strings.HasPrefix(pulseSHMName, "/") && strings.Index(pulseSHMName[1:], "/") >= 0 {
 		pulseDir := filepath.Dir(pulseSHMName)
 		mounts = append(mounts, map[string]any{
 			"hostPath":      pulseDir,
 			"containerPath": pulseDir,
 			"options":       []string{"rw", "nosuid", "nodev", "bind"},
 		})
+	}
+	// Optionally bind-mount host extension plugins directory read-only when present.
+	if pluginsHostDir != "" {
+		if info, err := os.Stat(pluginsHostDir); err == nil && info.IsDir() {
+			mounts = append(mounts, map[string]any{
+				"hostPath":      pluginsHostDir,
+				"containerPath": DefaultPluginsContainerDir,
+				"options":       []string{"ro", "nosuid", "nodev", "bind"},
+			})
+		}
 	}
 	return mounts
 }

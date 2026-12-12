@@ -104,10 +104,11 @@ func int64Ptr(v int64) *int64 { return &v }
 
 // driver implements kubeletplugin.DRAPlugin.
 type driver struct {
-	mgr       *nodusdra.Manager
-	cdiDir    string
-	hostPath  string
-	byName    map[string]virtualDevice
+	mgr            *nodusdra.Manager
+	cdiDir         string
+	hostPath       string
+	pluginsHostDir string
+	byName         map[string]virtualDevice
 }
 
 func (d *driver) PrepareResourceClaims(ctx context.Context, claims []*resourceapi.ResourceClaim) (map[types.UID]kubeletplugin.PrepareResult, error) {
@@ -145,6 +146,7 @@ func (d *driver) PrepareResourceClaims(ctx context.Context, claims []*resourceap
 				WorkloadClass:     workloadClassString(bestEffort),
 				PulseSHMName:      prepared.PulseSHMName,
 				InterposeHostPath: d.hostPath,
+				PluginsHostDir:    d.pluginsHostDir,
 			})
 			if err != nil {
 				_ = d.mgr.Unprepare(claimKey)
@@ -250,8 +252,9 @@ func main() {
 	slicesPerGPU := flag.Int("slices-per-gpu", 4, "number of virtual slices advertised per physical GPU (1-16)")
 	reserveMB := flag.Uint64("reserve-mb", 1024, "physical VRAM headroom reserved per GPU (MiB)")
 	cdiDir := flag.String("cdi-dir", "/var/run/cdi", "directory to write per-claim CDI spec files")
-	pulseSHMPath := flag.String("pulse-shm-path", "/run/nodus-pulse/nodus_pulse_dra.shm", "shared file-backed NodusPulse SHM path bind-mounted into pods")
+	pulseSHMPath := flag.String("pulse-shm-path", "/run/nodus-pulse/nodus_pulse_dra.shm", "shared file-backed NodusPulse SHM path bind-mounted into pods (or /dev/shm/nodus_pulse_dra to align with POSIX /nodus_pulse_dra)")
 	hostPath := flag.String("interpose-host-path", cdi.DefaultInterposeHostPath, "host path to libnodus_interpose.so")
+	pluginsHostDir := flag.String("plugins-host-dir", cdi.DefaultPluginsHostDir, "optional host directory of nodus_ext_v1 plugins bind-mounted read-only into pods when present")
 	kubeletPluginsDir := flag.String("kubelet-plugins-dir", "/var/lib/kubelet/plugins", "kubelet plugins directory")
 	kubeletRegistryDir := flag.String("kubelet-registry-dir", "/var/lib/kubelet/plugins_registry", "kubelet plugin registration directory")
 	flag.Parse()
@@ -308,7 +311,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	drv := &driver{mgr: mgr, cdiDir: *cdiDir, hostPath: *hostPath, byName: byName}
+	drv := &driver{mgr: mgr, cdiDir: *cdiDir, hostPath: *hostPath, pluginsHostDir: *pluginsHostDir, byName: byName}
 	if n, rerr := drv.Rehydrate(); rerr != nil {
 		logger.Error(rerr, "failed to rehydrate existing CDI claims")
 	} else if n > 0 {

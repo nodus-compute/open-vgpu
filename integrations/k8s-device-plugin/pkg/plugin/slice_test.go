@@ -79,3 +79,42 @@ func TestAllocatorInjectsInterposeWhenConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocatorMountsPluginsDirAndDevShmPulsePath(t *testing.T) {
+	gpus := []PhysicalGPU{
+		{Index: 0, UUID: "GPU-h100-0", Name: "NVIDIA H100 80GB HBM3", TotalMemoryMB: 81920},
+	}
+	pluginsDir := t.TempDir()
+	alloc, err := NewAllocator(gpus, Config{
+		SlicesPerGPU:      4,
+		ReserveHeadroomMB: 1024,
+		UseInterpose:      true,
+		PulseSHMPath:      "/dev/shm/nodus_pulse_dra",
+		PluginsHostDir:    pluginsDir,
+	})
+	if err != nil {
+		t.Fatalf("NewAllocator failed: %v", err)
+	}
+	spec, err := alloc.Allocate([]string{"open-vgpu-gpu0-s00"})
+	if err != nil {
+		t.Fatalf("Allocate failed: %v", err)
+	}
+	if spec.Env["NODUS_PULSE_SHM"] != "/dev/shm/nodus_pulse_dra" {
+		t.Fatalf("expected NODUS_PULSE_SHM=/dev/shm/nodus_pulse_dra, got %+v", spec.Env)
+	}
+	if len(spec.Mounts) != 3 {
+		t.Fatalf("expected 3 mounts (interpose + /dev/shm file + plugins dir), got %+v", spec.Mounts)
+	}
+	var sawPulse, sawPlugins bool
+	for _, m := range spec.Mounts {
+		if m.HostPath == "/dev/shm/nodus_pulse_dra" && m.ContainerPath == "/dev/shm/nodus_pulse_dra" && !m.ReadOnly {
+			sawPulse = true
+		}
+		if m.HostPath == pluginsDir && m.ContainerPath == DefaultPluginsContainerDir && m.ReadOnly {
+			sawPlugins = true
+		}
+	}
+	if !sawPulse || !sawPlugins {
+		t.Fatalf("expected pulse file and read-only plugins mounts, got %+v", spec.Mounts)
+	}
+}
