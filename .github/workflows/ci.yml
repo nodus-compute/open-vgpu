@@ -22,6 +22,7 @@ jobs:
       run_tests: ${{ steps.impact.outputs.run_tests }}
       run_go: ${{ steps.native.outputs.run_go }}
       run_rust: ${{ steps.native.outputs.run_rust }}
+      run_os_ebpf: ${{ steps.native.outputs.run_os_ebpf }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,10 +41,12 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             echo "run_go=true" >> "$GITHUB_OUTPUT"
             echo "run_rust=true" >> "$GITHUB_OUTPUT"
+            echo "run_os_ebpf=true" >> "$GITHUB_OUTPUT"
           else
             CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
             echo "$CHANGED" | grep -q '^integrations/k8s-device-plugin/' && echo "run_go=true" >> "$GITHUB_OUTPUT" || echo "run_go=false" >> "$GITHUB_OUTPUT"
             echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -qE '^(os/|\.github/workflows/ci\.yml)' && echo "run_os_ebpf=true" >> "$GITHUB_OUTPUT" || echo "run_os_ebpf=false" >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -98,9 +101,23 @@ jobs:
           cargo test --verbose
           cargo build --release
 
+  test-os-ebpf:
+    needs: scope
+    if: needs.scope.outputs.run_os_ebpf == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install eBPF CO-RE toolchain (clang, llvm, libbpf)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm libbpf-dev libelf-dev zlib1g-dev pkg-config
+      - name: Build & verify CO-RE eBPF objects, ABI parity, bridge, ASan+UBSan, and TSan
+        run: |
+          make -C os HAVE_LIBBPF=1 test test-asan test-tsan
+
   ci-ok:
     name: ci-ok
-    needs: [scope, test, test-k8s-go, test-rust]
+    needs: [scope, test, test-k8s-go, test-rust, test-os-ebpf]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -110,7 +127,8 @@ jobs:
             "scope:${{ needs.scope.result }}:strict" \
             "test:${{ needs.test.result }}:allow-skip" \
             "test-k8s-go:${{ needs.test-k8s-go.result }}:allow-skip" \
-            "test-rust:${{ needs.test-rust.result }}:allow-skip"; do
+            "test-rust:${{ needs.test-rust.result }}:allow-skip" \
+            "test-os-ebpf:${{ needs.test-os-ebpf.result }}:allow-skip"; do
             name="${pair%%:*}"
             rest="${pair#*:}"
             res="${rest%%:*}"

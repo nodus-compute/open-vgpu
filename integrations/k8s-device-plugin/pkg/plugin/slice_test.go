@@ -45,3 +45,42 @@ func TestAllocatorSlicesAndSumsContiguousVRAMWithoutRDMA(t *testing.T) {
 		t.Fatal("expected unknown device ID to fail")
 	}
 }
+
+func TestAllocatorInjectsReadOnlyKernelPulseBPFBridge(t *testing.T) {
+	gpus := []PhysicalGPU{
+		{Index: 0, UUID: "GPU-h100-0", Name: "NVIDIA H100 80GB HBM3", TotalMemoryMB: 81920},
+	}
+	const bpfPulsePath = "/sys/fs/bpf/nodus/pulse_map"
+	alloc, err := NewAllocator(gpus, Config{
+		SlicesPerGPU:      4,
+		ReserveHeadroomMB: 1024,
+		PulseBPFMapPath:   bpfPulsePath,
+		WorkloadClass:     "serving",
+	})
+	if err != nil {
+		t.Fatalf("NewAllocator failed: %v", err)
+	}
+
+	spec, err := alloc.Allocate([]string{"open-vgpu-gpu0-s00"})
+	if err != nil {
+		t.Fatalf("Allocate failed: %v", err)
+	}
+	if spec.Env["NODUS_PULSE_SHM"] != bpfPulsePath {
+		t.Fatalf("expected NODUS_PULSE_SHM=%q, got %q", bpfPulsePath, spec.Env["NODUS_PULSE_SHM"])
+	}
+	if spec.Env["NODUS_WORKLOAD_CLASS"] != "serving" {
+		t.Fatalf("expected NODUS_WORKLOAD_CLASS=serving, got %q", spec.Env["NODUS_WORKLOAD_CLASS"])
+	}
+	foundBPFMount := false
+	for _, m := range spec.Mounts {
+		if m.HostPath == bpfPulsePath && m.ContainerPath == bpfPulsePath {
+			if !m.ReadOnly {
+				t.Fatalf("kernel BPF pulse map mount must be ReadOnly: %+v", m)
+			}
+			foundBPFMount = true
+		}
+	}
+	if !foundBPFMount {
+		t.Fatalf("expected read-only BPF pulse map mount in %+v", spec.Mounts)
+	}
+}
