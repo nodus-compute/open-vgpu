@@ -1,0 +1,48 @@
+{
+  "title": "open-vgpu — Fractional GPU Fleet Telemetry",
+  "uid": "open-vgpu-fleet-v1",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "tags": ["open-vgpu", "gpu", "cuda", "nodus"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Per-Slice Virtual VRAM Used vs Cap (MiB)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "open_vgpu_slice_mem_used_bytes / 1048576", "legendFormat": "{{slice}} used" },
+        { "expr": "open_vgpu_slice_mem_limit_bytes / 1048576", "legendFormat": "{{slice}} limit" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Physical GPU Utilization & Active Slices",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "open_vgpu_gpu_util_pct", "legendFormat": "gpu{{gpu}} util %" },
+        { "expr": "open_vgpu_active_slices", "legendFormat": "gpu{{gpu}} slices" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Contained OOM Denials (Neighbor Crashes Prevented)",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum(open_vgpu_oom_denied_total)", "legendFormat": "OOM Contained" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Active Virtual GPU Slices by Tenant / Pod",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "open_vgpu_slice_info", "instant": true }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+# Example 1: Multi-User Dev / Jupyter Notebooks Sharing 1 GPU Safely
+# Four engineers share one physical H100/A100/L40S/RTX 6000 without one OOM crashing everyone else.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jupyter-shared-gpu
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: jupyter-shared-gpu
+  template:
+    metadata:
+      labels:
+        app: jupyter-shared-gpu
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: notebook
+          image: quay.io/jupyter/pytorch-notebook:cuda12-latest
+          ports:
+            - containerPort: 8888
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              open-vgpu.ai/gpu: "1"
+---
+# Example 2: Multi-Model AI App Stack (Interactive vLLM + Vision Batch Inference on 1 GPU)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: multi-model-vllm-chat
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  containers:
+    - name: vllm
+      image: vllm/vllm-openai:v0.9.1
+      args: ["--model=Qwen/Qwen2.5-1.5B-Instruct", "--gpu-memory-utilization=0.80"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          open-vgpu.ai/gpu: "2"
+---
+# Example 3: Fast Parallel GPU CI/CD Runner (Run 4-8 isolated GPU test jobs concurrently on 1 GPU)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gpu-ci-parallel-tests
+spec:
+  parallelism: 4
+  completions: 4
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: pytest-cuda
+          image: pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+          command: ["python3", "-c", "import torch; print(torch.cuda.mem_get_info()); x=torch.randn(1024,1024,device='cuda'); print((x@x).norm().item())"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              open-vgpu.ai/gpu: "1"

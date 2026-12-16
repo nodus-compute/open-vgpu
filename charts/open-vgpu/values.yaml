@@ -1,0 +1,30 @@
+# Default values for open-vgpu Kubernetes Device Plugin.
+image:
+  repository: ghcr.io/nodus-compute/open-vgpu-k8s-plugin
+  tag: "0.3.0"
+  pullPolicy: IfNotPresent
+
+# Number of virtual GPU slices advertised per physical GPU (1-16).
+slicesPerGPU: 4
+
+# Physical VRAM headroom reserved per GPU (MiB) to prevent driver OOM.
+reserveHeadroomMB: 1024
+
+# Host path where libopenvgpu.so is installed (mounted read-only into pods).
+hostShimPath: /opt/open-vgpu/lib/libopenvgpu.so
+
+# Optional nodeSelector for GPU worker nodes.
+nodeSelector: {}
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

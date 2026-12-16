@@ -1,0 +1,20 @@
+apiVersion: v2
+name: open-vgpu
+description: Crash-free, zero-CUDA-header open-source GPU virtualization & fractional slicing for Kubernetes (drop-in HAMi-core alternative by Nodus Compute).
+type: application
+version: 0.3.0
+appVersion: "0.3.0"
+home: https://github.com/nodus-compute/open-vgpu
+sources:
+  - https://github.com/nodus-compute/open-vgpu
+keywords:
+  - gpu
+  - vgpu
+  - nvidia
+  - cuda
+  - kubernetes
+  - vllm
+  - ai
+maintainers:
+  - name: Nodus Compute
+    url: https://github.com/nodus-compute

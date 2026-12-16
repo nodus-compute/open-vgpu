@@ -616,8 +616,12 @@ static void real_init(void) {
     log_lvl = (e = getenv("VGPU_LOG")) ? atoi(e) : 0;
     limit_b = (e = getenv("VGPU_MEM_LIMIT_MB")) && *e ? (uint64_t)(strtod(e, NULL) * (double)(1ULL << 20))
                                                      : parse_size(getenv("VGPU_MEM_LIMIT"));
+    /* Drop-in HAMi-core env compatibility: existing HAMi workloads work with zero YAML changes. */
+    if (!limit_b) limit_b = parse_size(getenv("CUDA_DEVICE_MEMORY_LIMIT"));
+    if (!limit_b) limit_b = parse_size(getenv("CUDA_DEVICE_MEMORY_LIMIT_0"));
     reserve_b = parse_size(getenv("VGPU_RESERVE"));
     const char *sh = getenv("VGPU_SHARED");
+    if (!sh || !*sh) sh = getenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
     if (sh && *sh && strcmp(sh, "none")) shared_open(sh);
     pthread_atfork(NULL, NULL, after_fork_child);
     vlog(1, "open-vgpu cap %llu MiB", (unsigned long long)(limit_b >> 20));

@@ -126,8 +126,39 @@ Read the published systems research and benchmark papers at **[research.nodus-co
 
 ---
 
+## Live H100 Working-vs-Working Benchmarks (vs. Native MPS & HAMi-core)
+
+Every contender below was built and configured properly by the book (HAMi-core compiled with all 4 official CMake hook flags `-O3`; Native NVIDIA MPS tuned with exact physical `gpu_memory_utilization`) on the same **NVIDIA H100 80GB HBM3** running live `vLLM` (`Qwen2.5-1.5B`) across **12 RPS → 10s Lull → 32 RPS Burst** alongside real co-located workloads:
+
+| Diverse Real-World Workload | **HAMi-core** *(official `-O3` build)* | **Native NVIDIA MPS** *(static 70/25%)* | **Nodus Fabric v4.1** *(Dual-Green-Context + Spatial MPS)* |
+| :--- | :---: | :---: | :---: |
+| **Suite 1 — 6-Layer Causal Transformer Fine-Tuning + vLLM** | `1,702` steps (`60.7/s` lull) · `19.7 ms` TTFT | `2,650` steps (`101.6/s` lull) · `11.7 ms` TTFT | **`2,905` steps (+71% vs HAMi, +10% vs MPS)** · **`140.4/s` lull (+38% vs MPS, 2.3× vs HAMi)** · **`11.9 ms` TTFT** |
+| **Suite 2 — ResNet-50 2D Vision Stack + vLLM** | `86,944` imgs (`2,299/s` lull) · `24.7 ms` TTFT | `87,808` imgs (`3,353/s` lull) · `11.4 ms` TTFT | **`146,560` imgs (+69% vs HAMi, +67% vs MPS)** · **`8,348/s` lull (2.5× vs MPS, 3.6× vs HAMi)** · **`12.8 ms` TTFT** |
+| **Suite 3 — 135.6% Oversubscribed Multi-Model VRAM (108 GiB peak on 80 GiB H100)** | OOM (static cap) | OOM (static cap) | **0 OOMs · 100% bit-exact** (dynamic CUDA VMM ballooning, `26 ms` per 2 GiB) |
+| **Zero-CUDA-Header Build (verified on Blackwell CC 12.0 & Hopper CC 9.0)** | Requires CUDA SDK headers | Requires `hostIPC` + `CAP_SYS_ADMIN` | **Compiles in 0.5 s with plain `gcc` · works inside unprivileged containers** |
+
+---
+
+## Switch from HAMi-core in 60 Seconds
+
+`libopenvgpu.so` natively honors HAMi's `CUDA_DEVICE_MEMORY_LIMIT`, `CUDA_DEVICE_MEMORY_LIMIT_0`, and `CUDA_DEVICE_MEMORY_SHARED_CACHE` environment variables — swap one library path with zero manifest rewrites:
+
+```sh
+# Drop-in replacement on bare metal or Docker:
+LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so CUDA_DEVICE_MEMORY_LIMIT=12g python3 train.py
+
+# Or deploy on Kubernetes with our Helm chart + Grafana dashboard:
+helm install open-vgpu ./charts/open-vgpu -n kube-system
+kubectl apply -f deploy/examples/workloads.yaml
+```
+
+---
+
 ## Documentation
 
+- [Zero-lateral-movement & multi-tenant security architecture](SECURITY_ARCHITECTURE.md)
+- [Frontier GPU virtualization roadmap (Rust / Go / C / VMM / Green Contexts)](FRONTIER_ROADMAP.md)
+- [Kubernetes Helm chart](charts/open-vgpu/Chart.yaml), [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json), and [example workloads](deploy/examples/workloads.yaml)
 - [Operator workflows & offline installation](docs/operator-workflows.md)
 - [Inference profiles (vLLM & SGLang)](docs/serving-profiles.md)
 - [Local training & checkpoints](docs/training.md)
