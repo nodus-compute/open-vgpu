@@ -49,8 +49,14 @@ typedef struct { unsigned int version; unsigned long long total, reserved, free,
 #define HID __attribute__((visibility("hidden")))
 
 static uint64_t limit_b, reserve_b;
+static uint64_t dev_limit_b[MAXDEV];
 static int log_lvl;
 static uint64_t used_b[MAXDEV], peak_b[MAXDEV];
+
+static inline uint64_t limit_for(int dev) {
+    if (dev < 0 || dev >= MAXDEV) dev = 0;
+    return dev_limit_b[dev] ? dev_limit_b[dev] : limit_b;
+}
 
 struct shslot { int pid, pad; uint64_t used[MAXDEV]; };
 struct shreg { uint32_t magic, nslot; uint64_t limit; struct shslot s[NSLOT]; };
@@ -230,23 +236,24 @@ static void bump_peak(int dev) {
 
 static int take_room(int dev, uint64_t n, const char *what) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
+    uint64_t lim = limit_for(dev);
     int ok = 1;
     if (shr) {
         flock(shr_fd, LOCK_EX);
         int me = my_slot();
-        if (me < 0 || (limit_b && reserve_b + shared_sum(dev, 1) + n > limit_b)) ok = 0;
+        if (me < 0 || (lim && reserve_b + shared_sum(dev, 1) + n > lim)) ok = 0;
         else __atomic_fetch_add(&shr->s[me].used[dev], n, __ATOMIC_ACQ_REL);
         flock(shr_fd, LOCK_UN);
     } else {
         uint64_t cur = LOAD(used_b[dev]);
         do {
-            if (limit_b && reserve_b + cur + n > limit_b) { ok = 0; break; }
+            if (lim && reserve_b + cur + n > lim) { ok = 0; break; }
         } while (!__atomic_compare_exchange_n(&used_b[dev], &cur, cur + n, 1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED));
     }
     if (!ok) {
         BUMP(gstat[N_DENY]);
         vlog(1, "%s of %llu MiB refused on device %d: %llu of %llu MiB used", what, (unsigned long long)(n >> 20), dev,
-             (unsigned long long)(vused(dev) >> 20), (unsigned long long)(limit_b >> 20));
+             (unsigned long long)(vused(dev) >> 20), (unsigned long long)(lim >> 20));
         return 0;
     }
     bump_peak(dev);
@@ -460,9 +467,10 @@ VIS CUresult cuMemRetainAllocationHandle(CUmemHandle *h, void *addr) {
 
 /* Virtualized memory reporting (cuMemGetInfo, cuDeviceTotalMem, NVML) */
 static void clamp_mem(int dev, uint64_t *tot, uint64_t *fre, uint64_t *use) {
-    if (!limit_b) return;
+    uint64_t lim = limit_for(dev);
+    if (!lim) return;
     uint64_t u = vused(dev);
-    uint64_t t = limit_b < *tot ? limit_b : *tot;
+    uint64_t t = lim < *tot ? lim : *tot;
     uint64_t f = u < t ? t - u : 0;
     if (f > *fre) f = *fre;
     *tot = t;
@@ -490,7 +498,8 @@ VIS CUresult cuMemGetInfo_v2(size_t *fre, size_t *tot) {
 VIS CUresult cuDeviceTotalMem_v2(size_t *bytes, CUdevice dev) {
     init(); note(F_cuDeviceTotalMem_v2); NEED(F_cuDeviceTotalMem_v2);
     CUresult r = ((totmem_fn)real(F_cuDeviceTotalMem_v2))(bytes, dev);
-    if (r == CUDA_SUCCESS && bytes && limit_b && limit_b < *bytes) *bytes = (size_t)limit_b;
+    uint64_t lim = limit_for(dev);
+    if (r == CUDA_SUCCESS && bytes && lim && lim < *bytes) *bytes = (size_t)lim;
     return r;
 }
 
@@ -505,10 +514,13 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t d, nvmlMemory_t *m) {
     nvml_mem_fn f = real(F_nvmlDeviceGetMemoryInfo);
     if (!f) return 12;
     nvmlReturn_t r = f(d, m);
-    if (r == 0 && m && limit_b) {
-        uint64_t t = m->total, fr = m->free, u = m->used;
-        clamp_mem(nvml_dev(d), &t, &fr, &u);
-        m->total = t; m->free = fr; m->used = u;
+    if (r == 0 && m) {
+        int dev = nvml_dev(d);
+        if (limit_for(dev)) {
+            uint64_t t = m->total, fr = m->free, u = m->used;
+            clamp_mem(dev, &t, &fr, &u);
+            m->total = t; m->free = fr; m->used = u;
+        }
     }
     return r;
 }
@@ -518,10 +530,13 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t d, nvmlMemory_v2_t *m) 
     nvml_mem2_fn f = real(F_nvmlDeviceGetMemoryInfo_v2);
     if (!f) return 12;
     nvmlReturn_t r = f(d, m);
-    if (r == 0 && m && limit_b) {
-        uint64_t t = m->total, fr = m->free, u = m->used;
-        clamp_mem(nvml_dev(d), &t, &fr, &u);
-        m->total = t; m->free = fr; m->used = u; m->reserved = 0;
+    if (r == 0 && m) {
+        int dev = nvml_dev(d);
+        if (limit_for(dev)) {
+            uint64_t t = m->total, fr = m->free, u = m->used;
+            clamp_mem(dev, &t, &fr, &u);
+            m->total = t; m->free = fr; m->used = u; m->reserved = 0;
+        }
     }
     return r;
 }
@@ -616,15 +631,26 @@ static void real_init(void) {
     log_lvl = (e = getenv("VGPU_LOG")) ? atoi(e) : 0;
     limit_b = (e = getenv("VGPU_MEM_LIMIT_MB")) && *e ? (uint64_t)(strtod(e, NULL) * (double)(1ULL << 20))
                                                      : parse_size(getenv("VGPU_MEM_LIMIT"));
-    /* Drop-in HAMi-core env compatibility: existing HAMi workloads work with zero YAML changes. */
+    /* Drop-in HAMi-core env compatibility: global + per-GPU ordinal limits (0..15). */
     if (!limit_b) limit_b = parse_size(getenv("CUDA_DEVICE_MEMORY_LIMIT"));
-    if (!limit_b) limit_b = parse_size(getenv("CUDA_DEVICE_MEMORY_LIMIT_0"));
+    for (int d = 0; d < MAXDEV; d++) {
+        char k[40];
+        snprintf(k, sizeof k, "CUDA_DEVICE_MEMORY_LIMIT_%d", d);
+        uint64_t dl = parse_size(getenv(k));
+        if (dl) dev_limit_b[d] = dl;
+    }
+    if (!limit_b && dev_limit_b[0]) limit_b = dev_limit_b[0];
     reserve_b = parse_size(getenv("VGPU_RESERVE"));
     const char *sh = getenv("VGPU_SHARED");
     if (!sh || !*sh) sh = getenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
     if (sh && *sh && strcmp(sh, "none")) shared_open(sh);
     pthread_atfork(NULL, NULL, after_fork_child);
     vlog(1, "open-vgpu cap %llu MiB", (unsigned long long)(limit_b >> 20));
+}
+
+VIS uint64_t openvgpu_limit_for_device(int dev) {
+    init();
+    return limit_for(dev);
 }
 
 static void init(void) { pthread_once(&once, real_init); }

@@ -1,0 +1,16 @@
+# Multi-stage container image building BOTH zero-CUDA-header libopenvgpu.so AND static open-vgpu-k8s-plugin.
+FROM gcc:13-bookworm AS shim-builder
+WORKDIR /src
+COPY shim/ shim/
+RUN sh shim/build.sh /out
+
+FROM golang:1.23-bookworm AS go-builder
+WORKDIR /src
+COPY integrations/k8s-device-plugin/ .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/open-vgpu-k8s-plugin ./cmd/open-vgpu-k8s-plugin
+
+FROM debian:bookworm-slim
+RUN mkdir -p /opt/open-vgpu/lib /etc/cdi
+COPY --from=shim-builder /out/libopenvgpu.so /opt/open-vgpu/lib/libopenvgpu.so
+COPY --from=go-builder /out/open-vgpu-k8s-plugin /usr/local/bin/open-vgpu-k8s-plugin
+ENTRYPOINT ["/usr/local/bin/open-vgpu-k8s-plugin"]
