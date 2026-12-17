@@ -25,6 +25,9 @@ func TestAllocatorSlicesAndSumsContiguousVRAMWithoutRDMA(t *testing.T) {
 	if spec.Env["VGPU_MEM_LIMIT_MB"] != "40448" {
 		t.Fatalf("expected summed 40448 MiB, got %q", spec.Env["VGPU_MEM_LIMIT_MB"])
 	}
+	if spec.Env["VGPU_SHARED"] != "/dev/shm/open-vgpu-open-vgpu-gpu0-s00.shm" {
+		t.Fatalf("processes in one container must share one cap, got VGPU_SHARED=%q", spec.Env["VGPU_SHARED"])
+	}
 	if spec.Env["LD_PRELOAD"] != DefaultContainerShimPath {
 		t.Fatalf("missing LD_PRELOAD shim injection: %+v", spec.Env)
 	}

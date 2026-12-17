@@ -19,8 +19,10 @@ trap 'rm -rf "$TMPDIR"' EXIT INT TERM
 
 echo "Downloading nodus-gpu from github.com/$REPO..."
 curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" -o "$TMPDIR/nodus-gpu.tar.gz"
-tar -xzf "$TMPDIR/nodus-gpu.tar.gz" -C "$TMPDIR"
-SRC_DIR=$(find "$TMPDIR" -maxdepth 1 -type d -name "nodus-*" | head -n 1)
+# The archive's top folder is named after the repository, which has been renamed before.
+SRC_DIR="$TMPDIR/src"
+mkdir -p "$SRC_DIR"
+tar --strip-components=1 -xzf "$TMPDIR/nodus-gpu.tar.gz" -C "$SRC_DIR"
 
 mkdir -p "$TMPDIR/dist"
 python3 -c "import sys; sys.path.insert(0, '$SRC_DIR'); import build_backend; print(build_backend.build_wheel('$TMPDIR/dist'))" >/dev/null
@@ -40,6 +42,11 @@ if command -v gcc >/dev/null 2>&1 && [ -f "$SRC_DIR/shim/build.sh" ]; then
   $SUDO mkdir -p "$PREFIX/shim"
   $SUDO cp -R "$SRC_DIR/shim/"* "$PREFIX/shim/"
   $SUDO sh "$PREFIX/shim/build.sh" "$PREFIX/shim/build"
+  # Every launcher, the README and the Helm chart load the shim from $PREFIX/lib.
+  $SUDO mkdir -p "$PREFIX/lib"
+  $SUDO cp "$PREFIX/shim/build/libopenvgpu.so" "$PREFIX/lib/libopenvgpu.so"
+else
+  echo "Warning: gcc not found, libopenvgpu.so was not built; memory caps will not apply." >&2
 fi
 
 $SUDO ln -sf "$PREFIX/current/bin/open-vgpu" "$BIN_DIR/open-vgpu"

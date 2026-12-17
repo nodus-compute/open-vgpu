@@ -155,12 +155,16 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	}
 	sortedIDs := append([]string(nil), deviceIDs...)
 	sort.Strings(sortedIDs)
+	name := strings.Join(sortedIDs, "+")
 
 	return AllocationSpec{
 		Env: map[string]string{
 			"LD_PRELOAD":             DefaultContainerShimPath,
 			"VGPU_MEM_LIMIT_MB":      strconv.FormatUint(totalMem, 10),
-			"VGPU_NAME":              strings.Join(sortedIDs, "+"),
+			"VGPU_NAME":              name,
+			// One cap per container: its processes share one counter. /dev/shm is per pod, and a
+			// device ID belongs to one container, so the first ID names the file without length limits.
+			"VGPU_SHARED":            "/dev/shm/open-vgpu-" + sortedIDs[0] + ".shm",
 			"CUDA_VISIBLE_DEVICES":   strconv.Itoa(gpuIdx),
 			"NVIDIA_VISIBLE_DEVICES": strconv.Itoa(gpuIdx),
 		},

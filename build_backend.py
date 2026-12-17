@@ -6,12 +6,14 @@ import hashlib
 import io
 from pathlib import Path
 import tarfile
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = "nodus_datacenter"
 VERSION = "0.1.0.dev17"
 DIST = f"{NAME}-{VERSION}.dist-info"
+SCRIPTS = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
 METADATA = f"""Metadata-Version: 2.1
 Name: nodus-datacenter
 Version: {VERSION}
@@ -26,7 +28,8 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
              for p in sorted((ROOT / "src").rglob("*.py"))}
     files.update({f"{DIST}/METADATA": METADATA.encode(),
                   f"{DIST}/WHEEL": b"Wheel-Version: 1.0\nGenerator: nodus-stdlib-build\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-                  f"{DIST}/entry_points.txt": b"[console_scripts]\nnodus-dc = nodus_dc.cli:main\n",
+                  f"{DIST}/entry_points.txt": b"[console_scripts]\n" + b"".join(
+                      f"{c} = {t}\n".encode() for c, t in SCRIPTS.items()),
                   f"{DIST}/LICENSE": (ROOT / "LICENSE").read_bytes(),
                   f"{DIST}/PROVENANCE.json": (ROOT / "PROVENANCE.json").read_bytes()})
     record = io.StringIO(newline="")
