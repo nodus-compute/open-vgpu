@@ -1,7 +1,7 @@
 {
   "product": "nodus-datacenter",
   "version": "0.1.0.dev17",
-  "code_origin": "New Nodus implementation. No third-party research source is included in this distribution.",
+  "code_origin": "Nodus implementation with adapted third-party zero-SDK C ABI headers: OpenXLA PJRT C API (Apache-2.0, runtime/hal/abi/nodus_pjrt_abi.h) and HabanaLabs SynapseAI Core ABI (MIT, runtime/hal/abi/nodus_synapse_abi.h; full notice in NOTICE).",
   "new_code_license": "Apache-2.0",
   "qualification": "UNQUALIFIED development prerelease. All 26 non-version Python runtime modules are byte-identical to public source 0429d47f56352720f391a6751a4b6171f417ad81. Dev17 gives that source a distinct immutable package version; the existing published dev16 wheel has a different partitions.py module and is preserved unchanged. Qualification requires a separate receipt bound to the exact wheel, source, hardware, driver and workload; source equivalence or historical dev7/dev16 observations do not supply that result. Production partition policy and execution providers remain unset. Connected fractional lending, settlement, native customer return, host confidentiality and complete production performance remain unqualified. Earlier failures and published assets retain their original bindings.",
   "runtime_python_dependencies": [],

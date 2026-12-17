@@ -1,0 +1,29 @@
+{{- if and .Values.draDriver.enabled .Values.draDriver.createExampleClaimTemplate }}
+# Example ResourceClaimTemplate: reference this from a Pod's
+# spec.resourceClaims to request one open-vgpu virtual GPU slice via DRA.
+#
+#   spec:
+#     resourceClaims:
+#       - name: gpu
+#         resourceClaimTemplateName: {{ include "open-vgpu.fullname" . }}-gpu-slice
+#     containers:
+#       - name: vllm
+#         resources:
+#           claims:
+#             - name: gpu
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: {{ include "open-vgpu.fullname" . }}-gpu-slice
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "open-vgpu.labels" . | nindent 4 }}
+spec:
+  spec:
+    devices:
+      requests:
+        - name: gpu
+          exactly:
+            deviceClassName: gpu.nodus.io
+            count: 1
+{{- end }}

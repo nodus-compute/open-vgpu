@@ -23,12 +23,18 @@ class TestComprehensiveOpenVGPUGaps(unittest.TestCase):
         self.assertIn("name: open-vgpu", chart)
         self.assertIn("version: 0.3.0", chart)
 
-        ds = (ROOT / "charts" / "open-vgpu" / "templates" / "daemonset.yaml").read_text(encoding="utf-8")
+        ds = (ROOT / "charts" / "open-vgpu" / "templates" / "daemonset-device-plugin.yaml").read_text(encoding="utf-8")
         self.assertIn("allowPrivilegeEscalation: false", ds)
         self.assertIn("readOnlyRootFilesystem: true", ds)
         self.assertIn("hostPID: false", ds)
         self.assertIn("hostNetwork: false", ds)
         self.assertNotIn("infiniband", ds.lower())
+
+        dra_ds = (ROOT / "charts" / "open-vgpu" / "templates" / "daemonset-dra-driver.yaml").read_text(encoding="utf-8")
+        self.assertIn("allowPrivilegeEscalation: false", dra_ds)
+        self.assertIn("hostPID: false", dra_ds)
+        self.assertIn("hostNetwork: false", dra_ds)
+        self.assertNotIn("infiniband", dra_ds.lower())
 
         sa = (ROOT / "charts" / "open-vgpu" / "templates" / "serviceaccount.yaml").read_text(encoding="utf-8")
         self.assertIn("automountServiceAccountToken: false", sa)
