@@ -85,16 +85,6 @@ impl SliceLedger {
         Ok(rec)
     }
 
-    pub fn remove(&mut self, name: &str) -> Result<SliceRecord, String> {
-        self.slices
-            .remove(name)
-            .ok_or_else(|| format!("slice {name:?} not found"))
-    }
-
-    pub fn list(&self) -> Vec<&SliceRecord> {
-        self.slices.values().collect()
-    }
-
     /// Render a standard CDI v0.6.0 JSON document for Docker, Podman, and containerd.
     pub fn render_cdi_json(&self, host_shim_path: &str) -> String {
         let mut dev_entries = Vec::new();
@@ -103,6 +93,7 @@ impl SliceLedger {
                 "\"LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so\"".to_string(),
                 format!("\"VGPU_MEM_LIMIT_MB={}\"", s.mem_limit_mb),
                 format!("\"VGPU_NAME={}\"", s.name),
+                format!("\"VGPU_SHARED=/dev/shm/open-vgpu-{}.shm\"", s.name),
                 format!("\"CUDA_VISIBLE_DEVICES={}\"", s.gpu_index),
                 format!("\"NVIDIA_VISIBLE_DEVICES={}\"", s.gpu_index),
             ];

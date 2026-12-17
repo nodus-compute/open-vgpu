@@ -11,8 +11,6 @@ from typing import Any
 from .errors import Error
 
 API_VERSION = "nodus.datacenter.v1"
-TERMINAL = frozenset({"released"})
-HOLDING = frozenset({"reserved", "starting", "active", "draining", "verifying", "quarantined"})
 LOCAL_MODES = frozenset({"exclusive_host", "exclusive_gpu", "hardware_partition", "gpu_configuration", "trusted_mps"})
 UUID = re.compile(r"(?:GPU|MIG)-[A-Za-z0-9_-]{4,160}\Z")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
