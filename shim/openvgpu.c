@@ -54,7 +54,7 @@ static int log_lvl;
 static uint64_t used_b[MAXDEV], peak_b[MAXDEV];
 
 static inline uint64_t limit_for(int dev) {
-    if (dev < 0 || dev >= MAXDEV) dev = 0;
+    if (dev < 0 || dev >= MAXDEV) return limit_b;
     return dev_limit_b[dev] ? dev_limit_b[dev] : limit_b;
 }
 
@@ -113,19 +113,63 @@ static void vlog(int lvl, const char *fmt, ...) {
     fprintf(stderr, "[open-vgpu %d] %s\n", (int)getpid(), buf);
 }
 
+static int is_ascii_space(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static unsigned char ascii_lower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? (unsigned char)(c + ('a' - 'A')) : c;
+}
+
+static uint64_t scale_bytes(double v, uint64_t m) {
+    double bytes = v * (double)m;
+    if (!__builtin_isfinite(bytes) || bytes < 1.0 || bytes >= 0x1p64) return 0;
+    return (uint64_t)bytes;
+}
+
 static uint64_t parse_size(const char *s) {
-    if (!s || !*s) return 0;
+    if (!s) return 0;
+    const char *p = s;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (!*p) return 0;
     char *end;
-    double v = strtod(s, &end);
+    double v = strtod(p, &end);
+    if (end == p || !__builtin_isfinite(v) || v <= 0.0) return 0;
     uint64_t m = 1;
-    switch (*end | 0x20) {
-    case 'k': m = 1ULL << 10; break;
-    case 'm': m = 1ULL << 20; break;
-    case 'g': m = 1ULL << 30; break;
-    case 't': m = 1ULL << 40; break;
-    default: break;
+    const char *u = end;
+    unsigned char c0 = ascii_lower((unsigned char)*u);
+    if (c0 == 'b') {
+        u++;
+    } else if (c0 == 'k' || c0 == 'm' || c0 == 'g' || c0 == 't') {
+        if (c0 == 'k') m = 1ULL << 10;
+        else if (c0 == 'm') m = 1ULL << 20;
+        else if (c0 == 'g') m = 1ULL << 30;
+        else m = 1ULL << 40;
+        u++;
+        unsigned char c1 = ascii_lower((unsigned char)*u);
+        if (c1 == 'b') {
+            u++;
+        } else if (c1 == 'i') {
+            u++;
+            if (ascii_lower((unsigned char)*u) == 'b') u++;
+        }
     }
-    return v > 0 ? (uint64_t)(v * (double)m) : 0;
+    while (is_ascii_space((unsigned char)*u)) u++;
+    if (*u != '\0') return 0;
+    return scale_bytes(v, m);
+}
+
+static uint64_t parse_mb(const char *s) {
+    if (!s) return 0;
+    const char *p = s;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (!*p) return 0;
+    char *end;
+    double v = strtod(p, &end);
+    if (end == p || !__builtin_isfinite(v) || v <= 0.0) return 0;
+    while (is_ascii_space((unsigned char)*end)) end++;
+    if (*end != '\0') return 0;
+    return scale_bytes(v, 1ULL << 20);
 }
 
 static dlsym_t real_dlsym(void) {
@@ -629,8 +673,8 @@ static struct fn F[F_N] = {HOOKS(ROW){"cuCtxGetDevice", "", 0, 0, 0, 0, 0}, {"nv
 static void real_init(void) {
     const char *e;
     log_lvl = (e = getenv("VGPU_LOG")) ? atoi(e) : 0;
-    limit_b = (e = getenv("VGPU_MEM_LIMIT_MB")) && *e ? (uint64_t)(strtod(e, NULL) * (double)(1ULL << 20))
-                                                     : parse_size(getenv("VGPU_MEM_LIMIT"));
+    limit_b = parse_mb(getenv("VGPU_MEM_LIMIT_MB"));
+    if (!limit_b) limit_b = parse_size(getenv("VGPU_MEM_LIMIT"));
     /* Drop-in HAMi-core env compatibility: global + per-GPU ordinal limits (0..15). */
     if (!limit_b) limit_b = parse_size(getenv("CUDA_DEVICE_MEMORY_LIMIT"));
     for (int d = 0; d < MAXDEV; d++) {
@@ -639,13 +683,15 @@ static void real_init(void) {
         uint64_t dl = parse_size(getenv(k));
         if (dl) dev_limit_b[d] = dl;
     }
-    if (!limit_b && dev_limit_b[0]) limit_b = dev_limit_b[0];
     reserve_b = parse_size(getenv("VGPU_RESERVE"));
     const char *sh = getenv("VGPU_SHARED");
     if (!sh || !*sh) sh = getenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
     if (sh && *sh && strcmp(sh, "none")) shared_open(sh);
     pthread_atfork(NULL, NULL, after_fork_child);
     vlog(1, "open-vgpu cap %llu MiB", (unsigned long long)(limit_b >> 20));
+    for (int d = 0; d < MAXDEV; d++)
+        if (dev_limit_b[d])
+            vlog(1, "open-vgpu device %d cap %llu MiB", d, (unsigned long long)(dev_limit_b[d] >> 20));
 }
 
 VIS uint64_t openvgpu_limit_for_device(int dev) {
