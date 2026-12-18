@@ -1,8 +1,8 @@
-mod ledger;
-
-use ledger::{validate_slice_name, SliceLedger, SliceRecord};
+use open_vgpu_rs::ledger::{validate_slice_name, SliceLedger, SliceRecord};
+use open_vgpu_rs::metrics::{serve_forever, DEFAULT_LISTEN_ADDR};
 use std::env;
 use std::process::{self, Command};
+use std::sync::{Arc, RwLock};
 
 const DEFAULT_SHIM: &str = "/opt/open-vgpu/lib/libopenvgpu.so";
 
@@ -10,8 +10,9 @@ fn usage() {
     eprintln!(
         "open-vgpu-rs 0.2.0 — instant native GPU virtualization CLI (zero Python runtime)\n\n\
          USAGE:\n  \
-           open-vgpu-rs exec --mem <MB> [--gpu <IDX>] [--name <SLICE>] [--shim <PATH>] -- <CMD...>\n  \
-           open-vgpu-rs cdi  --gpu <IDX> --total-mb <MB> --slices <N> [--shim <PATH>]\n  \
+           open-vgpu-rs exec    --mem <MB> [--gpu <IDX>] [--name <SLICE>] [--shim <PATH>] -- <CMD...>\n  \
+           open-vgpu-rs cdi     --gpu <IDX> --total-mb <MB> --slices <N> [--shim <PATH>]\n  \
+           open-vgpu-rs metrics [--listen <ADDR>] [--gpu <IDX>] [--total-mb <MB>] [--slices <N>]\n  \
            open-vgpu-rs version"
     );
 }
@@ -26,10 +27,69 @@ fn main() {
         "version" | "--version" => println!("open-vgpu-rs 0.2.0"),
         "cdi" => run_cdi(&args[1..]),
         "exec" => run_exec(&args[1..]),
+        "metrics" => run_metrics(&args[1..]),
         _ => {
             usage();
             process::exit(2);
         }
+    }
+}
+
+fn run_metrics(args: &[String]) {
+    let mut listen = DEFAULT_LISTEN_ADDR.to_string();
+    let mut gpu: u32 = 0;
+    let mut total_mb: u64 = 24576;
+    let mut slices: u32 = 0;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => {
+                usage();
+                process::exit(0);
+            }
+            "--listen" if i + 1 < args.len() => {
+                listen = args[i + 1].clone();
+                i += 2;
+            }
+            "--gpu" if i + 1 < args.len() => {
+                gpu = args[i + 1].parse().unwrap_or(0);
+                i += 2;
+            }
+            "--total-mb" if i + 1 < args.len() => {
+                total_mb = args[i + 1].parse().unwrap_or(24576);
+                i += 2;
+            }
+            "--slices" if i + 1 < args.len() => {
+                slices = args[i + 1].parse().unwrap_or(0);
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+
+    let mut l = SliceLedger::new(1024);
+    l.register_gpu(gpu, total_mb);
+    if slices > 0 {
+        let per = l.allocatable_mb(gpu).unwrap_or_else(|e| {
+            eprintln!("error: {e}");
+            process::exit(1);
+        }) / u64::from(slices);
+        for s in 0..slices {
+            if let Err(e) = l.create(SliceRecord {
+                name: format!("gpu{gpu}-slice{s}-{per}m"),
+                gpu_index: gpu,
+                mem_limit_mb: per,
+                compute_pct: None,
+            }) {
+                eprintln!("error: {e}");
+                process::exit(1);
+            }
+        }
+    }
+
+    if let Err(e) = serve_forever(&listen, Arc::new(RwLock::new(l))) {
+        eprintln!("error: failed to bind {listen}: {e}");
+        process::exit(1);
     }
 }
 

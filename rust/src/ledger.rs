@@ -4,6 +4,9 @@
 //! reservation and fail-closed validation against oversubscription or path traversal.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+pub const BYTES_PER_MIB: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SliceRecord {
@@ -18,6 +21,10 @@ pub struct SliceLedger {
     gpu_total_mb: BTreeMap<u32, u64>,
     reserve_mb: u64,
     slices: BTreeMap<String, SliceRecord>,
+    slice_mem_used_bytes: BTreeMap<String, u64>,
+    gpu_util_pct: BTreeMap<u32, u8>,
+    oom_denied_total: u64,
+    slice_oom_denied: BTreeMap<String, u64>,
 }
 
 impl SliceLedger {
@@ -26,6 +33,10 @@ impl SliceLedger {
             gpu_total_mb: BTreeMap::new(),
             reserve_mb,
             slices: BTreeMap::new(),
+            slice_mem_used_bytes: BTreeMap::new(),
+            gpu_util_pct: BTreeMap::new(),
+            oom_denied_total: 0,
+            slice_oom_denied: BTreeMap::new(),
         }
     }
 
@@ -73,7 +84,8 @@ impl SliceLedger {
         }
         let cap = self.allocatable_mb(rec.gpu_index)?;
         let used = self.allocated_mb(rec.gpu_index);
-        if used + rec.mem_limit_mb > cap {
+        if used.saturating_add(rec.mem_limit_mb) > cap {
+            self.record_oom_denial(Some(&rec.name));
             return Err(format!(
                 "VRAM oversubscribed on GPU {}: requested {} MiB, only {} MiB free",
                 rec.gpu_index,
@@ -81,18 +93,140 @@ impl SliceLedger {
                 cap.saturating_sub(used)
             ));
         }
+        self.slice_mem_used_bytes.insert(rec.name.clone(), 0);
         self.slices.insert(rec.name.clone(), rec.clone());
         Ok(rec)
     }
 
     pub fn remove(&mut self, name: &str) -> Result<SliceRecord, String> {
-        self.slices
+        let removed = self
+            .slices
             .remove(name)
-            .ok_or_else(|| format!("slice {name:?} not found"))
+            .ok_or_else(|| format!("slice {name:?} not found"))?;
+        self.slice_mem_used_bytes.remove(name);
+        Ok(removed)
     }
 
     pub fn list(&self) -> Vec<&SliceRecord> {
         self.slices.values().collect()
+    }
+
+    /// Update current VRAM usage in bytes for an active slice.
+    pub fn set_slice_usage_bytes(&mut self, name: &str, used_bytes: u64) -> Result<(), String> {
+        if !self.slices.contains_key(name) {
+            return Err(format!("slice {name:?} not found"));
+        }
+        self.slice_mem_used_bytes
+            .insert(name.to_string(), used_bytes);
+        Ok(())
+    }
+
+    /// Update current VRAM usage in MiB for an active slice.
+    pub fn set_slice_usage_mb(&mut self, name: &str, used_mb: u64) -> Result<(), String> {
+        self.set_slice_usage_bytes(name, used_mb.saturating_mul(BYTES_PER_MIB))
+    }
+
+    /// Return tracked VRAM usage in bytes for a slice (defaults to 0).
+    pub fn slice_usage_bytes(&self, name: &str) -> u64 {
+        self.slice_mem_used_bytes.get(name).copied().unwrap_or(0)
+    }
+
+    /// Set utilization percentage [0, 100] for a registered GPU.
+    pub fn set_gpu_util_pct(&mut self, gpu_index: u32, util_pct: u8) -> Result<(), String> {
+        if util_pct > 100 {
+            return Err(format!("util_pct must be in [0, 100], got {util_pct}"));
+        }
+        if !self.gpu_total_mb.contains_key(&gpu_index) {
+            return Err(format!("unknown GPU index {gpu_index}"));
+        }
+        self.gpu_util_pct.insert(gpu_index, util_pct);
+        Ok(())
+    }
+
+    /// Return tracked utilization percentage for a GPU (defaults to 0).
+    pub fn gpu_util_pct(&self, gpu_index: u32) -> u8 {
+        self.gpu_util_pct.get(&gpu_index).copied().unwrap_or(0)
+    }
+
+    /// Record an OOM / oversubscription denial, optionally attributed to a slice name.
+    pub fn record_oom_denial(&mut self, slice: Option<&str>) {
+        self.oom_denied_total = self.oom_denied_total.saturating_add(1);
+        if let Some(name) = slice {
+            let entry = self.slice_oom_denied.entry(name.to_string()).or_insert(0);
+            *entry = entry.saturating_add(1);
+        }
+    }
+
+    /// Return total recorded OOM / oversubscription denials across the ledger.
+    pub fn oom_denied_total(&self) -> u64 {
+        self.oom_denied_total
+    }
+
+    /// Return recorded OOM denials attributed to a specific slice name.
+    pub fn slice_oom_denials(&self, name: &str) -> u64 {
+        self.slice_oom_denied.get(name).copied().unwrap_or(0)
+    }
+
+    /// Render ledger telemetry in Prometheus text exposition format 0.0.4.
+    pub fn render_prometheus_metrics(&self) -> String {
+        let mut out = String::new();
+
+        out.push_str("# HELP open_vgpu_slice_mem_used_bytes Virtual VRAM currently used by a slice in bytes.\n");
+        out.push_str("# TYPE open_vgpu_slice_mem_used_bytes gauge\n");
+        for s in self.slices.values() {
+            let slice_label = escape_prometheus_label(&s.name);
+            let used = self.slice_usage_bytes(&s.name);
+            let _ = writeln!(
+                out,
+                "open_vgpu_slice_mem_used_bytes{{slice=\"{slice_label}\",gpu=\"{}\"}} {used}",
+                s.gpu_index
+            );
+        }
+
+        out.push_str("# HELP open_vgpu_slice_mem_limit_bytes Configured VRAM limit for a slice in bytes.\n");
+        out.push_str("# TYPE open_vgpu_slice_mem_limit_bytes gauge\n");
+        for s in self.slices.values() {
+            let slice_label = escape_prometheus_label(&s.name);
+            let limit = s.mem_limit_mb.saturating_mul(BYTES_PER_MIB);
+            let _ = writeln!(
+                out,
+                "open_vgpu_slice_mem_limit_bytes{{slice=\"{slice_label}\",gpu=\"{}\"}} {limit}",
+                s.gpu_index
+            );
+        }
+
+        out.push_str("# HELP open_vgpu_gpu_util_pct Physical GPU utilization percentage.\n");
+        out.push_str("# TYPE open_vgpu_gpu_util_pct gauge\n");
+        for &gpu in self.gpu_total_mb.keys() {
+            let util = self.gpu_util_pct(gpu);
+            let _ = writeln!(out, "open_vgpu_gpu_util_pct{{gpu=\"{gpu}\"}} {util}");
+        }
+
+        out.push_str("# HELP open_vgpu_active_slices Number of active virtual GPU slices per physical GPU.\n");
+        out.push_str("# TYPE open_vgpu_active_slices gauge\n");
+        for &gpu in self.gpu_total_mb.keys() {
+            let count = self.slices.values().filter(|s| s.gpu_index == gpu).count();
+            let _ = writeln!(out, "open_vgpu_active_slices{{gpu=\"{gpu}\"}} {count}");
+        }
+
+        out.push_str("# HELP open_vgpu_oom_denied_total Total number of contained OOM or oversubscription denials.\n");
+        out.push_str("# TYPE open_vgpu_oom_denied_total counter\n");
+        let _ = writeln!(out, "open_vgpu_oom_denied_total {}", self.oom_denied_total);
+
+        out.push_str("# HELP open_vgpu_slice_info Metadata gauge for active virtual GPU slices.\n");
+        out.push_str("# TYPE open_vgpu_slice_info gauge\n");
+        for s in self.slices.values() {
+            let slice_label = escape_prometheus_label(&s.name);
+            let compute_pct = s.compute_pct.unwrap_or(100);
+            let _ = writeln!(
+                out,
+                "open_vgpu_slice_info{{slice=\"{slice_label}\",gpu=\"{}\",mem_limit_mb=\"{}\",compute_pct=\"{compute_pct}\"}} 1",
+                s.gpu_index,
+                s.mem_limit_mb
+            );
+        }
+
+        out
     }
 
     /// Render a standard CDI v0.6.0 JSON document for Docker, Podman, and containerd.
@@ -125,6 +259,20 @@ impl SliceLedger {
             dev_entries.join(",\n")
         )
     }
+}
+
+/// Escape a Prometheus label value per the text exposition format 0.0.4 spec.
+pub fn escape_prometheus_label(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 pub fn validate_slice_name(name: &str) -> Result<(), String> {
@@ -220,5 +368,281 @@ mod tests {
         assert!(validate_host_mount_safe("/var/run/docker.sock").is_err());
         assert!(validate_host_mount_safe("/etc/nodus/bootstrap-token").is_err());
         assert!(validate_host_mount_safe("/mnt/models/qwen3").is_ok());
+    }
+
+    #[test]
+    fn prometheus_empty_ledger_renders_headers_and_zero_counter() {
+        let l = SliceLedger::new(1024);
+        let rendered = l.render_prometheus_metrics();
+        assert!(rendered.ends_with('\n'));
+        for metric in [
+            "open_vgpu_slice_mem_used_bytes",
+            "open_vgpu_slice_mem_limit_bytes",
+            "open_vgpu_gpu_util_pct",
+            "open_vgpu_active_slices",
+            "open_vgpu_oom_denied_total",
+            "open_vgpu_slice_info",
+        ] {
+            assert!(
+                rendered.contains(&format!("# HELP {metric} ")),
+                "missing HELP header for {metric}"
+            );
+            assert!(
+                rendered.contains(&format!("# TYPE {metric} ")),
+                "missing TYPE header for {metric}"
+            );
+        }
+        assert!(rendered.contains("# TYPE open_vgpu_oom_denied_total counter\nopen_vgpu_oom_denied_total 0\n"));
+        assert!(!rendered.contains("open_vgpu_slice_mem_used_bytes{"));
+        assert!(!rendered.contains("open_vgpu_slice_mem_limit_bytes{"));
+        assert!(!rendered.contains("open_vgpu_gpu_util_pct{"));
+        assert!(!rendered.contains("open_vgpu_active_slices{"));
+        assert!(!rendered.contains("open_vgpu_slice_info{"));
+    }
+
+    #[test]
+    fn prometheus_renders_grafana_dashboard_metrics_and_conversions() {
+        let mut l = SliceLedger::new(1024);
+        l.register_gpu(0, 81920);
+        l.create(SliceRecord {
+            name: "alpha".into(),
+            gpu_index: 0,
+            mem_limit_mb: 2048,
+            compute_pct: None,
+        })
+        .unwrap();
+        l.create(SliceRecord {
+            name: "beta".into(),
+            gpu_index: 0,
+            mem_limit_mb: 4096,
+            compute_pct: Some(50),
+        })
+        .unwrap();
+        l.set_slice_usage_mb("alpha", 512).unwrap();
+        l.set_slice_usage_bytes("beta", 123_456_789).unwrap();
+        l.set_gpu_util_pct(0, 72).unwrap();
+
+        let rendered = l.render_prometheus_metrics();
+        assert!(rendered.contains("# TYPE open_vgpu_slice_mem_used_bytes gauge\n"));
+        assert!(rendered.contains("# TYPE open_vgpu_slice_mem_limit_bytes gauge\n"));
+        assert!(rendered.contains("# TYPE open_vgpu_gpu_util_pct gauge\n"));
+        assert!(rendered.contains("# TYPE open_vgpu_active_slices gauge\n"));
+        assert!(rendered.contains("# TYPE open_vgpu_oom_denied_total counter\n"));
+        assert!(rendered.contains("# TYPE open_vgpu_slice_info gauge\n"));
+
+        let expected_alpha_used = 512 * BYTES_PER_MIB;
+        let expected_alpha_limit = 2048 * BYTES_PER_MIB;
+        let expected_beta_limit = 4096 * BYTES_PER_MIB;
+        assert!(rendered.contains(&format!(
+            "open_vgpu_slice_mem_used_bytes{{slice=\"alpha\",gpu=\"0\"}} {expected_alpha_used}\n"
+        )));
+        assert!(rendered.contains(
+            "open_vgpu_slice_mem_used_bytes{slice=\"beta\",gpu=\"0\"} 123456789\n"
+        ));
+        assert!(rendered.contains(&format!(
+            "open_vgpu_slice_mem_limit_bytes{{slice=\"alpha\",gpu=\"0\"}} {expected_alpha_limit}\n"
+        )));
+        assert!(rendered.contains(&format!(
+            "open_vgpu_slice_mem_limit_bytes{{slice=\"beta\",gpu=\"0\"}} {expected_beta_limit}\n"
+        )));
+        assert!(rendered.contains("open_vgpu_gpu_util_pct{gpu=\"0\"} 72\n"));
+        assert!(rendered.contains("open_vgpu_active_slices{gpu=\"0\"} 2\n"));
+        assert!(rendered.contains("open_vgpu_oom_denied_total 0\n"));
+        assert!(rendered.contains(
+            "open_vgpu_slice_info{slice=\"alpha\",gpu=\"0\",mem_limit_mb=\"2048\",compute_pct=\"100\"} 1\n"
+        ));
+        assert!(rendered.contains(
+            "open_vgpu_slice_info{slice=\"beta\",gpu=\"0\",mem_limit_mb=\"4096\",compute_pct=\"50\"} 1\n"
+        ));
+    }
+
+    #[test]
+    fn prometheus_multi_gpu_and_slice_removal() {
+        let mut l = SliceLedger::new(1024);
+        l.register_gpu(0, 24576);
+        l.register_gpu(1, 24576);
+        l.create(SliceRecord {
+            name: "s-gpu1".into(),
+            gpu_index: 1,
+            mem_limit_mb: 1024,
+            compute_pct: Some(40),
+        })
+        .unwrap();
+        l.create(SliceRecord {
+            name: "s-gpu0-a".into(),
+            gpu_index: 0,
+            mem_limit_mb: 1024,
+            compute_pct: None,
+        })
+        .unwrap();
+        l.create(SliceRecord {
+            name: "s-gpu0-b".into(),
+            gpu_index: 0,
+            mem_limit_mb: 2048,
+            compute_pct: None,
+        })
+        .unwrap();
+        l.set_slice_usage_mb("s-gpu0-a", 256).unwrap();
+        l.set_gpu_util_pct(1, 88).unwrap();
+
+        let rendered = l.render_prometheus_metrics();
+        assert!(rendered.contains("open_vgpu_gpu_util_pct{gpu=\"0\"} 0\n"));
+        assert!(rendered.contains("open_vgpu_gpu_util_pct{gpu=\"1\"} 88\n"));
+        assert!(rendered.contains("open_vgpu_active_slices{gpu=\"0\"} 2\n"));
+        assert!(rendered.contains("open_vgpu_active_slices{gpu=\"1\"} 1\n"));
+
+        // Deterministic BTreeMap ordering: s-gpu0-a before s-gpu0-b before s-gpu1
+        let pos_a = rendered.find("slice=\"s-gpu0-a\"").unwrap();
+        let pos_b = rendered.find("slice=\"s-gpu0-b\"").unwrap();
+        let pos_1 = rendered.find("slice=\"s-gpu1\"").unwrap();
+        assert!(pos_a < pos_b && pos_b < pos_1);
+
+        // Oversubscribe once to verify counter survives slice removal
+        assert!(l
+            .create(SliceRecord {
+                name: "too-big".into(),
+                gpu_index: 1,
+                mem_limit_mb: 30000,
+                compute_pct: None,
+            })
+            .is_err());
+        assert_eq!(l.oom_denied_total(), 1);
+
+        l.remove("s-gpu0-a").unwrap();
+        assert_eq!(l.slice_usage_bytes("s-gpu0-a"), 0);
+
+        let after_remove = l.render_prometheus_metrics();
+        assert!(!after_remove.contains("s-gpu0-a"));
+        assert!(after_remove.contains("open_vgpu_active_slices{gpu=\"0\"} 1\n"));
+        assert!(after_remove.contains("open_vgpu_oom_denied_total 1\n"));
+
+        // Recreating a removed slice starts usage at 0
+        l.create(SliceRecord {
+            name: "s-gpu0-a".into(),
+            gpu_index: 0,
+            mem_limit_mb: 1024,
+            compute_pct: None,
+        })
+        .unwrap();
+        assert_eq!(l.slice_usage_bytes("s-gpu0-a"), 0);
+    }
+
+    #[test]
+    fn oom_denial_counters_track_oversubscription_and_explicit_denials() {
+        let mut l = SliceLedger::new(1024);
+        l.register_gpu(0, 8192); // allocatable = 7168 MiB
+        assert_eq!(l.oom_denied_total(), 0);
+
+        // Non-OOM validation errors must NOT increment OOM counters
+        assert!(l
+            .create(SliceRecord {
+                name: "../bad".into(),
+                gpu_index: 0,
+                mem_limit_mb: 1024,
+                compute_pct: None,
+            })
+            .is_err());
+        assert!(l
+            .create(SliceRecord {
+                name: "too-small".into(),
+                gpu_index: 0,
+                mem_limit_mb: 64,
+                compute_pct: None,
+            })
+            .is_err());
+        assert!(l
+            .create(SliceRecord {
+                name: "bad-pct".into(),
+                gpu_index: 0,
+                mem_limit_mb: 1024,
+                compute_pct: Some(101),
+            })
+            .is_err());
+        assert!(l
+            .create(SliceRecord {
+                name: "missing-gpu".into(),
+                gpu_index: 9,
+                mem_limit_mb: 1024,
+                compute_pct: None,
+            })
+            .is_err());
+        assert_eq!(l.oom_denied_total(), 0);
+
+        l.create(SliceRecord {
+            name: "worker".into(),
+            gpu_index: 0,
+            mem_limit_mb: 4096,
+            compute_pct: None,
+        })
+        .unwrap();
+        // Duplicate name is not an OOM denial
+        assert!(l
+            .create(SliceRecord {
+                name: "worker".into(),
+                gpu_index: 0,
+                mem_limit_mb: 1024,
+                compute_pct: None,
+            })
+            .is_err());
+        assert_eq!(l.oom_denied_total(), 0);
+
+        // Oversubscription increments both global and per-slice denial counters
+        assert!(l
+            .create(SliceRecord {
+                name: "overflow".into(),
+                gpu_index: 0,
+                mem_limit_mb: 4096,
+                compute_pct: None,
+            })
+            .is_err());
+        assert_eq!(l.oom_denied_total(), 1);
+        assert_eq!(l.slice_oom_denials("overflow"), 1);
+
+        // Explicit denial recording
+        l.record_oom_denial(Some("worker"));
+        l.record_oom_denial(Some("worker"));
+        l.record_oom_denial(None);
+        assert_eq!(l.oom_denied_total(), 4);
+        assert_eq!(l.slice_oom_denials("worker"), 2);
+        assert_eq!(l.slice_oom_denials("unknown"), 0);
+
+        let rendered = l.render_prometheus_metrics();
+        assert!(rendered.contains("open_vgpu_oom_denied_total 4\n"));
+    }
+
+    #[test]
+    fn usage_and_util_validation_rejects_invalid_inputs() {
+        let mut l = SliceLedger::new(1024);
+        l.register_gpu(0, 16384);
+        assert!(l.set_slice_usage_bytes("missing", 100).is_err());
+        assert!(l.set_slice_usage_mb("missing", 10).is_err());
+        assert!(l.set_gpu_util_pct(0, 101).is_err());
+        assert!(l.set_gpu_util_pct(7, 50).is_err());
+        assert!(l.set_gpu_util_pct(0, 100).is_ok());
+        assert_eq!(l.gpu_util_pct(0), 100);
+        assert_eq!(l.gpu_util_pct(7), 0);
+    }
+
+    #[test]
+    fn prometheus_label_escaping_handles_special_chars() {
+        assert_eq!(
+            escape_prometheus_label("a\\b\"c\nd"),
+            "a\\\\b\\\"c\\nd"
+        );
+
+        let mut l = SliceLedger::new(1024);
+        l.register_gpu(0, 16384);
+        let raw_name = "pod\"1\\ns\\2\nline".to_string();
+        l.slices.insert(
+            raw_name.clone(),
+            SliceRecord {
+                name: raw_name,
+                gpu_index: 0,
+                mem_limit_mb: 512,
+                compute_pct: Some(25),
+            },
+        );
+        let rendered = l.render_prometheus_metrics();
+        assert!(rendered.contains("slice=\"pod\\\"1\\\\ns\\\\2\\nline\""));
     }
 }
