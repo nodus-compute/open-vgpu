@@ -6,3 +6,4 @@ dist/
 build/
 *.sqlite3*
 *.token
+outreach/

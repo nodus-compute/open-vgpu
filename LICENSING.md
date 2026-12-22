@@ -28,3 +28,22 @@ Like CNCF, LLVM, and major open-core infrastructure projects, we use a lightweig
   open-vgpu share on --token nodus_et_...
   ```
 - **Regulated / Large Enterprises (Offline Commercial License):** Email **[enterprise@nodus-compute.ai](mailto:enterprise@nodus-compute.ai)** for an offline evaluation bundle and per-GPU quote.
+
+---
+
+## 3. Technical Entitlement Enforcement & Offline Enterprise Activation
+
+Model A is enforced deterministically in code with **zero SaaS license-server runtime dependencies** and **zero risk of crashing running production GPU jobs**:
+
+1. **Tier 1 (`open_vgpu_core` — Apache-2.0):** Always active out of the box with zero tokens, zero network access, and zero expiration.
+2. **Tier 2 (`nodus_fabric_free_sharing` — Free with Idle Sharing):** Unlocked automatically while `open-vgpu share on --token nodus_et_...` maintains an outbound-only mTLS bridge with Nodus (includes a 72-hour transient network outage grace period). Turning `open-vgpu share off` without an Enterprise license never kills running workloads; subsequent local launches gracefully fall back to static `open_vgpu_core`.
+3. **Tier 3 (`nodus_fabric_enterprise` — Offline Ed25519 Commercial License):** Verified 100% offline using an RFC 8032 Ed25519 signature (`nodus_lic_v1.<base64url_claims>.<base64url_ed25519_sig>`) checked against the embedded Nodus Enterprise Root Public Key (`efbdf06be3c26e008afc1678813378870c50e7841f1b3e495d539e3048bd1f6c`):
+   - **Zero external idle-capacity offers:** `nodus-fabric` suppresses all external idle-GPU advertisements whenever an Enterprise license (`require_idle_sharing: false`) is active.
+   - **14-day non-disruptive renewal grace window:** If a license passes `expires_at`, workloads continue uninterrupted for 14 days while `open-vgpu license status` surfaces `"in_grace_period": true`.
+   - **Single-Host Activation:**
+     ```sh
+     open-vgpu license verify --file /path/to/enterprise-license.key
+     sudo open-vgpu license activate --file /path/to/enterprise-license.key --system
+     open-vgpu license status
+     ```
+   - **Air-Gapped Kubernetes DaemonSet Activation:** Mount your signed key as a Kubernetes `Secret` at `/etc/nodus/enterprise-license.key` (`0400`) on GPU nodes; both `open-vgpu` and `nodus-fabric` auto-discover `/etc/nodus/enterprise-license.key` on startup.

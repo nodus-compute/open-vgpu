@@ -110,6 +110,19 @@ def parser():
     sh_on.add_argument("--platform-url", default="https://api.nodus-compute.ai")
     share_sub.add_parser("off", help="pause idle-capacity sharing (keep GPUs 100%% local)")
     share_sub.add_parser("status", help="show idle-sharing and Nodus Pro status")
+
+    lic_p = sub.add_parser("license", help="inspect Model A tier or activate an offline Nodus Fabric Enterprise license")
+    lic_sub = lic_p.add_subparsers(dest="license_action", required=True)
+    lic_sub.add_parser("status", help="show active open-core / Nodus Fabric entitlement tier")
+    for act in ("verify", "activate"):
+        lp = lic_sub.add_parser(act, help=f"{act} an offline Ed25519 Nodus Fabric Enterprise license key")
+        src_grp = lp.add_mutually_exclusive_group(required=True)
+        src_grp.add_argument("--token", help="inline nodus_lic_v1.<payload>.<sig> token")
+        src_grp.add_argument("--file", help="path to license key file")
+        if act == "verify":
+            lp.add_argument("--gpu-count", type=int, default=0, help="validate license against host GPU count")
+        if act == "activate":
+            lp.add_argument("--system", action="store_true", help="install system-wide at /etc/nodus/enterprise-license.key")
     connection = sub.add_parser("connection")
     actions = connection.add_subparsers(dest="connection_action", required=True)
     for action in ("review", "connect", "sync", "disconnect"):
@@ -250,6 +263,20 @@ def main(argv=None):
                 res = client.share_off()
             else:
                 res = client.share_status()
+            print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+            return 0
+        if args.command == "license":
+            from .license import DEFAULT_SYSTEM_LICENSE_PATH, activate_enterprise_license, resolve_entitlement, verify_enterprise_license
+            from .simple import _basic_gpu_summary
+            if args.license_action == "status":
+                res = resolve_entitlement(state, gpu_count=len(_basic_gpu_summary()))
+            else:
+                raw_tok = args.token if args.token else Path(args.file).read_text(encoding="utf-8")
+                if args.license_action == "verify":
+                    res = verify_enterprise_license(raw_tok, gpu_count=args.gpu_count)
+                else:
+                    dest = DEFAULT_SYSTEM_LICENSE_PATH if args.system else None
+                    res = activate_enterprise_license(state, raw_tok, dest_path=dest)
             print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
             return 0
         bridge_token = token_file(args.bridge_token_file) if getattr(args, "bridge_token_file", None) else None

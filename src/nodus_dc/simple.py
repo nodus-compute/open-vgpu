@@ -16,6 +16,7 @@ from typing import Any
 
 from .errors import Error
 from .extension import DEFAULT_EXTENSION_SOCKET, probe_extension
+from .license import resolve_entitlement
 from .serving import engine_command, profile as serving_profile
 from .training import build_workload as build_training_workload
 
@@ -63,10 +64,12 @@ def quickstart(state_dir: Path, *, extension_socket: str = DEFAULT_EXTENSION_SOC
     """Inspect local GPU readiness, OSS status, and optional Nodus Fabric extension."""
     gpus = _basic_gpu_summary()
     ext = probe_extension(extension_socket)
+    entitlement = resolve_entitlement(state_dir, gpu_count=len(gpus))
     idle_count = sum(1 for g in gpus if g["idle"])
-    edition = ext.get("edition", "open_source_core")
+    edition = "nodus_fabric_enterprise" if entitlement["tier"] == "nodus_fabric_enterprise" else ext.get("edition", "open_source_core")
     out: dict[str, Any] = {
         "edition": edition,
+        "entitlement": entitlement,
         "state_dir": str(state_dir),
         "nvidia_smi": bool(shutil.which("nvidia-smi")),
         "docker": bool(shutil.which("docker")),
@@ -81,7 +84,7 @@ def quickstart(state_dir: Path, *, extension_socket: str = DEFAULT_EXTENSION_SOC
             "Unlock Nodus Fabric (Dual Green Contexts, VMM ballooning & idle payouts): open-vgpu share on --token nodus_et_...",
         ],
     }
-    if edition == "open_source_core" and idle_count > 0:
+    if not entitlement["fabric_unlocked"] and idle_count > 0:
         out["hint"] = (
             f"{idle_count} of {len(gpus)} GPU(s) currently idle — run 'open-vgpu share on --token nodus_et_...' "
             "to unlock Nodus Fabric (dynamic Green Contexts + CUDA VMM ballooning) for free and monetize idle hours."

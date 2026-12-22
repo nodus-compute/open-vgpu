@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from .errors import Error
 from .extension import DEFAULT_EXTENSION_SOCKET, prepare_connect, probe_extension
+from .license import resolve_entitlement
 
 DEFAULT_API_URL = "https://api.nodus-compute.ai"
 
@@ -197,4 +198,5 @@ class PlatformClient:
     def share_status(self, *, extension_socket: str = DEFAULT_EXTENSION_SOCKET) -> dict[str, Any]:
         saved = json.loads(self.share_path.read_text()) if self.share_path.is_file() else {"sharing_enabled": False}
         ext = probe_extension(extension_socket)
-        return {**saved, "extension": ext}
+        entitlement = resolve_entitlement(self.state_dir)
+        return {**saved, "extension": ext, "entitlement": entitlement}
