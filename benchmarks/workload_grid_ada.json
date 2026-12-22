@@ -1,0 +1,94 @@
+{
+  "all_passed": true,
+  "gpus": [
+    {
+      "compute_cap": "8.9",
+      "driver_version": "595.112.13",
+      "index": 0,
+      "memory_total_mb": 24564,
+      "name": "NVIDIA GeForce RTX 4090"
+    }
+  ],
+  "grid": [
+    {
+      "elapsed_ms": 3792.73,
+      "metrics": {
+        "loss_end": 5.5244,
+        "loss_start": 7.7656,
+        "ok": true,
+        "steps": 30,
+        "steps_per_s": 73.99
+      },
+      "passed": true,
+      "workload": "W1_causal_transformer_finetune"
+    },
+    {
+      "elapsed_ms": 3939.76,
+      "metrics": {
+        "images": 800,
+        "imgs_per_s": 1260.5,
+        "ok": true
+      },
+      "passed": true,
+      "workload": "W2_cudnn_vision_conv_stack"
+    },
+    {
+      "elapsed_ms": 2270.61,
+      "metrics": {
+        "admitted_before_oom_mib": 1792,
+        "ok": true,
+        "recovered_mib": 1024,
+        "virtual_total_mib": 2048
+      },
+      "passed": true,
+      "workload": "W3_sdpa_kv_cache_oom_and_recovery"
+    },
+    {
+      "elapsed_ms": 2550.41,
+      "metrics": {
+        "max_err": 0.0,
+        "ok": true,
+        "replays": 1000,
+        "replays_per_s": 50470.9
+      },
+      "passed": true,
+      "workload": "W4_cuda_graph_capture_and_replay"
+    },
+    {
+      "elapsed_ms": 6116.19,
+      "metrics": {
+        "ok": true,
+        "sigkill_reclaimed": true
+      },
+      "passed": true,
+      "workload": "W5_multiproc_shared_cap_and_sigkill_reclaim"
+    },
+    {
+      "elapsed_ms": 2173.0,
+      "metrics": {
+        "ok": true,
+        "virtual_total_mib": 1536
+      },
+      "passed": true,
+      "workload": "W6_hami_dropin_env_compat"
+    },
+    {
+      "elapsed_ms": 295.47,
+      "metrics": {
+        "commands_verified": 6,
+        "ok": true
+      },
+      "passed": true,
+      "workload": "W7_operator_cli_e2e_surface"
+    }
+  ],
+  "host": {
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "system": "Linux"
+  },
+  "passed_count": 7,
+  "shim": "/opt/open-vgpu/lib/libopenvgpu.so",
+  "timestamp_unix": 1797917417.682,
+  "total_count": 7
+}

@@ -1,0 +1,94 @@
+{
+  "all_passed": true,
+  "gpus": [
+    {
+      "compute_cap": "8.0",
+      "driver_version": "595.112.07",
+      "index": 0,
+      "memory_total_mb": 81920,
+      "name": "NVIDIA A100-SXM4-80GB"
+    }
+  ],
+  "grid": [
+    {
+      "elapsed_ms": 4511.95,
+      "metrics": {
+        "loss_end": 5.522,
+        "loss_start": 7.7642,
+        "ok": true,
+        "steps": 30,
+        "steps_per_s": 61.9
+      },
+      "passed": true,
+      "workload": "W1_causal_transformer_finetune"
+    },
+    {
+      "elapsed_ms": 4459.92,
+      "metrics": {
+        "images": 800,
+        "imgs_per_s": 1352.3,
+        "ok": true
+      },
+      "passed": true,
+      "workload": "W2_cudnn_vision_conv_stack"
+    },
+    {
+      "elapsed_ms": 3593.62,
+      "metrics": {
+        "admitted_before_oom_mib": 1792,
+        "ok": true,
+        "recovered_mib": 1024,
+        "virtual_total_mib": 2048
+      },
+      "passed": true,
+      "workload": "W3_sdpa_kv_cache_oom_and_recovery"
+    },
+    {
+      "elapsed_ms": 3519.97,
+      "metrics": {
+        "max_err": 0.0,
+        "ok": true,
+        "replays": 1000,
+        "replays_per_s": 46047.4
+      },
+      "passed": true,
+      "workload": "W4_cuda_graph_capture_and_replay"
+    },
+    {
+      "elapsed_ms": 8034.35,
+      "metrics": {
+        "ok": true,
+        "sigkill_reclaimed": true
+      },
+      "passed": true,
+      "workload": "W5_multiproc_shared_cap_and_sigkill_reclaim"
+    },
+    {
+      "elapsed_ms": 2867.04,
+      "metrics": {
+        "ok": true,
+        "virtual_total_mib": 1536
+      },
+      "passed": true,
+      "workload": "W6_hami_dropin_env_compat"
+    },
+    {
+      "elapsed_ms": 368.55,
+      "metrics": {
+        "commands_verified": 6,
+        "ok": true
+      },
+      "passed": true,
+      "workload": "W7_operator_cli_e2e_surface"
+    }
+  ],
+  "host": {
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "system": "Linux"
+  },
+  "passed_count": 7,
+  "shim": "/opt/open-vgpu/lib/libopenvgpu.so",
+  "timestamp_unix": 1797918368.502,
+  "total_count": 7
+}
