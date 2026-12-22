@@ -33,7 +33,7 @@
   <g font-family="-apple-system,Inter,Helvetica,Arial,sans-serif" font-size="12.2" fill="#d1fae5">
     <circle cx="370" cy="154" r="3" fill="#34d399"/><text x="382" y="158">CUDA 12.8 Dual Green Contexts (5 ns)</text>
     <circle cx="370" cy="180" r="3" fill="#34d399"/><text x="382" y="184">93% solo H100 speed during vLLM lulls</text>
-    <circle cx="370" cy="206" r="3" fill="#34d399"/><text x="382" y="210">CUDA VMM Ballooning (135.6% VRAM, 0 OOM)</text>
+    <circle cx="370" cy="206" r="3" fill="#34d399"/><text x="382" y="210">CUDA VMM (135.6% VRAM, 0 OOMs)</text>
     <circle cx="370" cy="232" r="3" fill="#34d399"/><text x="382" y="236">PyTorch Pluggable VMM Allocator</text>
     <circle cx="370" cy="258" r="3" fill="#34d399"/><text x="382" y="262">4-layer LAN/RDMA firewall + VRAM scrub</text>
     <circle cx="370" cy="284" r="3" fill="#34d399"/><text x="382" y="288">&lt;50 ms owner reclaim + 80% idle payouts</text>

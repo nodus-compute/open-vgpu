@@ -4,7 +4,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/header-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/header-light.svg" />
-    <img alt="open-vgpu" src="docs/assets/readme/header-light.svg" width="580" />
+    <img alt="open-vgpu" src="docs/assets/readme/header-light.svg" width="440" />
   </picture>
 </a>
 

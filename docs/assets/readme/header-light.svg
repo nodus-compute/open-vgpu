@@ -1,49 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 156" width="760" height="156">
-  <defs>
-    <linearGradient id="dieGradL" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="50%" stop-color="#06b6d4"/>
-      <stop offset="100%" stop-color="#6366f1"/>
-    </linearGradient>
-    <linearGradient id="wordGradL" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="68%" stop-color="#0f172a"/>
-      <stop offset="100%" stop-color="#0891b2"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Colorful Fractional GPU Silicon Die Icon -->
-  <g transform="translate(116, 22)">
-    <!-- Silicon pins -->
-    <g stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round">
-      <line x1="22" y1="2" x2="22" y2="10"/><line x1="40" y1="2" x2="40" y2="10"/><line x1="58" y1="2" x2="58" y2="10"/>
-      <line x1="22" y1="70" x2="22" y2="78"/><line x1="40" y1="70" x2="40" y2="78"/><line x1="58" y1="70" x2="58" y2="78"/>
-      <line x1="2" y1="22" x2="10" y2="22"/><line x1="2" y1="40" x2="10" y2="40"/><line x1="2" y1="58" x2="10" y2="58"/>
-      <line x1="70" y1="22" x2="78" y2="22"/><line x1="70" y1="40" x2="78" y2="40"/><line x1="70" y1="58" x2="78" y2="58"/>
-    </g>
-    <rect x="10" y="10" width="60" height="60" rx="14" fill="#ffffff" stroke="url(#dieGradL)" stroke-width="3"/>
-    <!-- 4 vibrant fractional vGPU tiles -->
-    <rect x="18" y="18" width="19" height="19" rx="5" fill="#10b981"/>
-    <rect x="43" y="18" width="19" height="19" rx="5" fill="#06b6d4"/>
-    <rect x="18" y="43" width="19" height="19" rx="5" fill="#6366f1"/>
-    <rect x="43" y="43" width="19" height="19" rx="5" fill="#f59e0b"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 124" width="640" height="124">
+  <g transform="translate(114, 18) scale(0.95)" fill="none" stroke="#111111" stroke-width="5" stroke-linecap="round">
+    <path d="M12 50H88"/>
+    <circle cx="50" cy="50" r="12"/>
   </g>
-
-  <!-- Wordmark -->
-  <text x="214" y="80" font-family="-apple-system,BlinkMacSystemFont,Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="56" font-weight="800" letter-spacing="-2.1" fill="url(#wordGradL)">open-vgpu</text>
-
-  <!-- Vibrant capability pills -->
-  <g transform="translate(134, 108)" font-family="-apple-system,BlinkMacSystemFont,Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">
-    <rect x="0" y="0" width="142" height="24" rx="12" fill="#ecfdf5" stroke="#34d399" stroke-width="1"/>
-    <circle cx="14" cy="12" r="3.5" fill="#10b981"/>
-    <text x="24" y="16" fill="#065f46">SUB-GPU SLICING</text>
-
-    <rect x="152" y="0" width="178" height="24" rx="12" fill="#eff6ff" stroke="#60a5fa" stroke-width="1"/>
-    <circle cx="166" cy="12" r="3.5" fill="#2563eb"/>
-    <text x="176" y="16" fill="#1e40af">KUBERNETES · DRA · MIG</text>
-
-    <rect x="340" y="0" width="154" height="24" rx="12" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1"/>
-    <circle cx="354" cy="12" r="3.5" fill="#7c3aed"/>
-    <text x="364" y="16" fill="#5b21b6">ZERO CUDA HEADERS</text>
-  </g>
+  <text x="218" y="76" font-family="-apple-system,BlinkMacSystemFont,Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="48" font-weight="700" letter-spacing="-1.6" fill="#111111">open-vgpu</text>
+  <text x="320" y="108" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Inter,Segoe UI,Helvetica,Arial,sans-serif" font-size="13.5" font-weight="500" letter-spacing="1.4" fill="#6b7280">BY NODUS COMPUTE</text>
 </svg>
