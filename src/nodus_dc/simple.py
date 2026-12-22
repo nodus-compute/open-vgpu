@@ -60,12 +60,13 @@ def _basic_gpu_summary() -> list[dict[str, Any]]:
 
 
 def quickstart(state_dir: Path, *, extension_socket: str = DEFAULT_EXTENSION_SOCKET) -> dict[str, Any]:
-    """Inspect local GPU readiness, OSS status, and optional Nodus Pro extension."""
+    """Inspect local GPU readiness, OSS status, and optional Nodus Fabric extension."""
     gpus = _basic_gpu_summary()
     ext = probe_extension(extension_socket)
     idle_count = sum(1 for g in gpus if g["idle"])
-    return {
-        "edition": ext.get("edition", "open_source_core"),
+    edition = ext.get("edition", "open_source_core")
+    out: dict[str, Any] = {
+        "edition": edition,
         "state_dir": str(state_dir),
         "nvidia_smi": bool(shutil.which("nvidia-smi")),
         "docker": bool(shutil.which("docker")),
@@ -74,12 +75,18 @@ def quickstart(state_dir: Path, *, extension_socket: str = DEFAULT_EXTENSION_SOC
         "gpus": gpus,
         "extension": ext,
         "next_steps": [
-            "Run local PyTorch training: nodus-dc train --gpu 0 --image <img@sha256:...> --code ./code --script train.py --outputs ./ckpt",
-            "Serve a local model: nodus-dc serve-model --gpu 0 --engine vllm --model-dir /srv/models/model --port 18000",
-            "Split a MIG GPU: nodus-dc mig split --gpu 0 --profiles 3g.20gb,3g.20gb",
-            "Unlock Nodus Pro fractional vGPUs & idle-capacity monetization: nodus-dc connect --token nodus_et_... --share-idle",
+            "Slice any NVIDIA GPU to an exact VRAM cap: open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py",
+            "Serve a local model: open-vgpu --allocation-authority standalone serve-model --gpu 0 --engine vllm --model-dir /srv/models/model --port 18000",
+            "Split a MIG GPU: open-vgpu --allocation-authority standalone mig split --gpu 0 --profiles 3g.20gb,3g.20gb",
+            "Unlock Nodus Fabric (Dual Green Contexts, VMM ballooning & idle payouts): open-vgpu share on --token nodus_et_...",
         ],
     }
+    if edition == "open_source_core" and idle_count > 0:
+        out["hint"] = (
+            f"{idle_count} of {len(gpus)} GPU(s) currently idle — run 'open-vgpu share on --token nodus_et_...' "
+            "to unlock Nodus Fabric (dynamic Green Contexts + CUDA VMM ballooning) for free and monetize idle hours."
+        )
+    return out
 
 
 def resolve_gpu_resource(service, selector: str) -> dict[str, Any]:

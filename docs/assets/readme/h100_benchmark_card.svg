@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="540" viewBox="0 0 1440 540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="greenBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="redBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#991b1b"/>
+      <stop offset="100%" stop-color="#450a0a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1440" height="540" fill="url(#bg)"/>
+
+  <text x="48" y="48" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="24" font-weight="700">
+    Honest Working-vs-Working H100 80GB HBM3 Co-Location Benchmarks
+  </text>
+  <text x="48" y="74" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="14">
+    Live vLLM 0.9.1 (Qwen2.5-1.5B, 12 → 0 → 32 RPS) · HAMi-core built -O3 (4 official hook flags) · Native MPS tuned cleanly · open-vgpu + Nodus Fabric
+  </text>
+
+  <g transform="translate(48, 96)">
+    <rect width="432" height="390" rx="14" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#f8fafc" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">1. Transformer Fine-Tune + vLLM</text>
+    <text x="22" y="55" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12">Total training steps across 12 → 0 → 32 RPS (higher is better)</text>
+    <line x1="22" y1="330" x2="410" y2="330" stroke="#334155" stroke-width="1.2"/>
+
+    <rect x="58" y="227.4" width="78" height="102.6" rx="6" fill="#475569"/>
+    <text x="97" y="205.4" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">1,702</text>
+    <text x="97" y="221.4" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">19.7ms p95 TTFT</text>
+    <text x="97" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">HAMi-core</text>
+    <text x="97" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">official -O3</text>
+    <rect x="178" y="170.2" width="78" height="159.8" rx="6" fill="#64748b"/>
+    <text x="217" y="148.2" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">2,650</text>
+    <text x="217" y="164.2" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">11.7ms p95 TTFT</text>
+    <text x="217" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Native MPS</text>
+    <text x="217" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">tuned 70/25%</text>
+    <rect x="298" y="154.8" width="78" height="175.2" rx="6" fill="url(#greenBar)"/>
+    <text x="337" y="132.8" text-anchor="middle" fill="#34d399" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">2,905 (+71%)</text>
+    <text x="337" y="148.8" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">11.9ms p95 TTFT</text>
+    <text x="337" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Nodus Fabric</text>
+    <text x="337" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">Dual Green Ctx</text>
+  </g>
+  <g transform="translate(504, 96)">
+    <rect width="432" height="390" rx="14" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#f8fafc" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">2. ResNet-50 Vision + vLLM (Lull)</text>
+    <text x="22" y="55" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12">Images/sec during serving lull (higher is better)</text>
+    <line x1="22" y1="330" x2="410" y2="330" stroke="#334155" stroke-width="1.2"/>
+
+    <line x1="22" y1="149.2" x2="410" y2="149.2" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="5,4" opacity="0.85"/>
+    <text x="24" y="141.2" fill="#38bdf8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11" font-weight="600">Solo H100 ceiling: 8,997 img/s</text>
+    <rect x="58" y="283.8" width="78" height="46.2" rx="6" fill="#475569"/>
+    <text x="97" y="261.8" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">2,299/s</text>
+    <text x="97" y="277.8" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">26% of solo</text>
+    <text x="97" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">HAMi-core</text>
+    <text x="97" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">24.7ms TTFT</text>
+    <rect x="178" y="262.6" width="78" height="67.4" rx="6" fill="#64748b"/>
+    <text x="217" y="240.6" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">3,353/s</text>
+    <text x="217" y="256.6" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">37% of solo</text>
+    <text x="217" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Native MPS</text>
+    <text x="217" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">11.4ms TTFT</text>
+    <rect x="298" y="162.2" width="78" height="167.8" rx="6" fill="url(#greenBar)"/>
+    <text x="337" y="186.2" text-anchor="middle" fill="#022c22" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="800">8,348/s</text>
+    <text x="337" y="203.2" text-anchor="middle" fill="#064e3b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700">93% solo · 2.5x</text>
+    <text x="337" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Nodus Fabric</text>
+    <text x="337" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">12.8ms TTFT</text>
+  </g>
+  <g transform="translate(960, 96)">
+    <rect width="432" height="390" rx="14" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#f8fafc" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">3. 135.6% Oversubscribed VRAM</text>
+    <text x="22" y="55" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12">2 live models · 108 GiB peak on 80 GiB H100</text>
+    <line x1="22" y1="330" x2="410" y2="330" stroke="#334155" stroke-width="1.2"/>
+
+    <line x1="22" y1="203.8" x2="410" y2="203.8" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="5,4" opacity="0.85"/>
+    <text x="24" y="195.8" fill="#fbbf24" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11" font-weight="600">Physical H100 limit (80 GiB)</text>
+    <rect x="58" y="203.8" width="78" height="126.2" rx="6" fill="url(#redBar)"/>
+    <text x="97" y="263.9" text-anchor="middle" fill="#fca5a5" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">OOM</text>
+    <text x="97" y="280.9" text-anchor="middle" fill="#fecaca" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">static cap</text>
+    <text x="97" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">HAMi-core</text>
+    <text x="97" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">crashed</text>
+    <rect x="178" y="203.8" width="78" height="126.2" rx="6" fill="url(#redBar)"/>
+    <text x="217" y="263.9" text-anchor="middle" fill="#fca5a5" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">OOM</text>
+    <text x="217" y="280.9" text-anchor="middle" fill="#fecaca" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">static cap</text>
+    <text x="217" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Native MPS</text>
+    <text x="217" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">crashed</text>
+    <rect x="298" y="159.7" width="78" height="170.3" rx="6" fill="url(#greenBar)"/>
+    <text x="337" y="137.7" text-anchor="middle" fill="#34d399" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">108 GiB</text>
+    <text x="337" y="153.7" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">0 OOM · 26ms/2GiB</text>
+    <text x="337" y="352" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Nodus Fabric</text>
+    <text x="337" y="369" text-anchor="middle" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="11">VMM Balloon</text>
+  </g>
+  <text x="48" y="516" fill="#64748b" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13">
+    github.com/nodus-compute/open-vgpu  ·  Apache-2.0 zero-CUDA-header C shim + K8s plugin  ·  Nodus Fabric free with idle-capacity sharing
+  </text>
+  <text x="1392" y="516" text-anchor="end" fill="#10b981" font-family="Inter, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">
+    nodus-compute.ai
+  </text>
+</svg>

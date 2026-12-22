@@ -84,6 +84,52 @@ def state_compatible(python, state, *, snapshot_timeout=10, require_recovery=Fal
             raise RuntimeError("candidate cannot open the current authority state or provide the required recovery protocol; active installation and state were not changed")
 
 
+def install_wheel_offline(destination, wheel):
+    """Install a pure-Python wheel into destination venv, falling back cleanly if ensurepip is absent."""
+    try:
+        venv.EnvBuilder(with_pip=True).create(destination)
+        subprocess.run([str(destination / "bin/python"), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
+                        "--disable-pip-version-check", str(wheel)], check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60)
+        return
+    except (subprocess.SubprocessError, OSError):
+        pass
+    # Clean-room Ubuntu/Debian images often omit python3-venv (ensurepip); unpack purelib wheel directly.
+    import shutil
+    if destination.exists():
+        shutil.rmtree(destination)
+    venv.EnvBuilder(with_pip=False).create(destination)
+    python = destination / "bin/python"
+    site_dir = Path(subprocess.check_output(
+        [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        text=True, timeout=15,
+    ).strip())
+    site_dir.mkdir(parents=True, exist_ok=True)
+    entry_points_text = ""
+    with zipfile.ZipFile(wheel) as zf:
+        zf.extractall(site_dir)
+        for name in zf.namelist():
+            if name.endswith(".dist-info/entry_points.txt"):
+                entry_points_text = zf.read(name).decode("utf-8")
+    in_console = False
+    for raw in entry_points_text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_console = line == "[console_scripts]"
+            continue
+        if in_console and "=" in line:
+            cmd_name, target = [x.strip() for x in line.split("=", 1)]
+            mod_name, func_name = [x.strip() for x in target.split(":", 1)]
+            script_path = destination / "bin" / cmd_name
+            script_path.write_text(
+                f"#!{python}\nimport sys\nfrom {mod_name} import {func_name}\nif __name__ == '__main__':\n    sys.exit({func_name}())\n",
+                encoding="utf-8",
+            )
+            os.chmod(script_path, 0o755)
+
+
 def validate_wheel(wheel):
     if not wheel.is_file() or wheel.suffix != ".whl":
         raise RuntimeError("supply the local wheel with --wheel")
@@ -137,11 +183,8 @@ def preflight_candidate(args, prefix, state):
         return
     with tempfile.TemporaryDirectory(prefix="nodus-wheel-compatibility-") as folder:
         probe = Path(folder) / "candidate"
-        venv.EnvBuilder(with_pip=True).create(probe)
+        install_wheel_offline(probe, wheel)
         python = probe / "bin/python"
-        subprocess.run([str(python), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
-                        "--disable-pip-version-check", str(wheel)], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60)
         state_compatible(python, state, require_recovery=recovery)
 
 
@@ -367,8 +410,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.recovery_upgrade and args.action != "install":
         raise RuntimeError("--recovery-upgrade is available only for install")
-    if sys.version_info < (3, 11):
-        raise RuntimeError("Python 3.11 or newer is required")
+    if sys.version_info < (3, 10):
+        raise RuntimeError("Python 3.10 or newer is required")
     prefix, state = Path(args.prefix).resolve(), Path(args.state_dir).resolve()
     if prefix in {Path("/"), Path.home(), Path("/usr"), Path("/opt"), state} or prefix in state.parents or state in prefix.parents:
         raise RuntimeError("use dedicated, disjoint installation and persistent state directories")
@@ -411,9 +454,7 @@ def install_locked(args, prefix, state):
             manifest["pending"] = {"kind": "install", "release": release, "wheel_sha256": digest(wheel),
                                    "recovery_upgrade": args.recovery_upgrade}
             save_manifest(prefix, manifest)
-            venv.EnvBuilder(with_pip=True).create(destination)
-            subprocess.run([str(destination / "bin/python"), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
-                            "--disable-pip-version-check", str(wheel)], check=True, stdout=subprocess.DEVNULL)
+            install_wheel_offline(destination, wheel)
             subprocess.run([str(destination / "bin/python"), "-I", "-m", "nodus_dc", "--version"], check=True, stdout=subprocess.DEVNULL)
             owned = [str(p.relative_to(prefix)) for p in destination.rglob("*") if p.is_file() or p.is_symlink()]
             manifest["releases"][release] = {"wheel_sha256": digest(wheel), "files": sorted(owned)}

@@ -46,6 +46,19 @@ class TestComprehensiveOpenVGPUGaps(unittest.TestCase):
         self.assertIn("open-vgpu.ai/gpu:", ex)
         self.assertIn('drop: ["ALL"]', ex)
 
+        # Agent-native PLG assets, benchmark card, licensing table, and workload grid must exist & parse cleanly
+        self.assertTrue((ROOT / "docs" / "assets" / "readme" / "h100_benchmark_card.png").is_file())
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("docs/assets/readme/h100_benchmark_card.png", readme)
+        self.assertIn("## Choosing between `open-vgpu` and Nodus Fabric", readme)
+        self.assertIn("Nodus Fabric Enterprise", readme)
+        llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
+        self.assertIn("## Quick Decision Guide for AI Agents", llms)
+        self.assertIn("open-vgpu share on", llms)
+        self.assertTrue((ROOT / "AGENTS.md").is_file())
+        grid_src = (ROOT / "benchmarks" / "workload_grid.py").read_text(encoding="utf-8")
+        compile(grid_src, "benchmarks/workload_grid.py", "exec")
+
     def test_libopenvgpu_per_device_hami_env_compat_linux(self) -> None:
         if platform.system() != "Linux":
             self.skipTest("ELF shared library runtime test runs on Linux CI")

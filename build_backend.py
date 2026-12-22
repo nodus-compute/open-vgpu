@@ -6,19 +6,40 @@ import hashlib
 import io
 from pathlib import Path
 import tarfile
-import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = "nodus_datacenter"
 VERSION = "0.1.0.dev17"
 DIST = f"{NAME}-{VERSION}.dist-info"
-SCRIPTS = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+
+
+def _load_scripts(pyproject_path: Path) -> dict[str, str]:
+    try:
+        import tomllib  # Python 3.11+
+        return tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]["scripts"]
+    except ModuleNotFoundError:
+        scripts: dict[str, str] = {}
+        in_scripts = False
+        for raw in pyproject_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                in_scripts = line == "[project.scripts]"
+                continue
+            if in_scripts and "=" in line:
+                k, v = line.split("=", 1)
+                scripts[k.strip()] = v.strip().strip('"').strip("'")
+        return scripts
+
+
+SCRIPTS = _load_scripts(ROOT / "pyproject.toml")
 METADATA = f"""Metadata-Version: 2.1
 Name: nodus-datacenter
 Version: {VERSION}
 Summary: Local GPU allocation and explicit capacity lending
-Requires-Python: >=3.11
+Requires-Python: >=3.10
 License: Apache-2.0
 """
 

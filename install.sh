@@ -10,19 +10,19 @@ STATE_DIR="${OPEN_VGPU_STATE_DIR:-/var/lib/nodus-dc}"
 BIN_DIR="${OPEN_VGPU_BIN_DIR:-/usr/local/bin}"
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "Error: python3 (3.11+) is required." >&2
+  echo "Error: python3 (3.10+) is required." >&2
   exit 1
 fi
 
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT INT TERM
 
-echo "Downloading nodus-gpu from github.com/$REPO..."
-curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" -o "$TMPDIR/nodus-gpu.tar.gz"
+echo "Downloading open-vgpu from github.com/$REPO..."
+curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" -o "$TMPDIR/open-vgpu.tar.gz"
 # The archive's top folder is named after the repository, which has been renamed before.
 SRC_DIR="$TMPDIR/src"
 mkdir -p "$SRC_DIR"
-tar --strip-components=1 -xzf "$TMPDIR/nodus-gpu.tar.gz" -C "$SRC_DIR"
+tar --strip-components=1 -xzf "$TMPDIR/open-vgpu.tar.gz" -C "$SRC_DIR"
 
 mkdir -p "$TMPDIR/dist"
 python3 -c "import sys; sys.path.insert(0, '$SRC_DIR'); import build_backend; print(build_backend.build_wheel('$TMPDIR/dist'))" >/dev/null

@@ -142,7 +142,8 @@ class OpenVGPUManager:
             if committed + mem_limit_mb > usable:
                 raise Error(
                     "insufficient_gpu_memory",
-                    f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable)",
+                    f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable). "
+                    "Tip: need >100% combined peak VRAM across models? Nodus Fabric adds CUDA VMM memory ballooning (open-vgpu share on).",
                     409,
                 )
             sid = f"vgpu-{uuid.uuid4().hex[:10]}"

@@ -7,7 +7,7 @@ backend-path = ["."]
 name = "nodus-datacenter"
 version = "0.1.0.dev17"
 description = "Nodus GPU: open-source GPU virtualization, local training and inference, and one-click Nodus Pro capacity sharing"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
 authors = [{name = "Nodus"}]
 dependencies = []
