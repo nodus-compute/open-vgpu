@@ -114,9 +114,13 @@ class TestOSSExtensionAndSimpleWorkflows(unittest.TestCase):
             )
             self.assertEqual(res["mode"], "Execute")
             self.assertIn("/install/nodus-pro.sh", res["install_pro_command"])
-            # The header must carry the token itself, not the literal text "$(cat ...)".
-            header = res["install_pro_command"].split(" | ")[0].replace("curl -fsSL -H", "printf %s", 1).rsplit(" ", 1)[0]
-            shown = subprocess.run(["sh", "-c", header], capture_output=True, text=True, check=True).stdout
+            self.assertIn("/install/nodusd.sh", res["install_pro_command"])
+            # TOK assignment + header expansion must evaluate cleanly even with quotes/spaces in state_dir.
+            tok_assign = res["install_pro_command"].split("; ", 1)[0]
+            shown = subprocess.run(
+                ["sh", "-c", f'{tok_assign}; printf "%s" "Authorization: Bearer $(cat "$TOK")"'],
+                capture_output=True, text=True, check=True,
+            ).stdout
             self.assertEqual(shown, "Authorization: Bearer " + Path(res["bootstrap_token_file"]).read_text().strip())
             self.assertTrue(Path(res["nodusd_env_file"]).is_file())
             self.assertEqual(os.stat(res["bridge_token_file"]).st_mode & 0o777, 0o600)

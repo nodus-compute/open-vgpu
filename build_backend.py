@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = "nodus_datacenter"
-VERSION = "0.1.0.dev17"
+VERSION = "0.3.1"
 DIST = f"{NAME}-{VERSION}.dist-info"
 
 

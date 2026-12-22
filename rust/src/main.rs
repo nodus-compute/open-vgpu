@@ -182,9 +182,12 @@ fn run_exec(args: &[String]) {
         }
     }
 
-    let Some(idx) = cmd_start else {
-        eprintln!("error: missing `-- <command...>`");
-        process::exit(2);
+    let idx = match cmd_start {
+        Some(i) => i,
+        None => {
+            eprintln!("error: missing `-- <command...>`");
+            process::exit(2);
+        }
     };
     if idx >= args.len() || mem_mb < 128 {
         eprintln!("error: specify --mem >= 128 and a command after `--`");

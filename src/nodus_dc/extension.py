@@ -126,9 +126,13 @@ def prepare_connect(
     env_path.write_text("\n".join(env_lines) + "\n")
     os.chmod(env_path, 0o600)
 
+    base_url = platform_url.rstrip("/")
+    q_tok = shlex.quote(str(bootstrap_path))
     install_cmd = (
-        f'curl -fsSL -H "Authorization: Bearer $(cat {shlex.quote(str(bootstrap_path))})" '
-        f"{platform_url.rstrip('/')}/install/nodus-pro.sh | sudo sh"
+        f'TOK={q_tok}; '
+        f'(s=$(curl -fsSL -H "Authorization: Bearer $(cat "$TOK")" {base_url}/install/nodus-pro.sh 2>/dev/null) '
+        f'&& [ -n "$s" ] && printf "%s\\n" "$s" | sudo sh) '
+        f'|| (curl -fsSL {base_url}/install/nodusd.sh | sudo sh -s -- --mode={mode.lower()} --token-file "$TOK")'
     )
     record = {
         "api_version": EXTENSION_API_VERSION,
