@@ -29,6 +29,24 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      initContainers:
+        - name: install-shim
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - install -m 0755 /opt/open-vgpu/lib/libopenvgpu.so /host-open-vgpu-lib/libopenvgpu.so.tmp && mv -f /host-open-vgpu-lib/libopenvgpu.so.tmp /host-open-vgpu-lib/libopenvgpu.so
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: open-vgpu-lib
+              mountPath: /host-open-vgpu-lib
       containers:
         - name: open-vgpu-k8s-plugin
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -58,3 +76,4 @@ spec:
         - name: open-vgpu-lib
           hostPath:
             path: /opt/open-vgpu/lib
+            type: DirectoryOrCreate

@@ -31,4 +31,5 @@ jobs:
           push: true
           tags: |
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:latest
+            ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.0

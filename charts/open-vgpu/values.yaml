@@ -1,7 +1,7 @@
 # Default values for open-vgpu Kubernetes Device Plugin.
 image:
   repository: ghcr.io/nodus-compute/open-vgpu-k8s-plugin
-  tag: "0.3.0"
+  tag: "0.3.1"
   pullPolicy: IfNotPresent
 
 # Number of virtual GPU slices advertised per physical GPU (1-16).

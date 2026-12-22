@@ -17,9 +17,24 @@ spec:
       hostPID: false
       hostNetwork: false
       priorityClassName: system-node-critical
+      initContainers:
+        - name: install-shim
+          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
+          command:
+            - /bin/sh
+            - -ec
+            - install -m 0755 /opt/open-vgpu/lib/libopenvgpu.so /host-open-vgpu-lib/libopenvgpu.so.tmp && mv -f /host-open-vgpu-lib/libopenvgpu.so.tmp /host-open-vgpu-lib/libopenvgpu.so
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: open-vgpu-lib
+              mountPath: /host-open-vgpu-lib
       containers:
         - name: open-vgpu-k8s-plugin
-          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:latest
+          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
           args:
             - "--slices-per-gpu=4"
             - "--reserve-mb=1024"
@@ -43,6 +58,7 @@ spec:
         - name: open-vgpu-lib
           hostPath:
             path: /opt/open-vgpu/lib
+            type: DirectoryOrCreate
 ---
 # Example 1: Multi-User Dev / Jupyter Notebooks (4 engineers share 1 H100/A100/RTX without OOM cascades)
 # Example 2: Multi-Model AI App Packing (LLM + Embeddings + Reranker + Whisper on 1 GPU)

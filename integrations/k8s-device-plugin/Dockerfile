@@ -4,7 +4,8 @@ WORKDIR /src
 COPY shim/ shim/
 RUN sh shim/build.sh /out
 
-FROM golang:1.23-bookworm AS go-builder
+FROM golang:1.26-bookworm AS go-builder
+ENV GOTOOLCHAIN=auto
 WORKDIR /src
 COPY integrations/k8s-device-plugin/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/open-vgpu-k8s-plugin ./cmd/open-vgpu-k8s-plugin
