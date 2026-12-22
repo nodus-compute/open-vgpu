@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 FAKE_CUDA = r"""
 #include <stddef.h>
+#include <stdint.h>
 typedef unsigned long long P;
 static P next_h = 0x100000ULL;
 static P next_id(void) { return __atomic_fetch_add(&next_h, 0x1000ULL, __ATOMIC_RELAXED); }
