@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import secrets
+import shlex
 import socket
 import time
 from pathlib import Path
@@ -126,7 +127,7 @@ def prepare_connect(
     os.chmod(env_path, 0o600)
 
     install_cmd = (
-        f"curl -fsSL -H 'Authorization: Bearer $(cat {bootstrap_path})' "
+        f'curl -fsSL -H "Authorization: Bearer $(cat {shlex.quote(str(bootstrap_path))})" '
         f"{platform_url.rstrip('/')}/install/nodus-pro.sh | sudo sh"
     )
     record = {

@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import Error
-from .model import (API_VERSION, HOLDING, LOCAL_MODES, CleanupProof, Snapshot,
+from .model import (API_VERSION, LOCAL_MODES, CleanupProof, Snapshot,
                     canonical, digest, finite_time, key, overlap)
 from .store import Store
 from . import privacy

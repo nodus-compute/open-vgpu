@@ -65,6 +65,11 @@ func main() {
 	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus HTTP bind address (e.g. :9402)")
 	flag.Parse()
 
+	// Without the shim, LD_PRELOAD is silently ignored and every container runs uncapped.
+	if _, err := os.Stat(*shimPath); err != nil {
+		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: shim not found, refusing to advertise slices:", err)
+		os.Exit(1)
+	}
 	gpus, err := discoverGPUs()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)

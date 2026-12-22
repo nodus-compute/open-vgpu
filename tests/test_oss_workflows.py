@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import socketserver
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -106,13 +107,17 @@ class TestOSSExtensionAndSimpleWorkflows(unittest.TestCase):
             with self.assertRaises(Error):
                 prepare_connect(Path(td), enrollment_token="bad_tok")
             res = prepare_connect(
-                Path(td),
+                Path(td) / "it's a dir",
                 enrollment_token="nodus_et_0123456789abcdef0123456789",
                 platform_url="https://api.nodus-compute.ai",
                 share_idle=True,
             )
             self.assertEqual(res["mode"], "Execute")
             self.assertIn("/install/nodus-pro.sh", res["install_pro_command"])
+            # The header must carry the token itself, not the literal text "$(cat ...)".
+            header = res["install_pro_command"].split(" | ")[0].replace("curl -fsSL -H", "printf %s", 1).rsplit(" ", 1)[0]
+            shown = subprocess.run(["sh", "-c", header], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(shown, "Authorization: Bearer " + Path(res["bootstrap_token_file"]).read_text().strip())
             self.assertTrue(Path(res["nodusd_env_file"]).is_file())
             self.assertEqual(os.stat(res["bridge_token_file"]).st_mode & 0o777, 0o600)
 

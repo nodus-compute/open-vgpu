@@ -1,4 +1,4 @@
-use open_vgpu_rs::ledger::{validate_slice_name, SliceLedger, SliceRecord};
+use open_vgpu_rs::ledger::{validate_host_mount_safe, validate_slice_name, SliceLedger, SliceRecord};
 use open_vgpu_rs::metrics::{serve_forever, DEFAULT_LISTEN_ADDR};
 use std::env;
 use std::process::{self, Command};
@@ -52,18 +52,18 @@ fn run_metrics(args: &[String]) {
                 i += 2;
             }
             "--gpu" if i + 1 < args.len() => {
-                gpu = args[i + 1].parse().unwrap_or(0);
+                gpu = num("--gpu", &args[i + 1]);
                 i += 2;
             }
             "--total-mb" if i + 1 < args.len() => {
-                total_mb = args[i + 1].parse().unwrap_or(24576);
+                total_mb = num("--total-mb", &args[i + 1]);
                 i += 2;
             }
             "--slices" if i + 1 < args.len() => {
-                slices = args[i + 1].parse().unwrap_or(0);
+                slices = num("--slices", &args[i + 1]);
                 i += 2;
             }
-            _ => i += 1,
+            other => die(&format!("unknown or incomplete argument {other:?}")),
         }
     }
 
@@ -102,31 +102,39 @@ fn run_cdi(args: &[String]) {
     while i < args.len() {
         match args[i].as_str() {
             "--gpu" if i + 1 < args.len() => {
-                gpu = args[i + 1].parse().unwrap_or(0);
+                gpu = num("--gpu", &args[i + 1]);
                 i += 2;
             }
             "--total-mb" if i + 1 < args.len() => {
-                total_mb = args[i + 1].parse().unwrap_or(24576);
+                total_mb = num("--total-mb", &args[i + 1]);
                 i += 2;
             }
             "--slices" if i + 1 < args.len() => {
-                slices = args[i + 1].parse().unwrap_or(4);
+                slices = num("--slices", &args[i + 1]);
                 i += 2;
             }
             "--shim" if i + 1 < args.len() => {
                 shim = args[i + 1].clone();
                 i += 2;
             }
-            _ => i += 1,
+            other => die(&format!("unknown or incomplete argument {other:?}")),
         }
     }
+    if !(1..=16).contains(&slices) {
+        die("--slices must be in [1, 16]");
+    }
+    // The path is written into JSON as is, and must not mount a forbidden host path.
+    if !shim.starts_with('/') || shim.split('/').any(|c| c == "..") || shim.contains(['"', '\\']) || shim.chars().any(char::is_control) {
+        die(&format!("unsupported characters in --shim path {shim:?}"));
+    }
+    validate_host_mount_safe(&shim).unwrap_or_else(|e| die(&e));
     let mut l = SliceLedger::new(1024);
     l.register_gpu(gpu, total_mb);
     let per = l.allocatable_mb(gpu).unwrap_or_else(|e| {
         eprintln!("error: {e}");
         process::exit(1);
-    }) / u64::from(slices.max(1));
-    for s in 0..slices.max(1) {
+    }) / u64::from(slices);
+    for s in 0..slices {
         if let Err(e) = l.create(SliceRecord {
             name: format!("gpu{gpu}-slice{s}-{per}m"),
             gpu_index: gpu,
@@ -155,11 +163,11 @@ fn run_exec(args: &[String]) {
         }
         match args[i].as_str() {
             "--mem" if i + 1 < args.len() => {
-                mem_mb = args[i + 1].parse().unwrap_or(0);
+                mem_mb = num("--mem", &args[i + 1]);
                 i += 2;
             }
             "--gpu" if i + 1 < args.len() => {
-                gpu = args[i + 1].parse().unwrap_or(0);
+                gpu = num("--gpu", &args[i + 1]);
                 i += 2;
             }
             "--name" if i + 1 < args.len() => {
@@ -170,7 +178,7 @@ fn run_exec(args: &[String]) {
                 shim = args[i + 1].clone();
                 i += 2;
             }
-            _ => i += 1,
+            other => die(&format!("unknown or incomplete argument {other:?}")),
         }
     }
 
@@ -187,6 +195,11 @@ fn run_exec(args: &[String]) {
         process::exit(2);
     }
 
+    if !std::path::Path::new(&shim).is_file() {
+        die(&format!("shim not found: {shim}"));
+    }
+    // One cap for this run's processes, private to it: the default name is shared by every run.
+    let shared = format!("/dev/shm/open-vgpu-{name}-{}.shm", process::id());
     let status = Command::new(&args[idx])
         .args(&args[idx + 1..])
         .env_remove("LD_AUDIT")
@@ -194,11 +207,23 @@ fn run_exec(args: &[String]) {
         .env("LD_PRELOAD", &shim)
         .env("VGPU_MEM_LIMIT_MB", mem_mb.to_string())
         .env("VGPU_NAME", &name)
+        // One cap per slice, not per process: every process of this slice shares one counter.
+        .env("VGPU_SHARED", &shared)
         .env("CUDA_VISIBLE_DEVICES", gpu.to_string())
         .status()
         .unwrap_or_else(|e| {
             eprintln!("error launching {:?}: {e}", args[idx]);
             process::exit(127);
         });
+    let _ = std::fs::remove_file(&shared);
     process::exit(status.code().unwrap_or(1));
+}
+
+fn die(msg: &str) -> ! {
+    eprintln!("error: {msg}");
+    process::exit(2);
+}
+
+fn num<T: std::str::FromStr>(flag: &str, v: &str) -> T {
+    v.parse().unwrap_or_else(|_| die(&format!("invalid value for {flag}: {v:?}")))
 }

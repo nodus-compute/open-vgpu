@@ -22,6 +22,7 @@ jobs:
       run_tests: ${{ steps.impact.outputs.run_tests }}
       run_go: ${{ steps.native.outputs.run_go }}
       run_rust: ${{ steps.native.outputs.run_rust }}
+      run_helm: ${{ steps.native.outputs.run_helm }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,10 +41,12 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             echo "run_go=true" >> "$GITHUB_OUTPUT"
             echo "run_rust=true" >> "$GITHUB_OUTPUT"
+            echo "run_helm=true" >> "$GITHUB_OUTPUT"
           else
             CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
             echo "$CHANGED" | grep -q '^integrations/k8s-device-plugin/' && echo "run_go=true" >> "$GITHUB_OUTPUT" || echo "run_go=false" >> "$GITHUB_OUTPUT"
             echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
+            echo "$CHANGED" | grep -qE '^(charts|deploy)/|^\.github/workflows/ci\.yml$' && echo "run_helm=true" >> "$GITHUB_OUTPUT" || echo "run_helm=false" >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -98,9 +101,42 @@ jobs:
           cargo test --verbose
           cargo build --release
 
+  lint-helm:
+    needs: scope
+    if: needs.scope.outputs.run_helm == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Helm & kubeconform
+        run: |
+          set -euo pipefail
+          BIN_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/helm-tools.XXXXXX")"
+          HELM_VERSION="v3.19.0"
+          KUBECONFORM_VERSION="v0.8.0"
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$BIN_DIR" --strip-components=1 linux-amd64/helm
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar -xz -C "$BIN_DIR" kubeconform
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+          "$BIN_DIR/helm" version
+          "$BIN_DIR/kubeconform" -v
+      - name: Lint Helm chart
+        run: helm lint --strict charts/open-vgpu
+      - name: Validate rendered Helm chart
+        run: |
+          set -o pipefail
+          helm template open-vgpu charts/open-vgpu --namespace kube-system | kubeconform -strict -summary -verbose
+      - name: Validate rendered Helm chart (non-default values)
+        run: |
+          set -o pipefail
+          helm template open-vgpu charts/open-vgpu --namespace kube-system \
+            --set slicesPerGPU=8 \
+            --set nodeSelector.accelerator=nvidia \
+            --set 'tolerations=null' | kubeconform -strict -summary
+      - name: Validate example Kubernetes manifests
+        run: kubeconform -strict -summary -verbose deploy/examples/workloads.yaml
+
   ci-ok:
     name: ci-ok
-    needs: [scope, test, test-k8s-go, test-rust]
+    needs: [scope, test, test-k8s-go, test-rust, lint-helm]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -110,7 +146,8 @@ jobs:
             "scope:${{ needs.scope.result }}:strict" \
             "test:${{ needs.test.result }}:allow-skip" \
             "test-k8s-go:${{ needs.test-k8s-go.result }}:allow-skip" \
-            "test-rust:${{ needs.test-rust.result }}:allow-skip"; do
+            "test-rust:${{ needs.test-rust.result }}:allow-skip" \
+            "lint-helm:${{ needs.lint-helm.result }}:allow-skip"; do
             name="${pair%%:*}"
             rest="${pair#*:}"
             res="${rest%%:*}"

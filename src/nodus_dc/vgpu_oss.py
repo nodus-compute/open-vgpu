@@ -5,13 +5,16 @@ Enforces hard per-device VRAM caps across all 8 CUDA allocation APIs on any NVID
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -84,17 +87,30 @@ class OpenVGPUManager:
         self.headroom_mb = headroom_mb
 
     def _load(self) -> dict[str, dict[str, Any]]:
-        if not self.ledger_path.is_file():
-            return {}
         try:
-            d = json.loads(self.ledger_path.read_text())
-            return d if isinstance(d, dict) else {}
-        except Exception:
+            data = json.loads(self.ledger_path.read_text())
+        except FileNotFoundError:
             return {}
+        except (OSError, ValueError):
+            data = None
+        # An unreadable ledger may hold live reservations, so never treat it as empty.
+        if not isinstance(data, dict) or not all(isinstance(rec, dict) for rec in data.values()):
+            raise Error("slice_ledger_unreadable", f"cannot read slice ledger {self.ledger_path}; repair it before managing slices", 503)
+        return data
+
+    @contextmanager
+    def _locked(self):
+        """Serialize ledger read-modify-write across processes sharing this state directory."""
+        with open(self.vgpu_dir / "ledger.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
 
     def _save(self, data: dict[str, dict[str, Any]]) -> None:
         tmp = self.ledger_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+        with open(tmp, "w") as f:  # durable before the rename, so a crash never leaves an empty ledger
+            f.write(json.dumps(data, indent=2, sort_keys=True))
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, self.ledger_path)
 
     @staticmethod
@@ -120,29 +136,30 @@ class OpenVGPUManager:
 
     def create(self, *, gpu_index: int, mem_limit_mb: int, name: str = "", gpu_total_mb: int | None = None) -> dict[str, Any]:
         total = gpu_total_mb if gpu_total_mb is not None else self.query_gpu_mem_mb(gpu_index)
-        committed = self.committed_mb(gpu_index)
-        usable = max(0, total - self.headroom_mb)
-        if committed + mem_limit_mb > usable:
-            raise Error(
-                "insufficient_gpu_memory",
-                f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable)",
-                409,
-            )
-        sid = f"vgpu-{uuid.uuid4().hex[:10]}"
-        sdir = self.vgpu_dir / sid
-        sdir.mkdir(parents=True, exist_ok=True)
-        rec = {
-            "slice_id": sid,
-            "name": name or sid,
-            "gpu_index": gpu_index,
-            "mem_limit_mb": mem_limit_mb,
-            "shared_path": str(sdir / "shared.shm"),
-            "state": "reserved",
-            "created_at": time.time(),
-        }
-        data = self._load()
-        data[sid] = rec
-        self._save(data)
+        with self._locked():
+            committed = self.committed_mb(gpu_index)
+            usable = max(0, total - self.headroom_mb)
+            if committed + mem_limit_mb > usable:
+                raise Error(
+                    "insufficient_gpu_memory",
+                    f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable)",
+                    409,
+                )
+            sid = f"vgpu-{uuid.uuid4().hex[:10]}"
+            sdir = self.vgpu_dir / sid
+            sdir.mkdir(parents=True, exist_ok=True)
+            rec = {
+                "slice_id": sid,
+                "name": name or sid,
+                "gpu_index": gpu_index,
+                "mem_limit_mb": mem_limit_mb,
+                "shared_path": str(sdir / "shared.shm"),
+                "state": "reserved",
+                "created_at": time.time(),
+            }
+            data = self._load()
+            data[sid] = rec
+            self._save(data)
         return rec
 
     def list_slices(self, *, active_only: bool = False) -> list[dict[str, Any]]:
@@ -153,13 +170,14 @@ class OpenVGPUManager:
         return sorted(out, key=lambda r: r.get("created_at", 0.0))
 
     def stop(self, slice_id: str) -> dict[str, Any]:
-        data = self._load()
-        if slice_id not in data:
-            raise Error("slice_not_found", f"slice {slice_id} not found", 404)
-        data[slice_id]["state"] = "stopped"
-        data[slice_id]["stopped_at"] = time.time()
-        self._save(data)
-        return data[slice_id]
+        with self._locked():
+            data = self._load()
+            if slice_id not in data:
+                raise Error("slice_not_found", f"slice {slice_id} not found", 404)
+            data[slice_id]["state"] = "stopped"
+            data[slice_id]["stopped_at"] = time.time()
+            self._save(data)
+            return data[slice_id]
 
     def run_in_slice(self, *, gpu_index: int, mem_limit_mb: int, command: list[str], gpu_total_mb: int | None = None) -> int:
         """Run a local command inside a hard-fenced open-vgpu memory slice."""
@@ -176,4 +194,7 @@ class OpenVGPUManager:
             proc = subprocess.run(command, env=env)
             return proc.returncode
         finally:
-            self.stop(rec["slice_id"])
+            try:
+                self.stop(rec["slice_id"])
+            except Error as exc:  # keep the workload's exit code; the slice stays reserved
+                print(f"warning: could not release slice {rec['slice_id']}: {exc}", file=sys.stderr)

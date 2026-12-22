@@ -10,7 +10,8 @@ slicesPerGPU: 4
 # Physical VRAM headroom reserved per GPU (MiB) to prevent driver OOM.
 reserveHeadroomMB: 1024
 
-# Host path where libopenvgpu.so is installed (mounted read-only into pods).
+# Host path where libopenvgpu.so is installed (mounted read-only into pods). Keep it inside
+# /opt/open-vgpu/lib: the plugin checks it there and refuses to start without it.
 hostShimPath: /opt/open-vgpu/lib/libopenvgpu.so
 
 # Optional nodeSelector for GPU worker nodes.

@@ -237,6 +237,7 @@ impl SliceLedger {
                 "\"LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so\"".to_string(),
                 format!("\"VGPU_MEM_LIMIT_MB={}\"", s.mem_limit_mb),
                 format!("\"VGPU_NAME={}\"", s.name),
+                format!("\"VGPU_SHARED=/dev/shm/open-vgpu-{}.shm\"", s.name),
                 format!("\"CUDA_VISIBLE_DEVICES={}\"", s.gpu_index),
                 format!("\"NVIDIA_VISIBLE_DEVICES={}\"", s.gpu_index),
             ];

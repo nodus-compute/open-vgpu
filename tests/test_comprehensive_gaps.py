@@ -73,6 +73,55 @@ print("HAMI_PER_DEVICE_OK")
         p = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
         self.assertIn("HAMI_PER_DEVICE_OK", p.stdout)
 
+    def test_libopenvgpu_env_limits_c_suite_linux(self) -> None:
+        if platform.system() != "Linux":
+            self.skipTest("ELF shared library C unit suite runs on Linux CI")
+        build_dir = ROOT / "shim" / "build"
+        so_path = build_dir / "libopenvgpu.so"
+        shim_src = ROOT / "shim" / "openvgpu.c"
+        if not so_path.is_file() or so_path.stat().st_mtime < shim_src.stat().st_mtime:
+            subprocess.run(["sh", str(ROOT / "shim" / "build.sh"), str(build_dir)], check=True)
+
+        c_src = ROOT / "shim" / "test_env_limits.c"
+        c_bin = build_dir / "test_env_limits"
+        cc = os.environ.get("CC", "gcc")
+        compile_res = subprocess.run(
+            [
+                cc,
+                "-std=gnu11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-o",
+                str(c_bin),
+                str(c_src),
+                "-ldl",
+                "-lpthread",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            compile_res.returncode,
+            0,
+            f"C test compile failed:\nstdout:\n{compile_res.stdout}\nstderr:\n{compile_res.stderr}",
+        )
+
+        run_res = subprocess.run(
+            [str(c_bin), str(so_path)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            run_res.returncode,
+            0,
+            f"C test suite failed:\nstdout:\n{run_res.stdout}\nstderr:\n{run_res.stderr}",
+        )
+        self.assertIn("0 failed", run_res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
