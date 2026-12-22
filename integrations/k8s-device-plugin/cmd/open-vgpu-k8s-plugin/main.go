@@ -62,7 +62,10 @@ func main() {
 	shimPath := flag.String("shim-path", plugin.DefaultHostShimPath, "host path to libopenvgpu.so")
 	cdiOut := flag.String("cdi-path", "/etc/cdi/open-vgpu.json", "CDI v0.6.0 output path (empty disables)")
 	sockPath := flag.String("socket", "", "Unix socket path to serve live allocation RPCs (empty prints inventory & exits)")
-	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus HTTP bind address (e.g. :9402)")
+	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus & WebUI HTTP bind address (e.g. :9402)")
+	webhookAddr := flag.String("webhook-addr", "", "optional MutatingAdmissionWebhook HTTPS bind address (e.g. :9443)")
+	tlsCert := flag.String("tls-cert", "", "TLS certificate path for -webhook-addr")
+	tlsKey := flag.String("tls-key", "", "TLS private key path for -webhook-addr")
 	flag.Parse()
 
 	// Without the shim, LD_PRELOAD is silently ignored and every container runs uncapped.
@@ -91,7 +94,7 @@ func main() {
 		}
 	}
 
-	if *sockPath == "" && *metricsAddr == "" {
+	if *sockPath == "" && *metricsAddr == "" && *webhookAddr == "" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(map[string]any{
@@ -111,6 +114,20 @@ func main() {
 			_ = ms.Close()
 		}()
 		go func() { _ = ms.ListenAndServe() }()
+	}
+	if *webhookAddr != "" {
+		ws := &http.Server{Addr: *webhookAddr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			<-ctx.Done()
+			_ = ws.Close()
+		}()
+		go func() {
+			if *tlsCert != "" && *tlsKey != "" {
+				_ = ws.ListenAndServeTLS(*tlsCert, *tlsKey)
+			} else {
+				_ = ws.ListenAndServe()
+			}
+		}()
 	}
 	if *sockPath != "" {
 		if err := srv.ServeUnix(ctx, *sockPath); err != nil {

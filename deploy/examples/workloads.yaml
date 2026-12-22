@@ -77,3 +77,39 @@ spec:
           resources:
             limits:
               open-vgpu.ai/gpu: "1"
+---
+# Example 4: Kueue / Volcano Gang-Scheduled Fractional Training Job (Drop-In HAMi Policy Compatible)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gang-fractional-finetune
+  labels:
+    kueue.x-k8s.io/queue-name: gpu-fractional-queue
+spec:
+  parallelism: 2
+  completions: 2
+  suspend: true
+  template:
+    metadata:
+      annotations:
+        scheduling.k8s.io/group-name: finetune-gang-01
+        open-vgpu.ai/scheduler-policy: binpack
+        open-vgpu.ai/gpumem: "16384"
+        open-vgpu.ai/gpucores: "50"
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: trainer
+          image: pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+          command: ["python3", "-c", "import torch; print(torch.cuda.mem_get_info())"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              open-vgpu.ai/gpu: "1"

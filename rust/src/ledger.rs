@@ -298,9 +298,13 @@ pub fn validate_host_mount_safe(path: &str) -> Result<(), String> {
     const FORBIDDEN: &[&str] = &[
         "/dev/infiniband",
         "/dev/rdma",
+        "/dev/rdma_cm",
         "/dev/mem",
         "/dev/kmem",
         "/dev/kvm",
+        "/dev/vhost",
+        "/dev/vhost-net",
+        "/dev/vhost-vsock",
         "/dev/fuse",
         "/var/run/docker.sock",
         "/run/docker.sock",

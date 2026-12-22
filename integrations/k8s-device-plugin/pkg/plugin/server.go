@@ -23,24 +23,41 @@ import (
 type Server struct {
 	mu      sync.RWMutex
 	alloc   *Allocator
+	sched   *Scheduler
 	health  map[int]bool // physical GPU index -> healthy
 	denials uint64
 }
 
-// NewServer wraps an Allocator with thread-safe live health & telemetry state.
+// NewServer wraps an Allocator with thread-safe live health, arbitrary-MB/compute scheduler, DRA & WebUI state.
 func NewServer(alloc *Allocator) *Server {
 	h := map[int]bool{}
 	for _, d := range alloc.Devices() {
 		h[d.PhysicalIndex] = true
 	}
-	return &Server{alloc: alloc, health: h}
+	cfg := alloc.Config()
+	sched, _ := NewScheduler(alloc.PhysicalGPUs(), cfg.ReserveHeadroomMB, cfg.HostShimPath)
+	return &Server{alloc: alloc, sched: sched, health: h}
+}
+
+// Scheduler returns the server's topology-aware arbitrary-MB/compute-% and gang scheduler.
+func (s *Server) Scheduler() *Scheduler {
+	return s.sched
+}
+
+func (s *Server) bumpDenials() {
+	s.mu.Lock()
+	s.denials++
+	s.mu.Unlock()
 }
 
 // SetGPUHealth marks a single physical GPU healthy or unhealthy without taking down sibling GPUs.
 func (s *Server) SetGPUHealth(gpuIndex int, healthy bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.health[gpuIndex] = healthy
+	s.mu.Unlock()
+	if s.sched != nil {
+		s.sched.SetGPUHealth(gpuIndex, healthy)
+	}
 }
 
 // SnapshotDevices returns every virtual slice with live per-GPU health applied.
@@ -87,8 +104,11 @@ func (s *Server) AllocateSafe(deviceIDs []string) (AllocationSpec, error) {
 		s.mu.Unlock()
 		return AllocationSpec{}, err
 	}
-	// Add HAMi-core drop-in env compatibility alongside native VGPU_* vars.
-	spec.Env["CUDA_DEVICE_MEMORY_LIMIT"] = spec.Env["VGPU_MEM_LIMIT_MB"] + "m"
+	// Add HAMi-core global drop-in env compatibility on single-GPU allocations;
+	// multi-GPU allocations already set exact per-ordinal CUDA_DEVICE_MEMORY_LIMIT_<0..k-1>.
+	if singleLim := spec.Env["VGPU_MEM_LIMIT_MB"]; singleLim != "" {
+		spec.Env["CUDA_DEVICE_MEMORY_LIMIT"] = singleLim + "m"
+	}
 	return spec, nil
 }
 
@@ -201,6 +221,26 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(spec)
+	})
+	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
+	mux.HandleFunc("/v1/dra/resource-slice", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"deviceClass":   BuildDRADeviceClass(),
+			"resourceSlice": s.BuildDRAResourceSlice(r.URL.Query().Get("node")),
+		})
+	})
+	mux.HandleFunc("/v1/summary", func(w http.ResponseWriter, _ *http.Request) {
+		gpus, pods := s.sched.Summary()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"gpus": gpus,
+			"pods": pods,
+		})
+	})
+	mux.HandleFunc("/ui", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(s.RenderDashboardHTML()))
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		devs := s.SnapshotDevices()

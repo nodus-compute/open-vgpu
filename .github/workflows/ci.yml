@@ -129,6 +129,7 @@ jobs:
           set -o pipefail
           helm template open-vgpu charts/open-vgpu --namespace kube-system \
             --set slicesPerGPU=8 \
+            --set webhook.enabled=true \
             --set nodeSelector.accelerator=nvidia \
             --set 'tolerations=null' | kubeconform -strict -summary
       - name: Validate example Kubernetes manifests

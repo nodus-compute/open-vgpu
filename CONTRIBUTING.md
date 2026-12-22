@@ -21,4 +21,4 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 2. Keep the open-source core dependency-free (Python 3.10+ standard library, zero-header C11, pure-`std` Rust).
 3. Run the affected test suite (`python3 tools/affected_tests.py` or full `unittest discover`) before pushing.
 4. Do not commit secrets, credentials, or host-specific paths.
-5. **Apache-2.0 Inbound = Outbound & DCO:** By submitting a pull request, you certify under the Developer Certificate of Origin (DCO 1.1) that you have the right to submit the contribution and license it under the repository's [Apache-2.0 License](LICENSE) (Section 5). Prefer signing commits with `git commit -s`.
+5. **Contributor License Agreement (`CLA.md`) & DCO:** You retain full copyright ownership of your contributions. On your first Pull Request, comment `I have read the CLA Document and I hereby sign the CLA` after reading [CLA.md](CLA.md) (see [LICENSING.md](LICENSING.md) for our Open-Core Model A guarantee that `open-vgpu` remains Apache-2.0 forever). Prefer signing commits with `git commit -s`.

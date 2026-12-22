@@ -291,6 +291,136 @@ print("GRID_JSON:" + json.dumps({{"ok": True, "commands_verified": 6}}))
             {"PYTHONPATH": str(ROOT / "src")},
         ))
 
+    # W8: Real CUDA Driver 2D/3D Arrays, Mipmapped Arrays & Unified Memory (cuMemAllocManaged)
+    results.append(_run_case(
+        "W8_cuda_arrays_3d_mipmaps_and_managed_mem",
+        r"""
+import ctypes, json, torch
+torch.cuda.init()
+cuda = ctypes.CDLL("libcuda.so.1")
+
+class ArrDesc(ctypes.Structure):
+    _fields_ = [("w", ctypes.c_size_t), ("h", ctypes.c_size_t), ("fmt", ctypes.c_uint), ("ch", ctypes.c_uint)]
+
+class Arr3DDesc(ctypes.Structure):
+    _fields_ = [("w", ctypes.c_size_t), ("h", ctypes.c_size_t), ("d", ctypes.c_size_t),
+                ("fmt", ctypes.c_uint), ("ch", ctypes.c_uint), ("flags", ctypes.c_uint)]
+
+h2d = ctypes.c_void_p()
+# 4096 x 4096 x 4ch float32 = 256 MiB under 512 MiB slice -> MUST succeed (0)
+rc = cuda.cuArrayCreate_v2(ctypes.byref(h2d), ctypes.byref(ArrDesc(4096, 4096, 0x20, 4)))
+assert rc == 0, f"256 MiB cuArrayCreate_v2 failed: {rc}"
+
+h3d = ctypes.c_void_p()
+# 512 x 512 x 128 x 4ch uint8 = 128 MiB -> MUST succeed (total 384 MiB)
+rc = cuda.cuArray3DCreate_v2(ctypes.byref(h3d), ctypes.byref(Arr3DDesc(512, 512, 128, 0x01, 4, 0)))
+assert rc == 0, f"128 MiB cuArray3DCreate_v2 failed: {rc}"
+
+hmip = ctypes.c_void_p()
+# 2048 x 2048 x 4ch float32 2-level mipmap = 64 + 16 = 80 MiB -> MUST succeed (total 464 MiB <= 512 MiB)
+rc = cuda.cuMipmappedArrayCreate(ctypes.byref(hmip), ctypes.byref(Arr3DDesc(2048, 2048, 0, 0x20, 4, 0)), ctypes.c_uint(2))
+assert rc == 0, f"80 MiB cuMipmappedArrayCreate failed: {rc}"
+
+# Another 128 MiB 3D array -> 592 MiB > 512 MiB cap -> MUST fail with CUDA_ERROR_OUT_OF_MEMORY (2)!
+hover = ctypes.c_void_p()
+rc_over = cuda.cuArray3DCreate_v2(ctypes.byref(hover), ctypes.byref(Arr3DDesc(512, 512, 128, 0x01, 4, 0)))
+assert rc_over == 2, f"expected CUDA_ERROR_OUT_OF_MEMORY (2), got {rc_over}"
+
+# Destroy all 3 arrays and verify Unified Memory (cuMemAllocManaged) of 256 MiB succeeds cleanly!
+assert cuda.cuArrayDestroy(h2d) == 0
+assert cuda.cuArrayDestroy(h3d) == 0
+assert cuda.cuMipmappedArrayDestroy(hmip) == 0
+
+dptr = ctypes.c_ulonglong()
+assert cuda.cuMemAllocManaged(ctypes.byref(dptr), ctypes.c_size_t(256 << 20), ctypes.c_uint(1)) == 0
+assert cuda.cuMemFree_v2(dptr) == 0
+print("GRID_JSON:" + json.dumps({"ok": True, "array2d_mib": 256, "array3d_mib": 128, "mipmap_mib": 80, "managed_mib": 256}))
+""",
+        {"LD_PRELOAD": shim, "VGPU_MEM_LIMIT_MB": "512"},
+    ))
+
+    # W9: PyTorch 2.x torch.compile (Inductor/Triton Codegen) + BF16 AMP Mixed Precision
+    results.append(_run_case(
+        "W9_torch_compile_triton_and_amp",
+        r"""
+import json, time, torch, torch.nn as nn
+class MLP(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(1024, 2048)
+        self.fc2 = nn.Linear(2048, 1024)
+    def forward(self, x):
+        return self.fc2(torch.nn.functional.gelu(self.fc1(x)))
+
+m = torch.compile(MLP().cuda())
+x = torch.randn(64, 1024, device="cuda")
+t0 = time.monotonic()
+with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+    for _ in range(15):
+        y = m(x)
+torch.cuda.synchronize()
+dt = time.monotonic() - t0
+assert not torch.isnan(y).any()
+print("GRID_JSON:" + json.dumps({"ok": True, "compile_iters": 15, "elapsed_s": round(dt, 3)}))
+""",
+        base_env,
+        timeout=240,
+    ))
+
+    # W10: Multi-GPU Asymmetric Per-Device Caps + Live PyTorch Distributed NCCL All-Reduce
+    if len(meta["gpus"]) >= 2:
+        env_mgpu = {
+            "LD_PRELOAD": shim,
+            "CUDA_DEVICE_MEMORY_LIMIT_0": "1536m",
+            "CUDA_DEVICE_MEMORY_LIMIT_1": "3072m",
+        }
+        results.append(_run_case(
+            "W10_multigpu_nccl_and_asymmetric_caps",
+            r"""
+import json, os, torch, torch.distributed as dist, torch.multiprocessing as mp
+
+def verify_asymmetric_caps():
+    assert torch.cuda.device_count() >= 2
+    _, tot0 = torch.cuda.mem_get_info(0)
+    _, tot1 = torch.cuda.mem_get_info(1)
+    assert tot0 == 1536 * 1024**2, f"GPU 0 expected 1536 MiB, got {tot0}"
+    assert tot1 == 3072 * 1024**2, f"GPU 1 expected 3072 MiB, got {tot1}"
+    # 2048 MiB MUST OOM on GPU 0 (1536 MiB cap) and SUCCEED on GPU 1 (3072 MiB cap)!
+    oom0 = False
+    try:
+        _ = torch.empty((512, 1024, 1024), dtype=torch.float32, device="cuda:0")
+    except torch.OutOfMemoryError:
+        oom0 = True
+    assert oom0, "GPU 0 failed to enforce 1536 MiB cap!"
+    ok1 = torch.empty((512, 1024, 1024), dtype=torch.float32, device="cuda:1")
+    assert ok1.numel() == 512 * 1024 * 1024
+    del ok1
+    torch.cuda.empty_cache()
+
+def nccl_worker(rank, port):
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    torch.cuda.set_device(rank)
+    dist.init_process_group("nccl", rank=rank, world_size=2)
+    t = torch.full((1024, 1024), float(rank + 1), device=f"cuda:{rank}", dtype=torch.float32)
+    dist.all_reduce(t, op=dist.ReduceOp.SUM)
+    torch.cuda.synchronize()
+    assert float(t[0, 0].item()) == 3.0, f"NCCL all_reduce mismatch: {t[0, 0].item()}"
+    dist.destroy_process_group()
+
+verify_asymmetric_caps()
+import socket
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+free_port = sock.getsockname()[1]
+sock.close()
+mp.spawn(nccl_worker, args=(free_port,), nprocs=2, join=True)
+print("GRID_JSON:" + json.dumps({"ok": True, "gpu0_cap_mib": 1536, "gpu1_cap_mib": 3072, "nccl_world_size": 2, "all_reduce_exact": True}))
+""",
+            env_mgpu,
+            timeout=180,
+        ))
+
     all_passed = all(r["passed"] for r in results)
     return {
         "timestamp_unix": round(time.time(), 3),

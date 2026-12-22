@@ -29,3 +29,18 @@ resources:
   limits:
     cpu: 250m
     memory: 128Mi
+
+# Default placement policy for arbitrary MB / Compute-% pods ("binpack" or "spread").
+schedulerPolicy: binpack
+
+# Optional MutatingAdmissionWebhook for arbitrary per-Pod MB / Compute-% & drop-in HAMi pods.
+webhook:
+  enabled: false
+  servicePort: 443
+  containerPort: 9443
+  caBundle: ""
+  tlsSecretName: open-vgpu-webhook-tls
+
+# Optional Kubernetes 1.32+ Dynamic Resource Allocation (DRA) DeviceClass & ResourceSlice advertisement.
+dra:
+  enabled: false

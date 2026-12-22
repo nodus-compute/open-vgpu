@@ -87,6 +87,11 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
     X(cuMemMap, "cuMemMap", 0, 0)                                                                                    \
     X(cuMemUnmap, "cuMemUnmap", 0, 0)                                                                                \
     X(cuMemRetainAllocationHandle, "cuMemRetainAllocationHandle", 0, 0)                                              \
+    X(cuArrayCreate_v2, "cuArrayCreate", 3020, 0)                                                                    \
+    X(cuArray3DCreate_v2, "cuArray3DCreate", 3020, 0)                                                                \
+    X(cuArrayDestroy, "cuArrayDestroy", 0, 0)                                                                        \
+    X(cuMipmappedArrayCreate, "cuMipmappedArrayCreate", 0, 0)                                                        \
+    X(cuMipmappedArrayDestroy, "cuMipmappedArrayDestroy", 0, 0)                                                      \
     X(cuDevicePrimaryCtxReset_v2, "cuDevicePrimaryCtxReset", 11000, 0)                                              \
     X(cuMemGetInfo_v2, "cuMemGetInfo", 3020, 0)                                                                      \
     X(cuDeviceTotalMem_v2, "cuDeviceTotalMem", 3020, 0)                                                              \
@@ -508,8 +513,125 @@ VIS CUresult cuMemRetainAllocationHandle(CUmemHandle *h, void *addr) {
     return r;
 }
 
-/* A primary context reset frees the device's ordinary allocations. VMM handles survive it (checked on a T4).
- * ponytail: also drops pointers from other contexts on the same device; track the context if that matters. */
+/* CUDA 2D/3D arrays and mipmapped arrays (textures, surfaces, and hardware video planes). */
+typedef void *CUarr;
+typedef struct { size_t width, height; unsigned format, channels; } arr_desc;
+typedef struct { size_t width, height, depth; unsigned format, channels, flags; } arr3d_desc;
+#define ARRAY_LAYERED 0x01u
+#define ARRAY_CUBEMAP 0x04u
+#define ARRAY_SPARSE 0x40u
+#define ARRAY_DEFERRED 0x80u
+#define ARRAY_HUGE (1ULL << 62)
+static struct ent *t_array[NB], *t_mipmap[NB];
+
+static uint64_t array_block_bytes(unsigned fmt, unsigned channels, unsigned *edge) {
+    *edge = 1;
+    switch (fmt) {
+    case 0x01: case 0x08: return channels;                                                     /* int8 / uint8 */
+    case 0x02: case 0x09: case 0x10: return 2ULL * channels;                                   /* int16 / uint16 / fp16 */
+    case 0x03: case 0x0a: case 0x20: return 4ULL * channels;                                   /* int32 / uint32 / fp32 */
+    case 0xc0: case 0xc1: case 0xc2: case 0xc6: case 0xc7: case 0xc8: return channels;         /* (u|s)norm8 */
+    case 0xc3: case 0xc4: case 0xc5: case 0xc9: case 0xca: case 0xcb: return 2ULL * channels;  /* (u|s)norm16 */
+    case 0x50: return 4;                                                                       /* 10-10-10-2 */
+    case 0xb0: case 0xbc: return 1;                                                            /* NV12 / Y8 luma base */
+    case 0xb1: case 0xb2: case 0xb3: case 0xb6: case 0xbd: return 2;                           /* P010/P016/NV16/YUY2/Y16 */
+    case 0x91: case 0x92: case 0x97: case 0x98: *edge = 4; return 8;                           /* BC1, BC4 (4x4 -> 8B) */
+    case 0x93: case 0x94: case 0x95: case 0x96: case 0x99: case 0x9a:
+    case 0x9b: case 0x9c: case 0x9d: case 0x9e: *edge = 4; return 16;                          /* BC2/3/5/6H/7 (4x4 -> 16B) */
+    default: return 0;
+    }
+}
+
+static uint64_t calc_array_bytes(const arr3d_desc *d, unsigned levels) {
+    if (!d || !d->width || (d->flags & (ARRAY_SPARSE | ARRAY_DEFERRED))) return 0;
+    unsigned edge = 1;
+    uint64_t unit = array_block_bytes(d->format, d->channels, &edge);
+    if (!unit) return 0;
+    size_t w = d->width, h = d->height ? d->height : 1, z = d->depth ? d->depth : 1;
+    int layered = (d->flags & (ARRAY_LAYERED | ARRAY_CUBEMAP)) != 0;
+    size_t span = w > h ? w : h;
+    if (!layered && z > span) span = z;
+    unsigned max_lv = 1;
+    while (span >>= 1) max_lv++;
+    if (!levels) levels = 1;
+    if (levels > max_lv) levels = max_lv;
+    uint64_t total = 0;
+    for (unsigned l = 0; l < levels; l++) {
+        uint64_t lw = (w >> l) ? (w >> l) : 1;
+        uint64_t lh = (h >> l) ? (h >> l) : 1;
+        uint64_t lz = layered ? z : ((z >> l) ? (z >> l) : 1);
+        lw = lw / edge + (lw % edge != 0);
+        lh = lh / edge + (lh % edge != 0);
+        uint64_t n = 0;
+        if (__builtin_mul_overflow(lw, lh, &n) || __builtin_mul_overflow(n, lz, &n) ||
+            __builtin_mul_overflow(n, unit, &n) || n > ARRAY_HUGE || total > ARRAY_HUGE - n)
+            return ARRAY_HUGE;
+        if (d->format == 0xb0 || d->format == 0xb1 || d->format == 0xb2) n += n / 2; /* 4:2:0 chroma plane */
+        total += n;
+    }
+    return total;
+}
+
+typedef CUresult (*arr_fn)(CUarr *, const arr_desc *);
+typedef CUresult (*arr3d_fn)(CUarr *, const arr3d_desc *);
+typedef CUresult (*mipmap_fn)(CUarr *, const arr3d_desc *, unsigned);
+typedef CUresult (*arr_free_fn)(CUarr);
+
+#define ARRAY_ALLOC_BODY(IDX, TBL, BYTES, HPTR, CALL)                                                                \
+    init(); NEED(IDX);                                                                                               \
+    if (!(HPTR)) return ((CALL));                                                                                    \
+    int dev_ = cur_dev(); uint64_t n_ = (BYTES);                                                                     \
+    if (n_ && !take_room(dev_, n_, F[IDX].name)) return CUDA_ERROR_OUT_OF_MEMORY;                                    \
+    CUresult r_ = (CALL);                                                                                            \
+    if (r_ != CUDA_SUCCESS) { if (n_) give_room(dev_, n_); return r_; }                                              \
+    if (n_) { pthread_mutex_lock(&mu); put(TBL, (uint64_t)(uintptr_t)(*(HPTR)), n_, dev_, 0); pthread_mutex_unlock(&mu); } \
+    return r_;
+
+VIS CUresult cuArrayCreate_v2(CUarr *h, const arr_desc *d) {
+    arr3d_desc full = {0};
+    if (d) full = (arr3d_desc){d->width, d->height, 0, d->format, d->channels, 0};
+    ARRAY_ALLOC_BODY(F_cuArrayCreate_v2, t_array, calc_array_bytes(&full, 1), h, ((arr_fn)real(F_cuArrayCreate_v2))(h, d))
+}
+
+VIS CUresult cuArray3DCreate_v2(CUarr *h, const arr3d_desc *d) {
+    ARRAY_ALLOC_BODY(F_cuArray3DCreate_v2, t_array, calc_array_bytes(d, 1), h, ((arr3d_fn)real(F_cuArray3DCreate_v2))(h, d))
+}
+
+VIS CUresult cuMipmappedArrayCreate(CUarr *h, const arr3d_desc *d, unsigned levels) {
+    ARRAY_ALLOC_BODY(F_cuMipmappedArrayCreate, t_mipmap, calc_array_bytes(d, levels), h,
+                     ((mipmap_fn)real(F_cuMipmappedArrayCreate))(h, d, levels))
+}
+
+static CUresult destroy_array_common(int idx, struct ent **tbl, CUarr h) {
+    init(); NEED(idx);
+    struct ent e;
+    pthread_mutex_lock(&mu);
+    int had = h && drop(tbl, (uint64_t)(uintptr_t)h, &e);
+    pthread_mutex_unlock(&mu);
+    CUresult r = ((arr_free_fn)real(idx))(h);
+    if (r != CUDA_SUCCESS && had) {
+        pthread_mutex_lock(&mu); put(tbl, (uint64_t)(uintptr_t)h, e.size, e.dev, 0); pthread_mutex_unlock(&mu);
+    } else if (had) {
+        give_room(e.dev, e.size);
+    }
+    return r;
+}
+
+VIS CUresult cuArrayDestroy(CUarr h) { return destroy_array_common(F_cuArrayDestroy, t_array, h); }
+VIS CUresult cuMipmappedArrayDestroy(CUarr h) { return destroy_array_common(F_cuMipmappedArrayDestroy, t_mipmap, h); }
+
+static void drop_device_entries_locked(struct ent **tbl, CUdevice dev) {
+    for (int b = 0; b < NB; b++)
+        for (struct ent **pp = &tbl[b]; *pp;) {
+            struct ent *e = *pp;
+            if (e->dev != dev) { pp = &e->next; continue; }
+            *pp = e->next;
+            give_room(dev, e->size);
+            free_ent(e);
+        }
+}
+
+/* A primary context reset frees the device's ordinary allocations and arrays. VMM handles survive it. */
 typedef CUresult (*reset_fn)(CUdevice);
 
 VIS CUresult cuDevicePrimaryCtxReset_v2(CUdevice dev) {
@@ -517,14 +639,9 @@ VIS CUresult cuDevicePrimaryCtxReset_v2(CUdevice dev) {
     CUresult r = ((reset_fn)real(F_cuDevicePrimaryCtxReset_v2))(dev);
     if (r == CUDA_SUCCESS) {
         pthread_mutex_lock(&mu);
-        for (int b = 0; b < NB; b++)
-            for (struct ent **pp = &t_ptr[b]; *pp;) {
-                struct ent *e = *pp;
-                if (e->dev != dev) { pp = &e->next; continue; }
-                *pp = e->next;
-                give_room(dev, e->size);
-                free_ent(e);
-            }
+        drop_device_entries_locked(t_ptr, dev);
+        drop_device_entries_locked(t_array, dev);
+        drop_device_entries_locked(t_mipmap, dev);
         pthread_mutex_unlock(&mu);
     }
     return r;

@@ -1,0 +1,13 @@
+{
+  "cla_version": "1.0",
+  "required_phrase": "I have read the CLA Document and I hereby sign the CLA",
+  "grandfather_before_commit": "d4e9636",
+  "grandfather_note": "Commits merged at or before d4e9636 were contributed under Apache-2.0 Section 5 prior to CLA v1.0 activation.",
+  "exempt_logins": [
+    "vk1815918",
+    "dependabot[bot]",
+    "renovate[bot]",
+    "github-actions[bot]"
+  ],
+  "signed_contributors": []
+}
