@@ -296,7 +296,7 @@ print("GRID_JSON:" + json.dumps({{"ok": True, "commands_verified": 6}}))
         "W8_cuda_arrays_3d_mipmaps_and_managed_mem",
         r"""
 import ctypes, json, torch
-torch.cuda.init()
+_ctx_anchor = torch.empty(1, device="cuda")  # binds primary CUDA context to current thread
 cuda = ctypes.CDLL("libcuda.so.1")
 
 class ArrDesc(ctypes.Structure):
@@ -377,7 +377,7 @@ print("GRID_JSON:" + json.dumps({"ok": True, "compile_iters": 15, "elapsed_s": r
         results.append(_run_case(
             "W10_multigpu_nccl_and_asymmetric_caps",
             r"""
-import json, os, torch, torch.distributed as dist, torch.multiprocessing as mp
+import json, os, socket, subprocess, sys, torch
 
 def verify_asymmetric_caps():
     assert torch.cuda.device_count() >= 2
@@ -397,24 +397,29 @@ def verify_asymmetric_caps():
     del ok1
     torch.cuda.empty_cache()
 
-def nccl_worker(rank, port):
-    os.environ["MASTER_ADDR"] = "127.0.0.1"
-    os.environ["MASTER_PORT"] = str(port)
-    torch.cuda.set_device(rank)
-    dist.init_process_group("nccl", rank=rank, world_size=2)
-    t = torch.full((1024, 1024), float(rank + 1), device=f"cuda:{rank}", dtype=torch.float32)
-    dist.all_reduce(t, op=dist.ReduceOp.SUM)
-    torch.cuda.synchronize()
-    assert float(t[0, 0].item()) == 3.0, f"NCCL all_reduce mismatch: {t[0, 0].item()}"
-    dist.destroy_process_group()
-
 verify_asymmetric_caps()
-import socket
 sock = socket.socket()
 sock.bind(("127.0.0.1", 0))
 free_port = sock.getsockname()[1]
 sock.close()
-mp.spawn(nccl_worker, args=(free_port,), nprocs=2, join=True)
+
+worker_code = '''
+import os, sys, torch, torch.distributed as dist
+rank = int(sys.argv[1])
+port = sys.argv[2]
+os.environ["MASTER_ADDR"] = "127.0.0.1"
+os.environ["MASTER_PORT"] = port
+torch.cuda.set_device(rank)
+dist.init_process_group("nccl", rank=rank, world_size=2)
+t = torch.full((1024, 1024), float(rank + 1), device=f"cuda:{rank}", dtype=torch.float32)
+dist.all_reduce(t, op=dist.ReduceOp.SUM)
+torch.cuda.synchronize()
+assert float(t[0, 0].item()) == 3.0, f"NCCL all_reduce mismatch: {t[0, 0].item()}"
+dist.destroy_process_group()
+'''
+procs = [subprocess.Popen([sys.executable, "-c", worker_code, str(r), str(free_port)]) for r in (0, 1)]
+for p in procs:
+    assert p.wait(timeout=120) == 0, f"NCCL rank exited with {p.returncode}"
 print("GRID_JSON:" + json.dumps({"ok": True, "gpu0_cap_mib": 1536, "gpu1_cap_mib": 3072, "nccl_world_size": 2, "all_reduce_exact": True}))
 """,
             env_mgpu,
