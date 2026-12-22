@@ -1,5 +1,6 @@
 // Command open-vgpu-k8s-plugin discovers NVIDIA GPUs on a Kubernetes node, syncs CDI v0.6.0
 // specs (/etc/cdi/open-vgpu.json), isolates single-GPU failures without crashing the node,
+// registers the slices with the kubelet as open-vgpu.ai/gpu (-kubelet-dir),
 // and serves Unix-socket allocation RPCs + Prometheus /metrics for Grafana.
 package main
 
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,12 +64,18 @@ func main() {
 	shimPath := flag.String("shim-path", plugin.DefaultHostShimPath, "host path to libopenvgpu.so")
 	cdiOut := flag.String("cdi-path", "/etc/cdi/open-vgpu.json", "CDI v0.6.0 output path (empty disables)")
 	sockPath := flag.String("socket", "", "Unix socket path to serve live allocation RPCs (empty prints inventory & exits)")
+	kubeletDir := flag.String("kubelet-dir", "", "kubelet device-plugin directory to register in, normally /var/lib/kubelet/device-plugins (empty disables)")
 	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus & WebUI HTTP bind address (e.g. :9402)")
 	webhookAddr := flag.String("webhook-addr", "", "optional MutatingAdmissionWebhook HTTPS bind address (e.g. :9443)")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate path for -webhook-addr")
 	tlsKey := flag.String("tls-key", "", "TLS private key path for -webhook-addr")
 	flag.Parse()
 
+	if *kubeletDir != "" && *sockPath != "" &&
+		filepath.Clean(*sockPath) == filepath.Join(*kubeletDir, plugin.KubeletSocketName) {
+		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: -socket is the path used for the kubelet gRPC API, choose another one")
+		os.Exit(1)
+	}
 	// Without the shim, LD_PRELOAD is silently ignored and every container runs uncapped.
 	if _, err := os.Stat(*shimPath); err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: shim not found, refusing to advertise slices:", err)
@@ -94,7 +102,7 @@ func main() {
 		}
 	}
 
-	if *sockPath == "" && *metricsAddr == "" && *webhookAddr == "" {
+	if *sockPath == "" && *kubeletDir == "" && *metricsAddr == "" && *webhookAddr == "" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(map[string]any{
@@ -129,6 +137,13 @@ func main() {
 			}
 		}()
 	}
+	kubeletDone := make(chan struct{})
+	go func() {
+		defer close(kubeletDone)
+		if *kubeletDir != "" {
+			_ = plugin.NewKubeletPlugin(srv, *kubeletDir).Run(ctx)
+		}
+	}()
 	if *sockPath != "" {
 		if err := srv.ServeUnix(ctx, *sockPath); err != nil {
 			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)
@@ -137,4 +152,5 @@ func main() {
 	} else {
 		<-ctx.Done()
 	}
+	<-kubeletDone // let it close and remove its socket
 }

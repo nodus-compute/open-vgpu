@@ -37,6 +37,7 @@ spec:
             - "--slices-per-gpu={{ .Values.slicesPerGPU }}"
             - "--reserve-mb={{ .Values.reserveHeadroomMB }}"
             - "--shim-path={{ .Values.hostShimPath }}"
+            - "--kubelet-dir=/var/lib/kubelet/device-plugins"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

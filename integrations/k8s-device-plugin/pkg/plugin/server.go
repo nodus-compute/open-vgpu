@@ -18,7 +18,7 @@ import (
 // Server exposes open-vgpu's production node runtime surface:
 //   1. Atomic CDI v0.6.0 spec generation (/etc/cdi/open-vgpu.json) for containerd/Docker/K8s DRA
 //   2. Per-GPU health isolation (marking a single failed GPU unhealthy without crashing the node plugin!)
-//   3. Unix-domain socket RPC API (/var/lib/kubelet/device-plugins/open-vgpu.sock) for Allocate & List
+//   3. Unix-domain socket HTTP/JSON API for Allocate & List (the kubelet gRPC API is KubeletPlugin)
 //   4. Prometheus /metrics endpoint feeding deploy/grafana/open-vgpu-dashboard.json
 type Server struct {
 	mu      sync.RWMutex
@@ -26,6 +26,7 @@ type Server struct {
 	sched   *Scheduler
 	health  map[int]bool // physical GPU index -> healthy
 	denials uint64
+	changed chan struct{} // closed and replaced whenever a GPU changes health
 }
 
 // NewServer wraps an Allocator with thread-safe live health, arbitrary-MB/compute scheduler, DRA & WebUI state.
@@ -36,7 +37,7 @@ func NewServer(alloc *Allocator) *Server {
 	}
 	cfg := alloc.Config()
 	sched, _ := NewScheduler(alloc.PhysicalGPUs(), cfg.ReserveHeadroomMB, cfg.HostShimPath)
-	return &Server{alloc: alloc, sched: sched, health: h}
+	return &Server{alloc: alloc, sched: sched, health: h, changed: make(chan struct{})}
 }
 
 // Scheduler returns the server's topology-aware arbitrary-MB/compute-% and gang scheduler.
@@ -53,11 +54,22 @@ func (s *Server) bumpDenials() {
 // SetGPUHealth marks a single physical GPU healthy or unhealthy without taking down sibling GPUs.
 func (s *Server) SetGPUHealth(gpuIndex int, healthy bool) {
 	s.mu.Lock()
-	s.health[gpuIndex] = healthy
+	if old, exists := s.health[gpuIndex]; !exists || old != healthy {
+		s.health[gpuIndex] = healthy
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
 	s.mu.Unlock()
 	if s.sched != nil {
 		s.sched.SetGPUHealth(gpuIndex, healthy)
 	}
+}
+
+// healthChanged returns a channel that is closed on the next GPU health change.
+func (s *Server) healthChanged() <-chan struct{} {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.changed
 }
 
 // SnapshotDevices returns every virtual slice with live per-GPU health applied.

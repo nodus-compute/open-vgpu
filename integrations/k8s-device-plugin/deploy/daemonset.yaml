@@ -24,6 +24,7 @@ spec:
             - "--slices-per-gpu=4"
             - "--reserve-mb=1024"
             - "--shim-path=/opt/open-vgpu/lib/libopenvgpu.so"
+            - "--kubelet-dir=/var/lib/kubelet/device-plugins"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
