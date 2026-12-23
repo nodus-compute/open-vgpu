@@ -12,9 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -146,7 +146,7 @@ class RecoveryInstallTests(unittest.TestCase):
         self.assertEqual(self.service.get(lease["id"])["state"], "quarantined")
         env = {k:v for k,v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
         check = subprocess.run([str(prefix / "current/bin/python"), "-I", "-c",
-                                "from nodus_dc.service import RECOVERY_UPGRADE_PROTOCOL; assert RECOVERY_UPGRADE_PROTOCOL == 1"], env=env)
+                                "from open_vgpu.service import RECOVERY_UPGRADE_PROTOCOL; assert RECOVERY_UPGRADE_PROTOCOL == 1"], env=env)
         self.assertEqual(check.returncode, 0)
 
 

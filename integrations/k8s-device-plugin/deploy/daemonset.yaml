@@ -19,7 +19,7 @@ spec:
       priorityClassName: system-node-critical
       initContainers:
         - name: install-shim
-          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
+          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.2
           command:
             - /bin/sh
             - -ec
@@ -34,7 +34,7 @@ spec:
               mountPath: /host-open-vgpu-lib
       containers:
         - name: open-vgpu-k8s-plugin
-          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
+          image: ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.2
           args:
             - "--slices-per-gpu=4"
             - "--reserve-mb=1024"

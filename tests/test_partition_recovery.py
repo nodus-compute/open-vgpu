@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from nodus_dc.errors import Error
-from nodus_dc.model import CleanupProof
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.errors import Error
+from open_vgpu.model import CleanupProof
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Clock
 from tests.test_configuration import ConfigurationBackend
 

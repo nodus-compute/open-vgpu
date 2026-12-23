@@ -8,10 +8,10 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from nodus_dc.errors import Error
-from nodus_dc.model import CleanupProof, Resource, Snapshot
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.errors import Error
+from open_vgpu.model import CleanupProof, Resource, Snapshot
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 
 
 def race_reserve(args):

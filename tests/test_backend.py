@@ -11,11 +11,11 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from nodus_dc.backend import LABEL, NvidiaDockerBackend, run
-from nodus_dc.errors import Error
-from nodus_dc.model import Resource, Snapshot, canonical
-from nodus_dc.partitioning import configure_mig
-from nodus_dc.sharing import validate_pool, remove_pool_volume
+from open_vgpu.backend import LABEL, NvidiaDockerBackend, run
+from open_vgpu.errors import Error
+from open_vgpu.model import Resource, Snapshot, canonical
+from open_vgpu.partitioning import configure_mig
+from open_vgpu.sharing import validate_pool, remove_pool_volume
 
 IMAGE = "example.invalid/model@sha256:" + "a" * 64
 XML = """<nvidia_smi_log><driver_version>580.test</driver_version><gpu>
@@ -67,7 +67,7 @@ class Commands:
         if args[:3] == ["docker", "image", "inspect"]:
             return "[]"
         if args[:3] == ["docker", "volume", "ls"]:
-            return "nodus-dc-1-mps"
+            return "open-vgpu-1-mps"
         if args[:3] == ["docker", "volume", "inspect"]:
             return json.dumps([{"Labels": self.volume_labels}])
         if args[:2] == ["docker", "create"]:
@@ -524,7 +524,7 @@ class BackendTests(unittest.TestCase):
                 try:
                     # Exercise one real probe without spending the production
                     # retry window on each intentionally unavailable endpoint.
-                    with patch("nodus_dc.sharing.range", return_value=range(1), create=True), patch("time.sleep"):
+                    with patch("open_vgpu.sharing.range", return_value=range(1), create=True), patch("time.sleep"):
                         if endpoint.startswith("live_"):
                             runtime = self.backend.start(lease)
                             self.assertEqual(len(runtime["client_ids"]), 2)

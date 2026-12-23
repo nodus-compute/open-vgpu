@@ -5,9 +5,9 @@ import io
 import json
 from pathlib import Path
 
-from nodus_dc.cli import main, parser, sync_connection
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.cli import main, parser, sync_connection
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 

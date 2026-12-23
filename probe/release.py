@@ -7,8 +7,8 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "ghcr.io/nodus-compute/nodus-dc-probe"
-SOURCE = "https://github.com/nodus-compute/nodus-dc"
+IMAGE = "ghcr.io/nodus-compute/open-vgpu-probe"
+SOURCE = "https://github.com/nodus-compute/open-vgpu"
 
 
 def sha(path):
@@ -37,7 +37,7 @@ def descriptor(revision, metadata, inspection):
     assert IMAGE + "@" + digest in image["RepoDigests"]
     assert image["Os"] == "linux" and image["Architecture"] == "amd64"
     config = image["Config"]
-    assert config["User"] == "65534:65534" and config["Entrypoint"] == ["/usr/local/bin/nodus-probe"]
+    assert config["User"] == "65534:65534" and config["Entrypoint"] == ["/usr/local/bin/nodus-fabricbe"]
     assert config.get("Cmd") in (None, [])
     labels = config["Labels"]
     assert labels["org.opencontainers.image.source"] == SOURCE

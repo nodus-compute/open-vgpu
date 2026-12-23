@@ -5,11 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import unittest
 
-from nodus_dc.connection import Connection
-from nodus_dc.errors import Error
-from nodus_dc.handback import SCOPES
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.connection import Connection
+from open_vgpu.errors import Error
+from open_vgpu.handback import SCOPES
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests import test_handback
 
 

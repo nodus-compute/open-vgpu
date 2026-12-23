@@ -1,4 +1,4 @@
-"""CPU unit tests for open-source nodus-dc workflows and Part 2 extension seam."""
+"""CPU unit tests for open-source open-vgpu workflows and Part 2 extension seam."""
 from __future__ import annotations
 
 import json
@@ -12,13 +12,13 @@ import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from nodus_dc.cli import main as cli_main
-from nodus_dc.errors import Error
-from nodus_dc.extension import EXTENSION_API_VERSION, prepare_connect, probe_extension
-from nodus_dc.model import CleanupProof, Resource, Snapshot
-from nodus_dc.service import Service
-from nodus_dc.simple import mig_reset, mig_split, quickstart, run_local_serve, run_local_train
-from nodus_dc.store import Store
+from open_vgpu.cli import main as cli_main
+from open_vgpu.errors import Error
+from open_vgpu.extension import EXTENSION_API_VERSION, prepare_connect, probe_extension
+from open_vgpu.model import CleanupProof, Resource, Snapshot
+from open_vgpu.service import Service
+from open_vgpu.simple import mig_reset, mig_split, quickstart, run_local_serve, run_local_train
+from open_vgpu.store import Store
 
 
 class _FakeBackend:
@@ -96,7 +96,7 @@ class TestOSSExtensionAndSimpleWorkflows(unittest.TestCase):
                 present = probe_extension(sock_path)
                 self.assertTrue(present["installed"])
                 self.assertTrue(present["healthy"])
-                self.assertEqual(present["edition"], "nodus_pro")
+                self.assertEqual(present["edition"], "nodus_fabric")
                 self.assertIn("vgpu", present["features"])
             finally:
                 srv.shutdown()
@@ -113,10 +113,10 @@ class TestOSSExtensionAndSimpleWorkflows(unittest.TestCase):
                 share_idle=True,
             )
             self.assertEqual(res["mode"], "Execute")
-            self.assertIn("/install/nodus-pro.sh", res["install_pro_command"])
-            self.assertIn("/install/nodusd.sh", res["install_pro_command"])
+            self.assertIn("/install/nodus-fabric.sh", res["install_fabric_command"])
+            self.assertIn("/install/nodusd.sh", res["install_fabric_command"])
             # TOK assignment + header expansion must evaluate cleanly even with quotes/spaces in state_dir.
-            tok_assign = res["install_pro_command"].split("; ", 1)[0]
+            tok_assign = res["install_fabric_command"].split("; ", 1)[0]
             shown = subprocess.run(
                 ["sh", "-c", f'{tok_assign}; printf "%s" "Authorization: Bearer $(cat "$TOK")"'],
                 capture_output=True, text=True, check=True,
@@ -176,13 +176,13 @@ class TestOSSExtensionAndSimpleWorkflows(unittest.TestCase):
             self.assertEqual(cli_main(["--state-dir", td, "share", "on", "--token", "nodus_et_0123456789abcdef0123456789"]), 0)
             self.assertEqual(cli_main(["--state-dir", td, "share", "status"]), 0)
             self.assertEqual(cli_main(["--state-dir", td, "share", "off"]), 0)
-            from nodus_dc.dashboard import HTML
-            self.assertIn("Nodus GPU", HTML)
-            self.assertIn("Burst to Nodus Cloud", HTML)
-            self.assertIn("Share Idle GPUs (Nodus Pro)", HTML)
+            from open_vgpu.dashboard import HTML
+            self.assertIn("open-vgpu", HTML)
+            self.assertIn("Burst Overflow", HTML)
+            self.assertIn("Share Idle GPUs (Nodus Fabric)", HTML)
             self.assertEqual(cli_main(["--state-dir", td, "slice", "create", "--gpu", "0", "--mem", "12g", "--gpu-total-mb", "40960"]), 0)
             self.assertEqual(cli_main(["--state-dir", td, "slice", "list", "--active"]), 0)
-            from nodus_dc.vgpu_oss import OpenVGPUManager
+            from open_vgpu.vgpu_oss import OpenVGPUManager
             mgr = OpenVGPUManager(Path(td))
             self.assertEqual(mgr.committed_mb(0), 12288)
             with self.assertRaises(Error):

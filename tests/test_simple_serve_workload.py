@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nodus_dc.backend import NvidiaDockerBackend
-from nodus_dc.simple import run_local_serve
+from open_vgpu.backend import NvidiaDockerBackend
+from open_vgpu.simple import run_local_serve
 
 
 class _Service:
@@ -25,7 +25,7 @@ class RunLocalServeWorkloadTests(unittest.TestCase):
         service = _Service()
         with tempfile.TemporaryDirectory() as td:
             (Path(td) / "config.json").write_text("{}\n")
-            with mock.patch("nodus_dc.simple.resolve_gpu_resource", return_value={"id": "GPU-1", "kind": "gpu"}):
+            with mock.patch("open_vgpu.simple.resolve_gpu_resource", return_value={"id": "GPU-1", "kind": "gpu"}):
                 run_local_serve(service, gpu_selector="0", engine="vllm", model_directory=td, host_port=18123)
             self.assertEqual(service.workload["ports"], [{"host": 18123, "container": 8000}])
             NvidiaDockerBackend().validate_workload(service.workload, {"mode": "exclusive_gpu"})

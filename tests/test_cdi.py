@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nodus_dc.cdi import (
+from open_vgpu.cdi import (
     CDI_KIND,
     CDI_SPEC_VERSION,
     CDISliceSpec,

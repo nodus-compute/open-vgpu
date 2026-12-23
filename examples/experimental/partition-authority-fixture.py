@@ -13,7 +13,7 @@ from pathlib import Path
 import signal
 import threading
 
-from nodus_dc.api import BridgeUnixServer
+from open_vgpu.api import BridgeUnixServer
 from tests.test_partition_authority import Partitions, A
 
 TOKEN = "synthetic-partition-contract-fixture-token-00000001"

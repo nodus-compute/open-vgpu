@@ -13,7 +13,7 @@ Container Toolkit/CDI installation. This image is Linux AMD64 only.
 ## Operator installation
 
 Use the public `cuda-probe-v1` prerelease descriptor at
-`https://github.com/nodus-compute/nodus-dc/releases/download/cuda-probe-v1/probe.json`.
+`https://github.com/nodus-compute/open-vgpu/releases/download/cuda-probe-v1/probe.json`.
 If that release is absent or its descriptor does not confirm an anonymous pull, publication is not
 complete: do not substitute a private registry credential or an unverified image.
 
@@ -22,12 +22,12 @@ Download the descriptor to a file and extract its immutable reference:
 ```sh
 curl --fail --location --proto '=https' --proto-redir '=https' \
   --output probe.json \
-  https://github.com/nodus-compute/nodus-dc/releases/download/cuda-probe-v1/probe.json
+  https://github.com/nodus-compute/open-vgpu/releases/download/cuda-probe-v1/probe.json
 PROBE_IMAGE=$(python3 - <<'PY'
 import json, re
 d = json.load(open('probe.json'))
 assert d['schemaVersion'] == 1 and d['anonymousPullVerified'] is True
-assert d['image'] == 'ghcr.io/nodus-compute/nodus-dc-probe'
+assert d['image'] == 'ghcr.io/nodus-compute/open-vgpu-probe'
 assert d['platform'] == 'linux/amd64'
 assert re.fullmatch(r'sha256:[0-9a-f]{64}', d['digest'])
 print(d['image'] + '@' + d['digest'])

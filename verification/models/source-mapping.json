@@ -1,13 +1,13 @@
 {
   "scope": "Navigation and source identity for this distribution only; no implementation refinement or hardware/payment proof. Historical reference model results retain their original source bindings.",
   "files": {
-    "src/nodus_dc/service.py": "6e576570b50e86d6fb45edd401846294bb08d07d766c55d77729fa916a1912dd",
-    "src/nodus_dc/model.py": "5632369d24aec575144808698d05ede9cd6e9df370b79a0dba4627d1c166c4ba",
-    "src/nodus_dc/store.py": "cf2122de22fc90e04f61bf693a20a60aaa08e9fbe65b94a14ab8c7d181d03e1c",
-    "src/nodus_dc/connection.py": "ed59f95ce9812596c2627d5d7c51939b1fd0272176dee18ddd7188cf33fe80ed",
-    "src/nodus_dc/handback.py": "53e379a175cf551dbc87fde7f519d53457b3e038238e51f36c1d5cf2c4fcf9fe",
-    "src/nodus_dc/recovery.py": "2949d4137ffa547a42651931f2637da08a8a13ba0bc3bdec26f6397d187d43b3",
-    "src/nodus_dc/backend.py": "d3a945da699ad03df542a104f952ad7894ca36dc874cec7f991ca86c33143c62",
+    "src/open_vgpu/service.py": "6e576570b50e86d6fb45edd401846294bb08d07d766c55d77729fa916a1912dd",
+    "src/open_vgpu/model.py": "5632369d24aec575144808698d05ede9cd6e9df370b79a0dba4627d1c166c4ba",
+    "src/open_vgpu/store.py": "cf2122de22fc90e04f61bf693a20a60aaa08e9fbe65b94a14ab8c7d181d03e1c",
+    "src/open_vgpu/connection.py": "ed59f95ce9812596c2627d5d7c51939b1fd0272176dee18ddd7188cf33fe80ed",
+    "src/open_vgpu/handback.py": "53e379a175cf551dbc87fde7f519d53457b3e038238e51f36c1d5cf2c4fcf9fe",
+    "src/open_vgpu/recovery.py": "2949d4137ffa547a42651931f2637da08a8a13ba0bc3bdec26f6397d187d43b3",
+    "src/open_vgpu/backend.py": "d3a945da699ad03df542a104f952ad7894ca36dc874cec7f991ca86c33143c62",
     "tools/install.py": "43b728d40533c89c42412a446bb5ed02429eb6cc23259a5b4e56fd8533c1a314"
   },
   "historical_reference_public_source": "a536957108a12d61bf6962fb7fe08bd6b7175375",

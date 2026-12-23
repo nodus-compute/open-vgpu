@@ -10,9 +10,9 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from nodus_dc.cli import main as cli_main
-from nodus_dc.errors import Error
-from nodus_dc.license import (
+from open_vgpu.cli import main as cli_main
+from open_vgpu.errors import Error
+from open_vgpu.license import (
     GRACE_PERIOD_SECONDS,
     LICENSE_PREFIX,
     _B,
@@ -179,8 +179,8 @@ class LicenseAndGovernanceTest(unittest.TestCase):
             self.assertTrue(any("vmm_balloon.c" in e for e in errs))
 
     def test_pr_diff_security_scanner(self) -> None:
-        clean_diff = "--- a/src/nodus_dc/vgpu_oss.py\n+++ b/src/nodus_dc/vgpu_oss.py\n+    return max(0, limit_mb)\n"
-        r_clean = pr_audit.scan_diff_text(clean_diff, ["src/nodus_dc/vgpu_oss.py"])
+        clean_diff = "--- a/src/open_vgpu/vgpu_oss.py\n+++ b/src/open_vgpu/vgpu_oss.py\n+    return max(0, limit_mb)\n"
+        r_clean = pr_audit.scan_diff_text(clean_diff, ["src/open_vgpu/vgpu_oss.py"])
         self.assertEqual(r_clean["risk_level"], "low")
         self.assertTrue(r_clean["safe_for_automated_ci"])
 

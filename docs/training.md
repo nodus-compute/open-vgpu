@@ -6,17 +6,17 @@ Preload a digest-pinned Linux image containing the required PyTorch version and 
 
 ```sh
 sudo install -d -m 0700 /srv/nodus-checkpoints/job-a
-sudo /opt/nodus-dc/current/bin/python -m nodus_dc.training \
+sudo /opt/open-vgpu/current/bin/python -m open_vgpu.training \
   --image YOUR_PRELOADED_IMAGE@sha256:EXACT_DIGEST \
   --code-directory /srv/training-code \
   --script train.py \
   --data-directory /srv/training-data \
   --output-directory /srv/nodus-checkpoints/job-a \
   -- --checkpoint-dir /outputs > train.json
-nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone reserve \
+open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone reserve \
   --resource GPU_OR_MIG_EXACT_UUID --mode hardware_partition \
   --ttl-seconds 1800 --request-key train-a
-nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone start \
+open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone start \
   RETURNED_LEASE_ID --generation RETURNED_GENERATION --workload train.json
 ```
 

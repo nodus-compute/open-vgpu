@@ -10,7 +10,7 @@ This blueprint defines how **open-vgpu** (Apache-2.0 open-source core) and **Nod
 | :--- | :--- | :--- | :--- |
 | **Data Plane (CUDA/NVML/VMM Hot Path)** | `libopenvgpu.so`, `libnvgpu.so` v3, `libnvgpu_balloon.so`, `nvgpu_scrub` | **Pure C (zero CUDA headers)** | `0.0%` launch overhead (`7.37 µs` vs `7.43 µs` native on H100), zero GC pauses, compiles in 0.5 s with plain `gcc` on any Linux box. |
 | **Control Plane & Instant CLI** | `open-vgpu-rs` (`rust/`) & future `nodus-fabricd` | **Rust** | Single ~1.5 MB static binary, `<2 ms` startup, zero Python runtime dependency, memory-safe sub-millisecond scheduling (`LithOS`-grade). |
-| **Kubernetes & Container Ecosystem** | `integrations/k8s-device-plugin/` (Go), CDI v0.6.0 (`src/nodus_dc/cdi.py`), `nodusd` (Go) | **Go** | Native Kubelet Device Plugin & CDI ecosystem fit; drop-in crash-free replacement for HAMi-core. |
+| **Kubernetes & Container Ecosystem** | `integrations/k8s-device-plugin/` (Go), CDI v0.6.0 (`src/open_vgpu/cdi.py`), `nodusd` (Go) | **Go** | Native Kubelet Device Plugin & CDI ecosystem fit; drop-in crash-free replacement for HAMi-core. |
 | **ML SDK & Benchmarks** | `open-vgpu` Python CLI, PyTorch/vLLM/SGLang harnesses | **Python** | Ergonomic for ML engineers without ever touching the CUDA execution hot path. |
 
 ---
@@ -31,7 +31,7 @@ This blueprint defines how **open-vgpu** (Apache-2.0 open-source core) and **Nod
 
 ### Phase 1 — Distribution Wedge (**SHIPPED**)
 - **Pure-C Zero-Header Virtualization (`libopenvgpu.so`):** 24/24 CUDA APIs across all 3 doors, virtualized `cuMemGetInfo` + `nvmlDeviceGetMemoryInfo` (boots vLLM v1 cleanly on A100 & H100 where Native MPS and HAMi-core both crashed!).
-- **CDI v0.6.0 & Docker Wrapper (`src/nodus_dc/cdi.py`)** + **Go Kubernetes Device Plugin (`integrations/k8s-device-plugin/`)** + **Rust Native CLI & Ledger (`rust/`)**.
+- **CDI v0.6.0 & Docker Wrapper (`src/open_vgpu/cdi.py`)** + **Go Kubernetes Device Plugin (`integrations/k8s-device-plugin/`)** + **Rust Native CLI & Ledger (`rust/`)**.
 - **4-Layer Zero-Lateral-Movement Security (`SECURITY_ARCHITECTURE.md`):** Host-owned systemd eBPF `IPAddressDeny`, per-workload `netns`/`nftables` + RDMA deny, gVisor `runsc`/`childvm` cross-org gate, and strict OCI seccomp-bpf.
 
 ### Phase 2 — Elastic Memory & Adaptive Silicon QoS (**CORE IMPLEMENTED IN `nodus-fabric`**)

@@ -1,4 +1,4 @@
-"""Ergonomic, zero-boilerplate local CLI workflows for open-source nodus-dc.
+"""Ergonomic, zero-boilerplate local CLI workflows for open-vgpu.
 
 Wraps the durable allocation authority, hardware MIG, PyTorch training, and
 vLLM/SGLang serving adapters so operators do not need to hand-write JSON files

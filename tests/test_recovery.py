@@ -5,9 +5,9 @@ import urllib.parse
 import uuid
 from unittest.mock import patch
 
-from nodus_dc.errors import Error
-from nodus_dc.handback import SCOPES, private_file
-from nodus_dc.recovery import RECOVERY_SCOPES, Recovery
+from open_vgpu.errors import Error
+from open_vgpu.handback import SCOPES, private_file
+from open_vgpu.recovery import RECOVERY_SCOPES, Recovery
 from tests import test_handback
 
 

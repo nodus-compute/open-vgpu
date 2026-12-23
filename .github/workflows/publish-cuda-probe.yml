@@ -8,14 +8,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'nodus-compute/nodus-dc' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    if: github.repository == 'nodus-compute/open-vgpu' && github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write # Create only the new probe release; existing releases are never edited.
       packages: write # The public probe package only; no platform/cloud credentials.
     env:
-      IMAGE: ghcr.io/nodus-compute/nodus-dc-probe
+      IMAGE: ghcr.io/nodus-compute/open-vgpu-probe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

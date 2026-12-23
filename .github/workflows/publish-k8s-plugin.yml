@@ -33,6 +33,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:latest
+            ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.2
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.0
       - name: Package & push OCI Helm Chart to ghcr.io/nodus-compute/charts/open-vgpu

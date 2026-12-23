@@ -43,7 +43,7 @@ def validate_pool(backend, workload, lease):
 
 
 def volume_name(lease):
-    return f"nodus-dc-{lease['generation']}-mps"
+    return f"open-vgpu-{lease['generation']}-mps"
 
 
 def _labels(lease):

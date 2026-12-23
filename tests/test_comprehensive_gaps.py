@@ -21,7 +21,7 @@ class TestComprehensiveOpenVGPUGaps(unittest.TestCase):
     def test_helm_chart_grafana_and_k8s_examples_are_valid_and_hardened(self) -> None:
         chart = (ROOT / "charts" / "open-vgpu" / "Chart.yaml").read_text(encoding="utf-8")
         self.assertIn("name: open-vgpu", chart)
-        self.assertIn("version: 0.3.1", chart)
+        self.assertIn("version: 0.3.2", chart)
 
         ds = (ROOT / "charts" / "open-vgpu" / "templates" / "daemonset.yaml").read_text(encoding="utf-8")
         self.assertIn("allowPrivilegeEscalation: false", ds)

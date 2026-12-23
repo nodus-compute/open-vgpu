@@ -1,8 +1,8 @@
 import copy
 import unittest
 
-from nodus_dc.kubernetes import MODEL_REVISION, render
-from nodus_dc.serving import PROFILES, ServingError
+from open_vgpu.kubernetes import MODEL_REVISION, render
+from open_vgpu.serving import PROFILES, ServingError
 
 
 class KubernetesContractTest(unittest.TestCase):

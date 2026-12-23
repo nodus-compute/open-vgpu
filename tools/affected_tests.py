@@ -97,7 +97,7 @@ def changed_files(base: str) -> list[str]:
     return [line.strip() for line in p.stdout.splitlines() if line.strip()]
 
 
-def select_tests(files: list[str], *, pkg_name: str = "nodus_dc") -> dict:
+def select_tests(files: list[str], *, pkg_name: str = "open_vgpu") -> dict:
     rev, src_mods, test_mods = build_reverse_graph(ROOT / "src", ROOT / "tests", pkg_name)
     all_tests = sorted(test_mods.keys())
     if not files:

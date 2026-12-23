@@ -18,14 +18,14 @@ The module is implemented and locally contract-tested. Strict server-side dry-ru
 - A CNI that enforces NetworkPolicy. The generated policy requests denial of ingress and egress for the Pod. Other policies are additive; check their combined effect. Kubernetes port-forward provides the operator's local control path. No Service, Ingress, NodePort or LoadBalancer is created. Keep port-forward bound to loopback because engine developer lifecycle endpoints are privileged.
 - A model volume readable by UID/GID 1000, writable scratch space, and enough CPU/RAM. The manifests use a read-only root filesystem, drop capabilities, disable service-account token mounting, and run as non-root. These settings need runtime qualification with the exact images; they are not an untrusted multitenancy security claim.
 
-The engine images are immutable Linux/amd64 digests from the same versioned profiles as `nodus_dc.serving`: vLLM 0.30.0 and SGLang 0.5.23. They are qualification candidates. The Kubernetes path reuses the exact engine command builder, offline Hugging Face settings, BF16, eager execution, single tensor parallel worker and sleep/memory-saver configuration. Cache writes go to `/tmp`; the model volume is mounted read-only at `/models`. Image pull is performed by the cluster if needed and is distinct from workload egress. For disconnected installations, preload the exact image digest on the target nodes through the operator's image distribution process.
+The engine images are immutable Linux/amd64 digests from the same versioned profiles as `open_vgpu.serving`: vLLM 0.30.0 and SGLang 0.5.23. They are qualification candidates. The Kubernetes path reuses the exact engine command builder, offline Hugging Face settings, BF16, eager execution, single tensor parallel worker and sleep/memory-saver configuration. Cache writes go to `/tmp`; the model volume is mounted read-only at `/models`. Image pull is performed by the cluster if needed and is distinct from workload egress. For disconnected installations, preload the exact image digest on the target nodes through the operator's image distribution process.
 
 ## Render and deploy through the existing allocator
 
 With the package installed, render JSON accepted by kubectl. Supply the SHA-256 of the prepared model file manifest; do not copy a placeholder into a production deployment.
 
 ```sh
-python -m nodus_dc.kubernetes render \
+python -m open_vgpu.kubernetes render \
   --engine vllm --version 0.30.0 \
   --name nodus-vllm --namespace gpu-serving --model-pvc qwen-pinned \
   --model-manifest-sha256 "$MODEL_MANIFEST_SHA256" \

@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nodus_dc.api import BridgeUnixServer, Server
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.api import BridgeUnixServer, Server
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_api import UnixHTTPConnection
 from tests.test_authority import Backend, Clock
 
@@ -92,7 +92,7 @@ class PrivateSocketTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch("nodus_dc.api._peer_uid", return_value=os.geteuid()+1):
+            with patch("open_vgpu.api._peer_uid", return_value=os.geteuid()+1):
                 connection = UnixHTTPConnection(server.path)
                 with self.assertRaises((ConnectionError, OSError, http.client.HTTPException)):
                     connection.request("POST", "/v1/bridge/status", "{}", {"Authorization": "Bearer "+self.token})

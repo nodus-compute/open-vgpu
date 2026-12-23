@@ -1,8 +1,8 @@
-"""Submit and monitor jobs on the Nodus platform directly from open-source Nodus GPU.
+"""Submit and monitor jobs on the Nodus platform directly from open-vgpu.
 
-Lets teams running open-source Nodus GPU locally burst overflow training or inference
-jobs to Nodus Cloud from the same CLI, and flip idle-capacity sharing on/off with one
-command (`nodus-gpu share on --token nodus_et_...`).
+Lets teams running open-vgpu locally burst overflow training or inference
+jobs to Nodus from the same CLI, and flip idle-capacity sharing on/off with one
+command (`open-vgpu share on --token nodus_et_...`).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class PlatformClient:
-    """Zero-dependency HTTPS client for submitting jobs to Nodus from local nodus-gpu."""
+    """Zero-dependency HTTPS client for submitting jobs to Nodus from local open-vgpu."""
 
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir)
@@ -57,7 +57,7 @@ class PlatformClient:
 
     def _load_auth(self) -> dict[str, Any]:
         if not self.auth_path.is_file():
-            raise Error("not_logged_in", "run `nodus-gpu login --api-key <key>` first", 401)
+            raise Error("not_logged_in", "run `open-vgpu login --api-key <key>` first", 401)
         return json.loads(self.auth_path.read_text())
 
     def build_job_manifest(
@@ -158,7 +158,7 @@ class PlatformClient:
         platform_url: str = DEFAULT_API_URL,
         extension_socket: str = DEFAULT_EXTENSION_SOCKET,
     ) -> dict[str, Any]:
-        """One-command switch to turn ON idle-capacity demand routing via Nodus Pro."""
+        """One-command switch to turn ON idle-capacity demand routing via Nodus Fabric."""
         handoff = None
         if enrollment_token:
             handoff = prepare_connect(
@@ -177,8 +177,8 @@ class PlatformClient:
         state = {
             "sharing_enabled": True,
             "updated_at": time.time(),
-            "pro_installed": bool(ext.get("installed")),
-            "pro_healthy": bool(ext.get("healthy")),
+            "fabric_installed": bool(ext.get("installed")),
+            "fabric_healthy": bool(ext.get("healthy")),
             "connect": handoff or json.loads((self.state_dir / "connect.json").read_text()),
         }
         tmp = self.share_path.with_suffix(".tmp")

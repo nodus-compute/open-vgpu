@@ -1,18 +1,18 @@
 #!/bin/sh
-# One-line installer for open-source nodus-dc (Part 1: Local GPU Core).
-# Installs into /opt/nodus-dc and links /usr/local/bin/nodus-dc on PATH.
+# Local checkout installer for open-vgpu (Apache-2.0 Open-Source Core).
+# Installs into /opt/open-vgpu and links /usr/local/bin/open-vgpu on PATH.
 set -eu
 
-PREFIX="${NODUS_DC_PREFIX:-/opt/nodus-dc}"
-STATE_DIR="${NODUS_DC_STATE_DIR:-/var/lib/nodus-dc}"
+PREFIX="${OPEN_VGPU_PREFIX:-/opt/open-vgpu}"
+STATE_DIR="${OPEN_VGPU_STATE_DIR:-/var/lib/open-vgpu}"
 WHEEL="${1:-}"
 
 if [ -z "$WHEEL" ]; then
   HERE=$(cd "$(dirname "$0")/.." && pwd)
-  echo "Building nodus-dc wheel from $HERE..."
+  echo "Building open-vgpu wheel from $HERE..."
   mkdir -p "$HERE/dist"
-  python3 -c "import pathlib, sys; sys.path.insert(0, '$HERE'); import build_backend; print(build_backend.build_wheel('$HERE/dist'))" >/dev/null
-  WHEEL=$(ls -t "$HERE"/dist/nodus_datacenter-*.whl | head -n 1)
+  python3 -c "import sys; sys.path.insert(0, '$HERE'); import build_backend; print(build_backend.build_wheel('$HERE/dist'))" >/dev/null
+  WHEEL=$(ls -t "$HERE"/dist/open_vgpu-*.whl | head -n 1)
 fi
 
 if [ ! -f "$WHEEL" ]; then
@@ -25,7 +25,7 @@ python3 "$(dirname "$0")/../tools/install.py" install \
   --prefix "$PREFIX" \
   --state-dir "$STATE_DIR"
 
-ln -sf "$PREFIX/current/bin/nodus-dc" /usr/local/bin/nodus-dc
-ln -sf "$PREFIX/current/bin/nodus-gpu" /usr/local/bin/nodus-gpu
-echo "Installed Nodus GPU (Open Source Core) -> /usr/local/bin/nodus-gpu (alias: nodus-dc)"
-echo "Run: nodus-gpu quickstart"
+ln -sf "$PREFIX/current/bin/open-vgpu" /usr/local/bin/open-vgpu
+ln -sf "$PREFIX/current/bin/vgpu" /usr/local/bin/vgpu
+echo "Installed open-vgpu -> /usr/local/bin/open-vgpu (alias: vgpu)"
+echo "Run: open-vgpu quickstart"

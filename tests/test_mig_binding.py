@@ -6,11 +6,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from nodus_dc.errors import Error
-from nodus_dc.mig_binding import LinuxDevices, observe, observe_lease
-from nodus_dc.model import Resource, Snapshot
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.errors import Error
+from open_vgpu.mig_binding import LinuxDevices, observe, observe_lease
+from open_vgpu.model import Resource, Snapshot
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 
 
 BOOT = "01234567-0123-0123-0123-0123456789ab"
@@ -225,7 +225,7 @@ class BindingTests(unittest.TestCase):
             lease = service.reserve(resources=["MIG-aaaa"], mode="hardware_partition",
                                     expires_at=1001, request_key="binding-expiry")
             self.backend.after_read = lambda: now.__setitem__(0, 1002)
-            with patch("nodus_dc.mig_binding.LinuxDevices", return_value=self.devices):
+            with patch("open_vgpu.mig_binding.LinuxDevices", return_value=self.devices):
                 with self.assertRaises(Error) as caught:
                     service.partition_binding(lease["id"], generation=lease["generation"])
             self.assertEqual(caught.exception.code, "lease_expired")

@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from nodus_dc.errors import Error
-from nodus_dc.vgpu_oss import OpenVGPUManager
+from open_vgpu.errors import Error
+from open_vgpu.vgpu_oss import OpenVGPUManager
 
 # 24 GiB GPU with 512 MiB headroom: exactly one 12 GiB slice fits.
 SLICE = {"gpu_index": 0, "mem_limit_mb": 12288, "gpu_total_mb": 24576}

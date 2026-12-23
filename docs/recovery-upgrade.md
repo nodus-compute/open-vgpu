@@ -11,10 +11,10 @@ compatible recovery-capable wheel while **every held lease is quarantined,
 local and non-native**:
 
 ```sh
-sudo systemctl stop nodus-dc.service
+sudo systemctl stop open-vgpu.service
 sudo python3 tools/install.py install \
-  --wheel /secure/nodus_datacenter-CANDIDATE-py3-none-any.whl \
-  --prefix /opt/nodus-dc --state-dir /var/lib/nodus-dc \
+  --wheel /secure/open_vgpu-CANDIDATE-py3-none-any.whl \
+  --prefix /opt/open-vgpu --state-dir /var/lib/open-vgpu \
   --recovery-upgrade
 ```
 
@@ -34,8 +34,8 @@ interface. A package or daemon restart is insufficient. Then invoke recovery
 with the **original** lease identity and generation:
 
 ```sh
-sudo /opt/nodus-dc/current/bin/nodus-dc \
-  --state-dir /var/lib/nodus-dc --allocation-authority standalone \
+sudo /opt/open-vgpu/current/bin/open-vgpu \
+  --state-dir /var/lib/open-vgpu --allocation-authority standalone \
   recover ORIGINAL_LEASE_ID --generation ORIGINAL_GENERATION \
   --request-key RECOVERY_REQUEST_ID
 ```

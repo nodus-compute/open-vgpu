@@ -1,9 +1,9 @@
-"""Open-Core extension seam for discovering and connecting Nodus Pro runtime.
+"""Open-Core extension seam for discovering and connecting the Nodus Fabric runtime.
 
 This open-source module contains no proprietary virtualization code. It defines
 the local Unix-socket discovery contract (`nodus.extension.v1`) and prepares
 local BYOC enrollment handoff credentials so operators can optionally install
-the proprietary Nodus Pro runtime (`nodus-vgpu-pro` + `nodusd`).
+the Nodus Fabric runtime (`nodus-fabric` + `nodusd`).
 """
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from urllib.parse import urlparse
 from .errors import Error
 
 EXTENSION_API_VERSION = "nodus.extension.v1"
-DEFAULT_EXTENSION_SOCKET = "/run/nodus-dc/extension.sock"
-DEFAULT_BRIDGE_SOCKET = "/run/nodus-dc/bridge.sock"
+DEFAULT_EXTENSION_SOCKET = "/run/open-vgpu/extension.sock"
+DEFAULT_BRIDGE_SOCKET = "/run/open-vgpu/bridge.sock"
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -38,7 +38,7 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
 
 
 def probe_extension(socket_path: str = DEFAULT_EXTENSION_SOCKET, *, timeout: float = 1.0) -> dict[str, Any]:
-    """Query the optional Part 2 proprietary runtime extension over Unix socket."""
+    """Query the optional Nodus Fabric runtime extension over Unix socket."""
     path = Path(socket_path)
     if not path.exists():
         return {
@@ -46,8 +46,8 @@ def probe_extension(socket_path: str = DEFAULT_EXTENSION_SOCKET, *, timeout: flo
             "installed": False,
             "edition": "open_source_core",
             "socket": socket_path,
-            "capabilities": ["inventory", "exclusive_gpu", "hardware_mig", "local_training", "local_serving"],
-            "upgrade_hint": "Run `nodus-dc connect --token nodus_et_...` to install Nodus Pro virtualization and connect idle capacity to Nodus.",
+            "capabilities": ["inventory", "software_vgpu_slicing", "exclusive_gpu", "hardware_mig", "local_training", "local_serving"],
+            "upgrade_hint": "Run `open-vgpu share on --token nodus_et_...` to unlock Nodus Fabric and connect idle capacity to Nodus.",
         }
     conn = _UnixHTTPConnection(socket_path, timeout=timeout)
     try:
@@ -59,7 +59,7 @@ def probe_extension(socket_path: str = DEFAULT_EXTENSION_SOCKET, *, timeout: flo
                 "api_version": EXTENSION_API_VERSION,
                 "installed": True,
                 "healthy": False,
-                "edition": "nodus_pro",
+                "edition": "nodus_fabric",
                 "socket": socket_path,
                 "status_code": resp.status,
             }
@@ -68,7 +68,7 @@ def probe_extension(socket_path: str = DEFAULT_EXTENSION_SOCKET, *, timeout: flo
             "api_version": EXTENSION_API_VERSION,
             "installed": True,
             "healthy": True,
-            "edition": "nodus_pro",
+            "edition": "nodus_fabric",
             "socket": socket_path,
             **data,
         }
@@ -77,7 +77,7 @@ def probe_extension(socket_path: str = DEFAULT_EXTENSION_SOCKET, *, timeout: flo
             "api_version": EXTENSION_API_VERSION,
             "installed": True,
             "healthy": False,
-            "edition": "nodus_pro",
+            "edition": "nodus_fabric",
             "socket": socket_path,
             "error": str(exc),
         }
@@ -93,7 +93,7 @@ def prepare_connect(
     share_idle: bool = False,
     bridge_socket: str = DEFAULT_BRIDGE_SOCKET,
 ) -> dict[str, Any]:
-    """Prepare local BYOC bridge config and return the Part 2 Nodus Pro install command."""
+    """Prepare local BYOC bridge config and return the Nodus Fabric install command."""
     tok = enrollment_token.strip()
     if not tok.startswith("nodus_et_") or len(tok) < 20:
         raise Error("invalid_enrollment_token", "enrollment token must start with 'nodus_et_' (from console.nodus-compute.ai)", 400)
@@ -130,7 +130,7 @@ def prepare_connect(
     q_tok = shlex.quote(str(bootstrap_path))
     install_cmd = (
         f'TOK={q_tok}; '
-        f'(s=$(curl -fsSL -H "Authorization: Bearer $(cat "$TOK")" {base_url}/install/nodus-pro.sh 2>/dev/null) '
+        f'(s=$(curl -fsSL -H "Authorization: Bearer $(cat "$TOK")" {base_url}/install/nodus-fabric.sh 2>/dev/null) '
         f'&& [ -n "$s" ] && printf "%s\\n" "$s" | sudo sh) '
         f'|| (curl -fsSL {base_url}/install/nodusd.sh | sudo sh -s -- --mode={mode.lower()} --token-file "$TOK")'
     )
@@ -145,7 +145,7 @@ def prepare_connect(
         "bootstrap_token_file": str(bootstrap_path),
         "nodusd_env_file": str(env_path),
         "console_url": "https://data-center.nodus-compute.ai",
-        "install_pro_command": install_cmd,
+        "install_fabric_command": install_cmd,
     }
     tmp = handoff_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(record, indent=2, sort_keys=True))

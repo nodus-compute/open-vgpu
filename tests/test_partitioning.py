@@ -3,9 +3,9 @@ import copy
 import unittest
 from dataclasses import replace
 
-from nodus_dc.errors import Error
-from nodus_dc.model import Resource, Snapshot
-from nodus_dc.partitioning import configure_mig, validate_plan
+from open_vgpu.errors import Error
+from open_vgpu.model import Resource, Snapshot
+from open_vgpu.partitioning import configure_mig, validate_plan
 
 GPU = "GPU-aaaa"
 OTHER = "GPU-bbbb"

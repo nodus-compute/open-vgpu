@@ -13,10 +13,10 @@ import tempfile
 import time
 import unittest
 
-from nodus_dc import __version__
-from nodus_dc.authority_fence import AuthorityFence
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu import __version__
+from open_vgpu.authority_fence import AuthorityFence
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +63,7 @@ class DistributionTests(unittest.TestCase):
                 held = service.reserve(resources=["GPU-aaaa"], mode="exclusive_gpu",
                                        expires_at=1100, request_key="schema4-held")
                 if schema == "5":
-                    from nodus_dc.partition_policy import PartitionPolicy
+                    from open_vgpu.partition_policy import PartitionPolicy
                     from tests.test_partition_policy import grant, NODE
                     from tests.test_mig_binding import BOOT
                     policy=PartitionPolicy(service,identity=lambda:{"node_id":NODE,"host_epoch":0},
@@ -148,7 +148,7 @@ class DistributionTests(unittest.TestCase):
             current = json.loads(result.stdout)["release"]
             environment = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
             def status():
-                return subprocess.run([str(prefix / "current/bin/nodus-dc"), "--state-dir", str(state), "status"],
+                return subprocess.run([str(prefix / "current/bin/open-vgpu"), "--state-dir", str(state), "status"],
                                       capture_output=True, text=True, env=environment, cwd=base)
             self.assertEqual(status().returncode, 0)
             self.assertEqual(install("activate", "--release", legacy_sha[:20]).returncode, 0)
@@ -201,7 +201,7 @@ class DistributionTests(unittest.TestCase):
             prefix, state = base / "install", base / "state"
             environment = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
             def installed_version():
-                return subprocess.check_output([str(prefix / "current/bin/nodus-dc"), "--version"],
+                return subprocess.check_output([str(prefix / "current/bin/open-vgpu"), "--version"],
                                                text=True, env=environment, cwd=base).strip()
             command = [sys.executable, str(ROOT / "tools/install.py")]
             common = ["--prefix", str(prefix), "--state-dir", str(state)]
@@ -215,7 +215,7 @@ class DistributionTests(unittest.TestCase):
             lease = service.reserve(resources=["GPU-aaaa"], mode="exclusive_gpu", expires_at=1100, request_key="install-test")
             refused = subprocess.run([*command, "uninstall", *common], capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
-            self.assertTrue((prefix / "current/bin/nodus-dc").exists())
+            self.assertTrue((prefix / "current/bin/open-vgpu").exists())
             service.release(lease["id"], generation=lease["generation"], request_key="clean")
             # Build a declared test-only successor and verify actual executable
             # upgrade followed by rollback to the original installed release.
@@ -223,7 +223,7 @@ class DistributionTests(unittest.TestCase):
             shutil.copytree(ROOT / "src", successor / "src", ignore=shutil.ignore_patterns("__pycache__"))
             for name in ("LICENSE", "PROVENANCE.json"):
                 shutil.copy2(ROOT / name, successor / name)
-            init = successor / "src/nodus_dc/__init__.py"
+            init = successor / "src/open_vgpu/__init__.py"
             init.write_text(init.read_text().replace(__version__, "0.1.0.dev999"))
             builder.ROOT = successor
             builder.VERSION = "0.1.0.dev999"

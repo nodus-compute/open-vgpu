@@ -317,7 +317,7 @@ class NvidiaDockerBackend:
     def partition_fence_path(self):
         if self.allocation_authority != "standalone":
             return None
-        return Path("/var/lib/nodus-dc-authority/fence.json")
+        return Path("/var/lib/open-vgpu-authority/fence.json")
 
     def bind_authority(self, state_path):
         """Prevent accidentally starting competing databases on the same host.
@@ -327,7 +327,7 @@ class NvidiaDockerBackend:
         """
         if self.allocation_authority != "standalone":
             return None
-        registry = Path("/var/lib/nodus-dc")
+        registry = Path("/var/lib/open-vgpu")
         registry.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock = registry / "physical-host.lock"
         import fcntl
@@ -440,7 +440,7 @@ class NvidiaDockerBackend:
             limit_args = docker_arguments(limits, workload)
         else:
             limit_args = ["--tmpfs", "/tmp:rw,exec,nosuid,size=8g", "--shm-size", str(workload.get("shm_bytes", 1024**3))]
-        args = ["docker", "create", "--name", f"nodus-dc-{lease['generation']}{suffix}", "--init", "--read-only",
+        args = ["docker", "create", "--name", f"open-vgpu-{lease['generation']}{suffix}", "--init", "--read-only",
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges", *limit_args,
                 "--label", LABEL + ".lease=" + lease["id"],
                 "--label", LABEL + ".generation=" + str(lease["generation"]),

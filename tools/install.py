@@ -28,10 +28,14 @@ def digest(path):
 COMPATIBILITY_PROBE = """
 import json, sys
 try:
-    from nodus_dc.store import Store
+    try:
+        from open_vgpu.store import Store
+        from open_vgpu import service
+    except ModuleNotFoundError:
+        from nodus_dc.store import Store
+        from nodus_dc import service
     Store(sys.argv[1])
     if sys.argv[2] == 'recovery':
-        from nodus_dc import service
         protocol = getattr(service, 'RECOVERY_UPGRADE_PROTOCOL', None)
         if type(protocol) is not int or protocol != 1:
             raise RuntimeError('candidate lacks recovery-upgrade protocol')
@@ -147,7 +151,7 @@ def read_manifest(prefix, state):
     if not marker.exists():
         return None
     manifest = json.loads(marker.read_text())
-    if manifest.get("product") != "nodus-datacenter" or manifest.get("state_dir") != str(state):
+    if manifest.get("product") not in {"open-vgpu", "nodus-datacenter"} or manifest.get("state_dir") != str(state):
         raise RuntimeError("installation ownership or state directory does not match")
     return manifest
 
@@ -259,7 +263,7 @@ def initialize_prefix(prefix, state):
         raise RuntimeError("a new install requires an empty dedicated prefix")
     prefix.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="."+prefix.name+".bootstrap-", dir=prefix.parent))
-    manifest = {"product": "nodus-datacenter", "installation_id": str(uuid.uuid4()),
+    manifest = {"product": "open-vgpu", "installation_id": str(uuid.uuid4()),
                 "state_dir": str(state), "releases": {}, "retired_releases": {},
                 "preserved_directories": [], "pending": None}
     save_manifest(stage, manifest)
@@ -458,7 +462,7 @@ def install_locked(args, prefix, state):
                                    "recovery_upgrade": args.recovery_upgrade}
             save_manifest(prefix, manifest)
             install_wheel_offline(destination, wheel)
-            subprocess.run([str(destination / "bin/python"), "-I", "-m", "nodus_dc", "--version"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([str(destination / "bin/python"), "-I", "-m", "open_vgpu", "--version"], check=True, stdout=subprocess.DEVNULL)
             owned = [str(p.relative_to(prefix)) for p in destination.rglob("*") if p.is_file() or p.is_symlink()]
             manifest["releases"][release] = {"wheel_sha256": digest(wheel), "files": sorted(owned)}
             manifest["pending"] = None

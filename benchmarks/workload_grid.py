@@ -278,7 +278,7 @@ print("GRID_JSON:" + json.dumps({"ok": env_ok, "virtual_total_mib": total_b >> 2
             "W7_operator_cli_e2e_surface",
             f"""
 import json
-from nodus_dc.cli import main as cli_main
+from open_vgpu.cli import main as cli_main
 sd = {td!r}
 assert cli_main(["--state-dir", sd, "quickstart"]) == 0
 assert cli_main(["--state-dir", sd, "slice", "create", "--gpu", "0", "--mem", "1024m"]) == 0

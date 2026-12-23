@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = "open_vgpu"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 DIST = f"{NAME}-{VERSION}.dist-info"
 
 
@@ -86,7 +86,7 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     for shim_name in ("openvgpu.c", "build.sh"):
         shim_file = ROOT / "shim" / shim_name
         if shim_file.is_file():
-            files[f"nodus_dc/_shim/{shim_name}"] = shim_file.read_bytes()
+            files[f"open_vgpu/_shim/{shim_name}"] = shim_file.read_bytes()
     files.update({f"{DIST}/METADATA": METADATA.encode("utf-8"),
                   f"{DIST}/WHEEL": b"Wheel-Version: 1.0\nGenerator: nodus-stdlib-build\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
                   f"{DIST}/entry_points.txt": b"[console_scripts]\n" + b"".join(

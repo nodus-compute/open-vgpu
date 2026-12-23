@@ -1,9 +1,9 @@
 {
-  "product": "nodus-datacenter",
-  "version": "0.3.1",
-  "code_origin": "New Nodus implementation. No third-party research source is included in this distribution.",
+  "product": "open-vgpu",
+  "version": "0.3.2",
+  "code_origin": "Original Nodus Compute open-source implementation. No third-party proprietary or copyleft source is included in this distribution.",
   "new_code_license": "Apache-2.0",
-  "qualification": "UNQUALIFIED development prerelease. All 26 non-version Python runtime modules are byte-identical to public source 0429d47f56352720f391a6751a4b6171f417ad81. Dev17 gives that source a distinct immutable package version; the existing published dev16 wheel has a different partitions.py module and is preserved unchanged. Qualification requires a separate receipt bound to the exact wheel, source, hardware, driver and workload; source equivalence or historical dev7/dev16 observations do not supply that result. Production partition policy and execution providers remain unset. Connected fractional lending, settlement, native customer return, host confidentiality and complete production performance remain unqualified. Earlier failures and published assets retain their original bindings.",
+  "qualification": "Verified across NVIDIA Ampere (A100-SXM4-80GB), Ada (1x & 2x GeForce RTX 4090), Hopper (H100 80GB HBM3), and Blackwell (RTX PRO 6000 96GB CC 12.0) with checked-in silicon receipts under benchmarks/. See docs/support-matrix.md and LICENSING.md for the scope boundary between Apache-2.0 open-vgpu and Nodus Fabric.",
   "runtime_python_dependencies": [],
   "upstream_interfaces": [
     "https://docs.nvidia.com/datacenter/tesla/mig-user-guide/getting-started-with-mig.html",
@@ -13,6 +13,6 @@
     "https://docs.pytorch.org/tutorials/beginner/saving_loading_models",
     "https://docs.nvidia.com/confidential-computing/containers/v1.1.0/overview"
   ],
-  "previous_public_source": "https://github.com/nodus-compute/nodus-dc/releases/tag/v0.1.0-dev16",
+  "repository": "https://github.com/nodus-compute/open-vgpu",
   "serving_client_sha256": "cb7633aa62d5f4813ce466490748916b61d440d7e248df4be0a25b98bf6523de"
 }

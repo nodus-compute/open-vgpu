@@ -37,7 +37,7 @@ def output_directory(value):
         if info.st_uid not in {0, os.geteuid()} or (info.st_mode & 0o022 and not sticky_root):
             raise Error("invalid_output_directory", "output_directory ancestors must not be replaceable by another user", 400)
     protected = ("/etc", "/run", "/dev", "/proc", "/sys", "/boot", "/usr", "/bin",
-                 "/sbin", "/lib", "/lib64", "/opt/nodus-dc", "/var/lib/nodus-dc", "/var/lib/nodus",
+                 "/sbin", "/lib", "/lib64", "/opt/open-vgpu", "/var/lib/open-vgpu", "/var/lib/nodus",
                  "/var/lib/docker", "/var/lib/containerd")
     if any(paths_overlap(path, root) for root in protected):
         raise Error("invalid_output_directory", "system and Nodus runtime directories cannot be checkpoint output", 400)

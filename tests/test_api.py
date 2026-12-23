@@ -7,10 +7,10 @@ import threading
 import unittest
 from pathlib import Path
 
-from nodus_dc.api import BridgeUnixServer, LocalUnixServer, Server, token_file
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.api import BridgeUnixServer, LocalUnixServer, Server, token_file
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 

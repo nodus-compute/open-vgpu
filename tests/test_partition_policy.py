@@ -6,8 +6,8 @@ import os
 import threading
 import unittest
 
-from nodus_dc.api import BridgeUnixServer
-from nodus_dc.partition_policy import PartitionPolicy
+from open_vgpu.api import BridgeUnixServer
+from open_vgpu.partition_policy import PartitionPolicy
 from tests.test_api import UnixHTTPConnection
 from tests.test_mig_binding import BOOT
 from tests import test_partition_authority as fixture

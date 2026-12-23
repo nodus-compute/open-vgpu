@@ -40,7 +40,7 @@
 **AI teams** run multiple training, vision, and LLM serving jobs side by side on the GPUs they already own without OOM collisions. **Infra teams** get a drop-in Kubernetes Device Plugin, K8s 1.32+ DRA driver, MutatingWebhook, Kueue/Volcano gang scheduler, hardware MIG manager, and Prometheus/Grafana metrics under **Apache-2.0**.
 
 :fire: **Highlights**
-- **[v0.3.1] Full Kubernetes stack**: Kubelet `v1beta1` gRPC Device Plugin, K8s 1.32+ DRA (`DeviceClass` / `ResourceSlice`), `MutatingAdmissionWebhook`, Kueue/Volcano atomic `ScheduleGang`, and built-in `/ui` operator console (`integrations/k8s-device-plugin/`).
+- **[v0.3.2] Full Kubernetes stack**: Kubelet `v1beta1` gRPC Device Plugin, K8s 1.32+ DRA (`DeviceClass` / `ResourceSlice`), `MutatingAdmissionWebhook`, Kueue/Volcano atomic `ScheduleGang`, and built-in `/ui` operator console (`integrations/k8s-device-plugin/`).
 - **Verified across 4 NVIDIA silicon generations**: Clean-room receipts checked in for **Ampere** (`A100 80GB`), **Ada** (`1× & 2× RTX 4090` NCCL), **Hopper** (`H100 80GB HBM3`), and **Blackwell** (`RTX PRO 6000 96GB`, CC `12.0`).
 - **32× faster symbol interposition than HAMi-core**: Zero-CUDA-header C11 `libopenvgpu.so` compiles in `<0.5 s` with stock `gcc`, adds `+0.08%` kernel launch overhead (vs. `+9.6%` on HAMi), and virtualizes `cuMemGetInfo`, NVML v1/v2, and CUDA 2D/3D/mipmap arrays across all 24 lookup doors.
 - **Elastic SM & VMM upgrade (`Nodus Fabric`)**: Recover **93% of solo H100 speed** during vLLM serving lulls via CUDA 12.8 Dual Green Contexts (`32 ↔ 132 SMs`) and pack **135.6% combined VRAM (`0 OOMs`)** via CUDA VMM ballooning — free when sharing idle GPU windows, or available offline via [Nodus Fabric Enterprise](LICENSING.md).
@@ -93,7 +93,7 @@ Deploy directly from GHCR's OCI registry — no `git clone` or manual node setup
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.1 \
+  --version 0.3.2 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true

@@ -6,7 +6,7 @@ The intended first shape is one external MIG GPU instance while local work occup
 
 ## Durable ownership
 
-An independent private registry at `/var/lib/nodus-dc-authority/fence.json` binds the database pathname, a random authority incarnation and a sequence. Every transaction after activation advances that registry before committing SQLite. Database rollback/replacement, registry loss or a crash between those writes refuses further authority operations. Do not remove either record to clear an error. Recovery requires a separately reviewed, explicitly drained recovery procedure; automatic restoration while any owner is active or uncertain is unsupported. The registry trusts the host administrator and does not defeat malicious root rollback of both stores.
+An independent private registry at `/var/lib/open-vgpu-authority/fence.json` binds the database pathname, a random authority incarnation and a sequence. Every transaction after activation advances that registry before committing SQLite. Database rollback/replacement, registry loss or a crash between those writes refuses further authority operations. Do not remove either record to clear an error. Recovery requires a separately reviewed, explicitly drained recovery procedure; automatic restoration while any owner is active or uncertain is unsupported. The registry trusts the host administrator and does not defeat malicious root rollback of both stores.
 
 Schema 4 prevents older package versions from ignoring allocation records. The first successful independent policy update advances state to schema 5, so published dev15 and earlier packages cannot reopen policy-bearing state. Fresh initialization commits separately before ordinary fallible request validation, so an unqualified/rejected request does not strand the host. A real interrupted registry write/SQLite commit remains fenced.
 
@@ -15,7 +15,7 @@ MIG configure records `changing` and advances a separate parent configuration ge
 Existing drained MIG layouts can be adopted explicitly under a live `gpu_configuration` lease:
 
 ```sh
-nodus-dc --allocation-authority standalone adopt-partitions "$LEASE_ID" \
+open-vgpu --allocation-authority standalone adopt-partitions "$LEASE_ID" \
   --generation "$LEASE_GENERATION" --request-key adopt-layout-1
 ```
 

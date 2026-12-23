@@ -22,9 +22,9 @@ from .privacy import REQUIREMENTS
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="nodus-dc")
+    p = argparse.ArgumentParser(prog="open-vgpu")
     p.add_argument("--version", action="version", version=__version__)
-    p.add_argument("--state-dir", default=str(Path.home() / ".local/state/nodus-dc"))
+    p.add_argument("--state-dir", default=str(Path.home() / ".local/state/open-vgpu"))
     p.add_argument("--allocation-authority", choices=["observe", "standalone", "kubernetes"], default="observe",
                    help="standalone explicitly makes this service allocation owner; observe is read-only")
     p.add_argument("--enable-trusted-mps", action="store_true", help="allow cooperative MPS pools (no tenant isolation)")
@@ -35,7 +35,7 @@ def parser():
     doctor.add_argument("--port", type=int, default=7441)
     doctor.add_argument("--local-token-file", help="daemon's local read token; defaults to STATE_DIR/local.token")
 
-    sub.add_parser("quickstart", help="inspect local GPUs, OSS status, and optional Nodus Pro extension")
+    sub.add_parser("quickstart", help="inspect local GPUs, OSS status, and optional Nodus Fabric runtime")
 
     mig_p = sub.add_parser("mig", help="one-command hardware MIG partitioning")
     mig_sub = mig_p.add_subparsers(dest="mig_action", required=True)
@@ -82,7 +82,7 @@ def parser():
     serve_p.add_argument("--max-model-len", type=int, default=2048)
     serve_p.add_argument("--ttl", type=int, default=3600)
 
-    conn_p = sub.add_parser("connect", help="connect this host to Nodus and install the proprietary Nodus Pro runtime")
+    conn_p = sub.add_parser("connect", help="connect this host to Nodus and install the Nodus Fabric runtime")
     conn_p.add_argument("--token", required=True, help="BYOC enrollment token (nodus_et_...) from console.nodus-compute.ai")
     conn_p.add_argument("--platform-url", default="https://api.nodus-compute.ai")
     conn_p.add_argument("--share-idle", action="store_true", help="enable encrypted idle-capacity monetization")
@@ -105,11 +105,11 @@ def parser():
 
     share_p = sub.add_parser("share", help="one-command toggle to route Nodus demand onto your idle GPUs")
     share_sub = share_p.add_subparsers(dest="share_action", required=True)
-    sh_on = share_sub.add_parser("on", help="enable idle-capacity demand routing (installs/activates Nodus Pro)")
+    sh_on = share_sub.add_parser("on", help="enable idle-capacity demand routing (installs/activates Nodus Fabric)")
     sh_on.add_argument("--token", default=None, help="BYOC enrollment token (nodus_et_...) on first enable")
     sh_on.add_argument("--platform-url", default="https://api.nodus-compute.ai")
     share_sub.add_parser("off", help="pause idle-capacity sharing (keep GPUs 100%% local)")
-    share_sub.add_parser("status", help="show idle-sharing and Nodus Pro status")
+    share_sub.add_parser("status", help="show idle-sharing and Nodus Fabric status")
 
     lic_p = sub.add_parser("license", help="inspect Model A tier or activate an offline Nodus Fabric Enterprise license")
     lic_sub = lic_p.add_subparsers(dest="license_action", required=True)
@@ -172,8 +172,8 @@ def parser():
     server.add_argument("--port", type=int, default=7441)
     server.add_argument("--local-token-file")
     server.add_argument("--bridge-token-file")
-    server.add_argument("--bridge-socket", default="/run/nodus-dc/bridge.sock")
-    server.add_argument("--local-socket", default="/run/nodus-dc/local.sock")
+    server.add_argument("--bridge-socket", default="/run/open-vgpu/bridge.sock")
+    server.add_argument("--local-socket", default="/run/open-vgpu/local.sock")
     return p
 
 

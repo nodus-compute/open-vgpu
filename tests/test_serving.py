@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 
-from nodus_dc.serving import LocalHTTP, ServingClient, ServingError, build_workload
+from open_vgpu.serving import LocalHTTP, ServingClient, ServingError, build_workload
 
 
 class EngineTransport:

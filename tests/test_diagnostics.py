@@ -9,12 +9,12 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from nodus_dc.api import Server
-from nodus_dc.cli import main
-from nodus_dc.diagnostics import inspect_daemon
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.api import Server
+from open_vgpu.cli import main
+from open_vgpu.diagnostics import inspect_daemon
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 

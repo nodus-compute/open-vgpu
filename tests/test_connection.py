@@ -7,10 +7,10 @@ import unittest
 from urllib.parse import urlsplit
 from pathlib import Path
 
-from nodus_dc.connection import Connection
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
+from open_vgpu.connection import Connection
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
 from tests.test_authority import Backend, Clock
 
 NODE = "bnod_00000000000000000000000001"

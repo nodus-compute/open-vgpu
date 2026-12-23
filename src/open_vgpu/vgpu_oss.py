@@ -67,7 +67,7 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
     if build_dir is not None:
         out = Path(build_dir)
     elif src.name == "_shim" or not os.access(src, os.W_OK):
-        state_base = Path(os.environ.get("OPEN_VGPU_STATE_DIR", Path.home() / ".local/state/nodus-dc"))
+        state_base = Path(os.environ.get("OPEN_VGPU_STATE_DIR", Path.home() / ".local/state/open-vgpu"))
         out = state_base / "shim"
     else:
         out = src / "build"

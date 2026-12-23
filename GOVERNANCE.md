@@ -12,7 +12,7 @@
 
 1. **Zero external build bloat:**
    - `shim/openvgpu.c` must compile with standard `gcc`/`clang` + `glibc` in `<1 s` with **zero CUDA Toolkit headers** and strict `-Wall -Wextra -Werror`.
-   - `src/nodus_dc/` must use **only the Python 3.10+ standard library** (`dependencies = []`).
+   - `src/open_vgpu/` must use **only the Python 3.10+ standard library** (`dependencies = []`).
    - `rust/` (`open-vgpu-rs`) must use **only the Rust standard library** (`[dependencies]` empty).
 2. **HAMi-core drop-in compatibility:** Existing HAMi environment variables (`CUDA_DEVICE_MEMORY_LIMIT`, `CUDA_DEVICE_MEMORY_LIMIT_<0..15>`, `CUDA_DEVICE_MEMORY_SHARED_CACHE`) and pod resource annotations (`nvidia.com/gpumem`, `nvidia.com/gpucores`, `nvidia.com/vgpu`) must continue to work seamlessly.
 3. **Security & fail-closed defaults:** Containers run non-root (`readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `drop: ["ALL"]`) and never expose host RDMA/InfiniBand (`/dev/infiniband`, `/dev/rdma*`) or container-runtime sockets by default.

@@ -5,12 +5,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from nodus_dc.backend import NvidiaDockerBackend
-from nodus_dc.errors import Error
-from nodus_dc.service import Service
-from nodus_dc.store import Store
-from nodus_dc.training import build_workload
-from nodus_dc.workload_io import output_directory
+from open_vgpu.backend import NvidiaDockerBackend
+from open_vgpu.errors import Error
+from open_vgpu.service import Service
+from open_vgpu.store import Store
+from open_vgpu.training import build_workload
+from open_vgpu.workload_io import output_directory
 from tests.test_authority import Backend, Clock
 from tests.test_backend import Commands, IMAGE
 

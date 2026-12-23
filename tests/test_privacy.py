@@ -1,8 +1,8 @@
 """Privacy requirements are software claims only; nothing here attests a runtime."""
 import unittest
 
-from nodus_dc import privacy
-from nodus_dc.errors import Error
+from open_vgpu import privacy
+from open_vgpu.errors import Error
 
 
 class PrivacyRequirementTests(unittest.TestCase):

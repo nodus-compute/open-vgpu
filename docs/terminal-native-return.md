@@ -74,7 +74,7 @@ Existing dev1 connection history cannot establish continuous credential tracking
    request key for retries.
 
    ```sh
-   nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone \
+   open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone \
      native-return LEASE_ID --generation GENERATION \
      --request-key terminal-owner-return --api-key-name HOST_KEY_NAME
    ```
@@ -202,10 +202,10 @@ who owns the original key, so normal key-management permissions authorize its
 retirement. Save it in a separate private root-owned file, then run:
 
 ```sh
-nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone \
+open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone \
   native-return LEASE_ID --generation GENERATION \
   --request-key terminal-owner-return --api-key-name HOST_KEY_NAME --recover \
-  --recovery-token-file /var/lib/nodus-dc/recovery.token \
+  --recovery-token-file /var/lib/open-vgpu/recovery.token \
   --recovery-api-key-name RECOVERY_KEY_NAME
 ```
 

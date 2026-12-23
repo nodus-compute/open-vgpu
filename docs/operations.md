@@ -1,6 +1,6 @@
 # Operating one physical authority
 
-Drain and disable any existing independent allocator before selecting standalone mode. Kubernetes and Slurm nodes need an integrating authority adapter; do not point two schedulers at the same GPU. The physical authority record at `/var/lib/nodus-dc/authority-path.json` binds a host ID and exact database path. Do not delete it to bypass a conflict. A planned state migration requires all workloads cleaned, both daemons stopped and the complete database moved with its authority record under operator control.
+Drain and disable any existing independent allocator before selecting standalone mode. Kubernetes and Slurm nodes need an integrating authority adapter; do not point two schedulers at the same GPU. The physical authority record at `/var/lib/open-vgpu/authority-path.json` binds a host ID and exact database path. Do not delete it to bypass a conflict. A planned state migration requires all workloads cleaned, both daemons stopped and the complete database moved with its authority record under operator control.
 
 Example systemd unit (review paths locally; installer never writes or starts it):
 
@@ -13,7 +13,7 @@ Requires=docker.service
 [Service]
 Type=simple
 UMask=0077
-ExecStart=/opt/nodus-dc/current/bin/nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone serve --port 7441
+ExecStart=/opt/open-vgpu/current/bin/open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone serve --port 7441
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20
@@ -22,7 +22,7 @@ TimeoutStopSec=20
 WantedBy=multi-user.target
 ```
 
-Enable trusted MPS only for one cooperating trust domain by adding `--enable-trusted-mps` before `serve`. Configure `--bridge-token-file` only when the matching nodusd bridge is installed; nodusd connects to `unix:///run/nodus-dc/bridge.sock`, never TCP. Its token file is not the cloud platform credential. Root creates `/run/nodus-dc` as 0700, with separate 0600 `local.sock` and `bridge.sock` listeners that verify OS peer UID. Do not use `/tmp`, symlinked or writable ancestor paths for authority sockets. `--local-socket` and `--bridge-socket` override only to equally protected canonical paths.
+Enable trusted MPS only for one cooperating trust domain by adding `--enable-trusted-mps` before `serve`. Configure `--bridge-token-file` only when the matching nodusd bridge is installed; nodusd connects to `unix:///run/open-vgpu/bridge.sock`, never TCP. Its token file is not the cloud platform credential. Root creates `/run/open-vgpu` as 0700, with separate 0600 `local.sock` and `bridge.sock` listeners that verify OS peer UID. Do not use `/tmp`, symlinked or writable ancestor paths for authority sockets. `--local-socket` and `--bridge-socket` override only to equally protected canonical paths.
 
 Keep all authority state and tokens owner-only. HTTP exposes the read-only dashboard/GET APIs; all POSTs are rejected. A process impersonating the dashboard port could still deceive a person or capture the read token, so use a trusted host and authenticated SSH forwarding for remote viewing. The read token alone cannot perform privileged mutations: local and bridge Unix APIs additionally require root peer identity, with different route scopes and tokens. Never enter the bridge credential into the dashboard. Rootless observe-only serving exposes no privileged Unix API.
 
@@ -33,7 +33,7 @@ Local listeners start independently of platform connectivity. The connection wor
 Run the read-only diagnostic command against the running daemon:
 
 ```sh
-sudo /opt/nodus-dc/current/bin/nodus-dc --state-dir /var/lib/nodus-dc doctor
+sudo /opt/open-vgpu/current/bin/open-vgpu --state-dir /var/lib/open-vgpu doctor
 ```
 
 `doctor` reads live daemon health and its saved inventory over loopback. It never
@@ -51,15 +51,15 @@ qualification. Failures include an actionable diagnostic or `next_steps`.
 A successful service-manager start or restart does not mean the API is listening yet. Check the service first; these commands only read its state and recent logs:
 
 ```sh
-sudo systemctl show nodus-dc.service -p ActiveState -p SubState -p MainPID -p Result
-sudo journalctl -u nodus-dc.service -n 50 --no-pager
+sudo systemctl show open-vgpu.service -p ActiveState -p SubState -p MainPID -p Result
+sudo journalctl -u open-vgpu.service -n 50 --no-pager
 ```
 
 Then check the local daemon's health response. This read stops after five seconds and checks the JSON body: HTTP 200 alone does not mean healthy. Five seconds is a diagnostic limit, not a promised startup time.
 
 ```sh
 curl --fail --show-error --silent --max-time 5 http://127.0.0.1:7441/health |
-  /opt/nodus-dc/current/bin/python -c '
+  /opt/open-vgpu/current/bin/python -c '
 import json, sys
 try:
     health = json.load(sys.stdin)
@@ -77,8 +77,8 @@ A refused connection or missing response means this check could not reach the li
 Daemon health is separate from GPU observations. Read fresh inventory, then its allocation projection using the same state directory and authority options as your unit; these commands match the example unit above:
 
 ```sh
-sudo /opt/nodus-dc/current/bin/nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone inventory
-sudo /opt/nodus-dc/current/bin/nodus-dc --state-dir /var/lib/nodus-dc --allocation-authority standalone status
+sudo /opt/open-vgpu/current/bin/open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone inventory
+sudo /opt/open-vgpu/current/bin/open-vgpu --state-dir /var/lib/open-vgpu --allocation-authority standalone status
 ```
 
 `status` alone reads saved state and can succeed while the daemon is stopped. In its output, inspect `availability.state` and each resource's `available` and `reason` fields. A fresh, available resource still requires a successful reservation before use. Stale, held, draining or quarantined resources are unavailable; restarting the service or repeating a failed mutation does not establish a clean release. Preserve the original lease ID and generation and follow the [recovery guide](recovery-upgrade.md) when a recovery proof is required.
