@@ -53,16 +53,24 @@ def parse_mem_mb(spec: str | int | float) -> int:
 
 def _shim_src_dir() -> Path:
     here = Path(__file__).resolve()
-    for parent in (here.parents[2], here.parents[1], Path.cwd()):
-        cand = parent / "shim"
+    bundled = here.parent / "_shim"
+    for cand in (here.parents[2] / "shim", here.parents[1] / "shim", bundled, Path.cwd() / "shim"):
         if (cand / "openvgpu.c").is_file():
             return cand
     return Path("/opt/open-vgpu/shim")
 
 
 def ensure_open_shim(build_dir: Path | None = None) -> Path:
+    if Path("/opt/open-vgpu/lib/libopenvgpu.so").is_file() and build_dir is None:
+        return Path("/opt/open-vgpu/lib/libopenvgpu.so")
     src = _shim_src_dir()
-    out = Path(build_dir) if build_dir else (src / "build")
+    if build_dir is not None:
+        out = Path(build_dir)
+    elif src.name == "_shim" or not os.access(src, os.W_OK):
+        state_base = Path(os.environ.get("OPEN_VGPU_STATE_DIR", Path.home() / ".local/state/nodus-dc"))
+        out = state_base / "shim"
+    else:
+        out = src / "build"
     lib = out / "libopenvgpu.so"
     if lib.is_file():
         return lib

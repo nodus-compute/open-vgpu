@@ -52,7 +52,12 @@
 Install on any Linux host (Ubuntu 22.04/24.04, Debian 12, RHEL 9; Python 3.10+, zero external dependencies):
 
 ```bash
+# Option A: System-wide host installer (compiles libopenvgpu.so into /opt/open-vgpu/lib)
 curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/install.sh | bash
+
+# Option B: Python / uv CLI install (auto-compiles bundled libopenvgpu.so on first slice run)
+uv tool install git+https://github.com/nodus-compute/open-vgpu.git
+
 open-vgpu quickstart
 ```
 
@@ -83,15 +88,14 @@ Read https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/llms.txt and
 
 ## Kubernetes & Helm
 
-Deploy the Device Plugin, CDI v0.6.0 spec sync, and optional `MutatingAdmissionWebhook` with Helm:
+Deploy directly from GHCR's OCI registry — no `git clone` or manual node setup required (the chart's `initContainer` stages `libopenvgpu.so` onto each GPU worker automatically):
 
 ```bash
-helm install open-vgpu ./charts/open-vgpu \
+helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
+  --version 0.3.1 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
-
-kubectl apply -f deploy/examples/workloads.yaml
 ```
 
 - **Kubelet gRPC Device Plugin (`open-vgpu.ai/gpu`)**: Single-GPU fault isolation (one unhealthy card never takes down sibling GPUs on an 8-GPU node) and automatic re-registration across kubelet restarts.

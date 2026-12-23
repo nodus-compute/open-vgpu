@@ -9,7 +9,7 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-NAME = "nodus_datacenter"
+NAME = "open_vgpu"
 VERSION = "0.3.1"
 DIST = f"{NAME}-{VERSION}.dist-info"
 
@@ -34,20 +34,60 @@ def _load_scripts(pyproject_path: Path) -> dict[str, str]:
         return scripts
 
 
+def _pypi_readme(root: Path) -> str:
+    readme_path = root / "README.md"
+    if not readme_path.is_file():
+        return ""
+    raw = readme_path.read_text(encoding="utf-8")
+    asset_base = "https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/docs/assets/"
+    return raw.replace('="docs/assets/', f'="{asset_base}').replace("(docs/assets/", f"({asset_base}")
+
+
 SCRIPTS = _load_scripts(ROOT / "pyproject.toml")
 METADATA = f"""Metadata-Version: 2.1
-Name: nodus-datacenter
+Name: open-vgpu
 Version: {VERSION}
-Summary: Local GPU allocation and explicit capacity lending
-Requires-Python: >=3.10
+Summary: Sub-GPU virtualization and fractional memory scheduling for AI workloads on Kubernetes, Docker, and bare-metal Linux
+Home-page: https://data-center.nodus-compute.ai
+Author: Nodus Compute
 License: Apache-2.0
+Project-URL: Homepage, https://data-center.nodus-compute.ai
+Project-URL: Repository, https://github.com/nodus-compute/open-vgpu
+Project-URL: Documentation, https://github.com/nodus-compute/open-vgpu#readme
+Project-URL: Research, https://research.nodus-compute.ai
+Project-URL: Issues, https://github.com/nodus-compute/open-vgpu/issues
+Keywords: gpu,vgpu,cuda,nvidia,kubernetes,fractional-gpu,pytorch,vllm,hami,mps
+Classifier: Development Status :: 4 - Beta
+Classifier: Intended Audience :: Developers
+Classifier: Intended Audience :: System Administrators
+Classifier: Intended Audience :: Science/Research
+Classifier: License :: OSI Approved :: Apache Software License
+Classifier: Operating System :: POSIX :: Linux
+Classifier: Programming Language :: C
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Topic :: Scientific/Engineering :: Artificial Intelligence
+Classifier: Topic :: System :: Distributed Computing
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+
+{_pypi_readme(ROOT)}
 """
 
 
 def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     files = {str(p.relative_to(ROOT / "src")): p.read_bytes()
              for p in sorted((ROOT / "src").rglob("*.py"))}
-    files.update({f"{DIST}/METADATA": METADATA.encode(),
+    # Bundle zero-header C11 shim source so `pip install open-vgpu` / `uv tool install open-vgpu`
+    # compiles libopenvgpu.so on demand without requiring `install.sh` or CUDA SDK headers.
+    for shim_name in ("openvgpu.c", "build.sh"):
+        shim_file = ROOT / "shim" / shim_name
+        if shim_file.is_file():
+            files[f"nodus_dc/_shim/{shim_name}"] = shim_file.read_bytes()
+    files.update({f"{DIST}/METADATA": METADATA.encode("utf-8"),
                   f"{DIST}/WHEEL": b"Wheel-Version: 1.0\nGenerator: nodus-stdlib-build\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
                   f"{DIST}/entry_points.txt": b"[console_scripts]\n" + b"".join(
                       f"{c} = {t}\n".encode() for c, t in SCRIPTS.items()),
@@ -77,27 +117,20 @@ def build_sdist(sdist_directory, config_settings=None):
     target = Path(sdist_directory)
     target.mkdir(parents=True, exist_ok=True)
     paths = [ROOT / n for n in ("pyproject.toml", "build_backend.py", "LICENSE", "README.md", "PROVENANCE.json")]
-    paths += [p for folder in ("src", "tools", "docs", "examples", "tests", "kubernetes")
-              for p in (ROOT / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    models = ROOT / "verification" / "models"
-    paths += [models / n for n in ("README.md", "mapping.md", "source-mapping.json", "checker.py",
-              "allocation.py", "reclaim.py", "financial.py", "integrated.py", "native_handback.py",
-              "native_handback_recovery.py", "run_models.py", "run_native_recovery.py",
-              "native_observation.py", "run_native_observation.py", "native-observation.md")]
-    # Only checked reference runs ship; local operator results may contain private paths.
-    paths += [p for run in ("core-v1", "native-return-v1", "native-observation-v1")
-              for p in (models / "reference-results" / run).rglob("*")
-              if p.is_file() and "__pycache__" not in p.parts]
-    with open(target / filename, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as gz:
-        with tarfile.open(fileobj=gz, mode="w") as tar:
-            for path in sorted(set(paths)):
-                content = path.read_bytes()
-                info = tarfile.TarInfo(f"{NAME}-{VERSION}/" + str(path.relative_to(ROOT)))
-                info.size, info.mode, info.mtime = len(content), 0o644, 0
-                tar.addfile(info, io.BytesIO(content))
+    paths += [p for folder in ("src", "shim", "tools", "docs", "examples", "tests", "kubernetes")
+              if (ROOT / folder).exists()
+              for p in sorted((ROOT / folder).rglob("*"))
+              if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc") and p.suffix != ".so"]
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(paths):
+            data = path.read_bytes()
+            info = tarfile.TarInfo(f"{NAME}-{VERSION}/{path.relative_to(ROOT)}")
+            info.size, info.mtime, info.mode = len(data), 1767225600, 0o755 if path.suffix == ".sh" or path.parent.name == "tools" else 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            tar.addfile(info, io.BytesIO(data))
+    with open(target / filename, "wb") as out:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=1767225600) as gz:
+            gz.write(raw.getvalue())
     return filename
-
-
-if __name__ == "__main__":
-    print(build_wheel(str(ROOT / "dist")))
-    print(build_sdist(str(ROOT / "dist")))

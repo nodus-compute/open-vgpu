@@ -1,0 +1,44 @@
+name: Publish open-vgpu to PyPI
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build deterministic wheel & sdist (embedded C11 shim + PyPI README)
+        run: |
+          python3 tools/check_opencore_boundary.py
+          mkdir -p dist
+          python3 -c "import build_backend; print(build_backend.build_wheel('dist')); print(build_backend.build_sdist('dist'))"
+          ls -lh dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/open-vgpu
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/
+      - name: Publish to PyPI via Trusted Publisher OIDC
+        uses: pypa/gh-action-pypi-publish@v1.12.4

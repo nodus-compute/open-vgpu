@@ -227,7 +227,7 @@ class DistributionTests(unittest.TestCase):
             init.write_text(init.read_text().replace(__version__, "0.1.0.dev999"))
             builder.ROOT = successor
             builder.VERSION = "0.1.0.dev999"
-            builder.DIST = "nodus_datacenter-0.1.0.dev999.dist-info"
+            builder.DIST = f"{builder.NAME}-0.1.0.dev999.dist-info"
             builder.METADATA = builder.METADATA.replace(__version__, "0.1.0.dev999")
             next_name = builder.build_wheel(base / "next")
             upgraded = subprocess.run([*command, "install", *common, "--wheel", str(base/"next"/next_name)], capture_output=True, text=True)

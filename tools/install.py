@@ -135,7 +135,10 @@ def validate_wheel(wheel):
         raise RuntimeError("supply the local wheel with --wheel")
     with zipfile.ZipFile(wheel) as archive:
         metadata = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
-        if len(metadata) != 1 or "Name: nodus-datacenter\n" not in archive.read(metadata[0]).decode():
+        if len(metadata) != 1:
+            raise RuntimeError("wheel is not the expected product")
+        meta_txt = archive.read(metadata[0]).decode("utf-8", errors="replace")
+        if "Name: open-vgpu\n" not in meta_txt and "Name: nodus-datacenter\n" not in meta_txt:
             raise RuntimeError("wheel is not the expected product")
 
 

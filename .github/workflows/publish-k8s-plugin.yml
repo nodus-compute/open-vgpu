@@ -1,11 +1,13 @@
-name: Publish K8s Device Plugin Container
+name: Publish K8s Device Plugin Container & OCI Helm Chart
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - "integrations/k8s-device-plugin/**"
+      - "charts/open-vgpu/**"
       - "shim/**"
       - ".github/workflows/publish-k8s-plugin.yml"
 
@@ -33,3 +35,16 @@ jobs:
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:latest
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.1
             ghcr.io/nodus-compute/open-vgpu-k8s-plugin:0.3.0
+      - name: Package & push OCI Helm Chart to ghcr.io/nodus-compute/charts/open-vgpu
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BIN_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/helm.XXXXXX")"
+          curl -fsSL "https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz" | tar -xz -C "$BIN_DIR" --strip-components=1 linux-amd64/helm
+          printf '%s' "$GH_TOKEN" | "$BIN_DIR/helm" registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          mkdir -p dist-charts
+          "$BIN_DIR/helm" package charts/open-vgpu -d dist-charts
+          for tgz in dist-charts/open-vgpu-*.tgz; do
+            "$BIN_DIR/helm" push "$tgz" oci://ghcr.io/nodus-compute/charts
+          done
