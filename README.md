@@ -52,11 +52,12 @@
 Install on any Linux host (Ubuntu 22.04/24.04, Debian 12, RHEL 9; Python 3.10+, zero external dependencies):
 
 ```bash
-# Option A: System-wide host installer (compiles libopenvgpu.so into /opt/open-vgpu/lib)
-curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/install.sh | bash
+# Option A: Python / uv CLI install from PyPI (auto-compiles bundled libopenvgpu.so on first slice run)
+uv tool install open-vgpu
+# or: pip install open-vgpu
 
-# Option B: Python / uv CLI install (auto-compiles bundled libopenvgpu.so on first slice run)
-uv tool install git+https://github.com/nodus-compute/open-vgpu.git
+# Option B: System-wide host installer (installs into /opt/open-vgpu/lib)
+curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/install.sh | bash
 
 open-vgpu quickstart
 ```

@@ -123,6 +123,12 @@ def build_sdist(sdist_directory, config_settings=None):
               if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc") and p.suffix != ".so"]
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        pkg_info_bytes = METADATA.encode("utf-8")
+        pkg_info = tarfile.TarInfo(f"{NAME}-{VERSION}/PKG-INFO")
+        pkg_info.size, pkg_info.mtime, pkg_info.mode = len(pkg_info_bytes), 1767225600, 0o644
+        pkg_info.uid = pkg_info.gid = 0
+        pkg_info.uname = pkg_info.gname = ""
+        tar.addfile(pkg_info, io.BytesIO(pkg_info_bytes))
         for path in sorted(paths):
             data = path.read_bytes()
             info = tarfile.TarInfo(f"{NAME}-{VERSION}/{path.relative_to(ROOT)}")
