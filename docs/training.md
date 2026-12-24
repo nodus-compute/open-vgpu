@@ -24,6 +24,15 @@ Run descriptor generation and allocation as the same operator UID as the daemon 
 
 The authority refuses overlapping output directories among held jobs, including quarantined jobs and clients of one MPS pool. It also refuses writable overlap with input mounts or local authority state. Successful release removes owned containers and verifies GPU cleanup; it deliberately retains checkpoint files. A later independent lease may explicitly reuse a released job's directory to resume. Never share one output directory between concurrent jobs or delete it before checking the retained results. Files are trusted operator data; this feature does not encrypt them, set a disk quota, or protect them from host administrators. Monitor free storage. A full disk or failed checkpoint must be handled by the training program.
 
+## Planning recovery and execution windows
+
+Two self-contained method notes help separate application guarantees from lifecycle behavior:
+
+- [A checkpoint interval does not bound the work you can lose](benchmark-methods/checkpoint-recovery-window.md) distinguishes checkpoint requests, actual captures and confirmed usable recovery points. It includes seven hand-derived traces and a complete standard-library worksheet.
+- [Idle GPU time can arrive too late for a job](benchmark-methods/idle-deadline-admission.md) checks whether a known availability calendar can fit one uninterrupted job before its deadline. It includes eight hand-derived calendars and a complete standard-library illustration.
+
+Both use synthetic inputs and unexecuted teaching code. They are planning methods, not measured GPU results or new checkpointing, scheduling or recovery guarantees from this adapter.
+
 ## Reproducible checkpoint example
 
 [`examples/training/checkpoint_training.py`](../examples/training/checkpoint_training.py) uses a small MLP, dropout and AdamW on synthetic local data. It runs an uninterrupted baseline, saves a midpoint checkpoint in another process, resumes in a fresh process, then compares exact final model, optimizer, RNG, losses and step. It also requires reduced finite loss. It loads only its own checkpoints with `weights_only=True`. This is a correctness example, not a model-convergence or performance benchmark.
