@@ -429,8 +429,8 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 		memPerGPU[i] = c.needMB
 		visParts[i] = strconv.Itoa(c.idx)
 		devNodes = append(devNodes, DeviceNodeSpec{
-			HostPath:      fmt.Sprintf("/dev/nvidia%d", c.idx),
-			ContainerPath: fmt.Sprintf("/dev/nvidia%d", c.idx),
+			HostPath:      devicePath(st.gpu),
+			ContainerPath: devicePath(st.gpu),
 			Permissions:   "rw",
 		})
 	}

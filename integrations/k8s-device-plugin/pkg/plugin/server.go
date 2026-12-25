@@ -65,6 +65,13 @@ func (s *Server) SetGPUHealth(gpuIndex int, healthy bool) {
 	}
 }
 
+// GPUHealthy reports the live health of one physical GPU.
+func (s *Server) GPUHealthy(gpuIndex int) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.health[gpuIndex]
+}
+
 // healthChanged returns a channel that is closed on the next GPU health change.
 func (s *Server) healthChanged() <-chan struct{} {
 	s.mu.RLock()
@@ -278,6 +285,14 @@ func (s *Server) Handler() http.Handler {
 		sort.Ints(gpuIdxs)
 		for _, g := range gpuIdxs {
 			fmt.Fprintf(&b, "open_vgpu_active_slices{gpu=%q} %d\n", strconv.Itoa(g), healthyByGPU[g])
+		}
+		b.WriteString("# TYPE open_vgpu_gpu_healthy gauge\n")
+		for _, g := range s.alloc.PhysicalGPUs() {
+			up := 0
+			if s.GPUHealthy(g.Index) {
+				up = 1
+			}
+			fmt.Fprintf(&b, "open_vgpu_gpu_healthy{gpu=%q,uuid=%q} %d\n", strconv.Itoa(g.Index), g.UUID, up)
 		}
 		b.WriteString("# TYPE open_vgpu_oom_denied_total counter\n")
 		fmt.Fprintf(&b, "open_vgpu_oom_denied_total %d\n", denials)
