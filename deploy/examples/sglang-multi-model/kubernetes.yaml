@@ -1,0 +1,216 @@
+# SGLang LLM + embedding model on one GPU (see README.md).
+# With the chart defaults (4 slices per GPU) the LLM gets 2 slices and the embedding model 1.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sglang-llm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # a rolling update would need free slices for a second copy
+  selector:
+    matchLabels:
+      app: sglang-llm
+  template:
+    metadata:
+      labels:
+        app: sglang-llm
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sglang
+          image: lmsysorg/sglang@sha256:f7876bef696ccf9cf75a2bf7ccb82970f5fac577f082fb8ca95c9a59d2160eb5
+          command: ["python3", "-m", "sglang.launch_server"]
+          args:
+            - --model-path=Qwen/Qwen2.5-1.5B-Instruct
+            - --revision=989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+            - --served-model-name=llm
+            - --host=0.0.0.0
+            - --port=8000
+            - --dtype=bfloat16
+            - --context-length=4096
+            - --mem-fraction-static=0.75
+            - --disable-cuda-graph
+          env:
+            - name: HOME
+              value: /tmp
+            - name: HF_HOME
+              value: /tmp/huggingface
+            - name: XDG_CACHE_HOME
+              value: /tmp/cache
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+            limits:
+              memory: 16Gi
+              open-vgpu.ai/gpu: "2"
+          startupProbe:  # up to 15 minutes, for the model download
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 12Gi
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sglang-llm
+spec:
+  selector:
+    app: sglang-llm
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sglang-embeddings
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # a rolling update would need free slices for a second copy
+  selector:
+    matchLabels:
+      app: sglang-embeddings
+  template:
+    metadata:
+      labels:
+        app: sglang-embeddings
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      # Land on the node that already runs the LLM.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: sglang-llm
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sglang
+          image: lmsysorg/sglang@sha256:f7876bef696ccf9cf75a2bf7ccb82970f5fac577f082fb8ca95c9a59d2160eb5
+          command: ["python3", "-m", "sglang.launch_server"]
+          args:
+            - --model-path=Qwen/Qwen3-Embedding-0.6B
+            - --revision=97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+            - --served-model-name=embeddings
+            - --is-embedding
+            - --host=0.0.0.0
+            - --port=8000
+            - --dtype=bfloat16
+            - --context-length=4096
+            - --mem-fraction-static=0.6
+            - --disable-cuda-graph
+          env:
+            - name: HOME
+              value: /tmp
+            - name: HF_HOME
+              value: /tmp/huggingface
+            - name: XDG_CACHE_HOME
+              value: /tmp/cache
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+            limits:
+              memory: 16Gi
+              open-vgpu.ai/gpu: "1"
+          startupProbe:  # up to 15 minutes, for the model download
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 12Gi
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sglang-embeddings
+spec:
+  selector:
+    app: sglang-embeddings
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

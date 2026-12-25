@@ -135,7 +135,7 @@ jobs:
             --set nodeSelector.accelerator=nvidia \
             --set 'tolerations=null' | kubeconform -strict -summary
       - name: Validate example Kubernetes manifests
-        run: kubeconform -strict -summary -verbose deploy/examples/workloads.yaml
+        run: kubeconform -strict -summary -verbose deploy/examples/workloads.yaml deploy/examples/sglang-multi-model/kubernetes.yaml
 
   ci-ok:
     name: ci-ok

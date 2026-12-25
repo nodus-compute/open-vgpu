@@ -1,0 +1,42 @@
+{
+  "cdiVersion": "0.6.0",
+  "kind": "open-vgpu.ai/slice",
+  "devices": [
+    {
+      "name": "llm",
+      "containerEdits": {
+        "env": [
+          "LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so",
+          "VGPU_NAME=llm",
+          "VGPU_MEM_LIMIT_MB=8192",
+          "VGPU_SHARED=/dev/shm/open-vgpu-llm.shm"
+        ],
+        "mounts": [
+          {
+            "hostPath": "/opt/open-vgpu/lib/libopenvgpu.so",
+            "containerPath": "/opt/open-vgpu/lib/libopenvgpu.so",
+            "options": ["ro", "nosuid", "nodev", "bind"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "embeddings",
+      "containerEdits": {
+        "env": [
+          "LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so",
+          "VGPU_NAME=embeddings",
+          "VGPU_MEM_LIMIT_MB=4096",
+          "VGPU_SHARED=/dev/shm/open-vgpu-embeddings.shm"
+        ],
+        "mounts": [
+          {
+            "hostPath": "/opt/open-vgpu/lib/libopenvgpu.so",
+            "containerPath": "/opt/open-vgpu/lib/libopenvgpu.so",
+            "options": ["ro", "nosuid", "nodev", "bind"]
+          }
+        ]
+      }
+    }
+  ]
+}
