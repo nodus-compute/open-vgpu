@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -115,13 +116,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Stop through ctx, not os.Exit, so the kubelet socket is still removed.
+	var failed atomic.Bool
+	checkServe := func(name string, err error) {
+		if err != http.ErrServerClosed {
+			fmt.Fprintf(os.Stderr, "open-vgpu-k8s-plugin: %s listener: %v\n", name, err)
+			failed.Store(true)
+			stop()
+		}
+	}
+
 	if *metricsAddr != "" {
 		ms := &http.Server{Addr: *metricsAddr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			<-ctx.Done()
 			_ = ms.Close()
 		}()
-		go func() { _ = ms.ListenAndServe() }()
+		go func() { checkServe("metrics", ms.ListenAndServe()) }()
 	}
 	if *webhookAddr != "" {
 		ws := &http.Server{Addr: *webhookAddr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -131,9 +142,9 @@ func main() {
 		}()
 		go func() {
 			if *tlsCert != "" && *tlsKey != "" {
-				_ = ws.ListenAndServeTLS(*tlsCert, *tlsKey)
+				checkServe("webhook", ws.ListenAndServeTLS(*tlsCert, *tlsKey))
 			} else {
-				_ = ws.ListenAndServe()
+				checkServe("webhook", ws.ListenAndServe())
 			}
 		}()
 	}
@@ -153,4 +164,7 @@ func main() {
 		<-ctx.Done()
 	}
 	<-kubeletDone // let it close and remove its socket
+	if failed.Load() {
+		os.Exit(1)
+	}
 }

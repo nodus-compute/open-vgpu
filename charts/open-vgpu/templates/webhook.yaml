@@ -1,4 +1,7 @@
 {{- if .Values.webhook.enabled }}
+{{- if semverCompare "<1.28-0" .Capabilities.KubeVersion.Version }}
+{{- fail (printf "webhook.enabled=true needs Kubernetes 1.28 or newer (matchConditions), this cluster is %s" .Capabilities.KubeVersion.Version) }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -31,6 +34,12 @@ webhooks:
         operations: ["CREATE"]
         resources: ["pods"]
         scope: "Namespaced"
+    # Quota keys read by ParsePodGPURequest. Pods with only open-vgpu.ai/gpu are served by the device plugin.
+    matchConditions:
+      - name: requests-gpu-quota
+        expression: >-
+          (has(object.metadata.annotations) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores'].exists(k, k in object.metadata.annotations))
+          || object.spec.containers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits))
     clientConfig:
       {{- if .Values.webhook.caBundle }}
       caBundle: {{ .Values.webhook.caBundle | quote }}

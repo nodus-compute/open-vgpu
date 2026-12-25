@@ -56,6 +56,22 @@ spec:
             - "--reserve-mb={{ .Values.reserveHeadroomMB }}"
             - "--shim-path={{ .Values.hostShimPath }}"
             - "--kubelet-dir=/var/lib/kubelet/device-plugins"
+            {{- if .Values.webhook.enabled }}
+            - "--webhook-addr=:{{ .Values.webhook.containerPort }}"
+            - "--tls-cert=/etc/open-vgpu/webhook-tls/tls.crt"
+            - "--tls-key=/etc/open-vgpu/webhook-tls/tls.key"
+            {{- end }}
+          {{- if .Values.webhook.enabled }}
+          ports:
+            - name: webhook
+              containerPort: {{ .Values.webhook.containerPort }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: webhook
+              scheme: HTTPS
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -69,6 +85,11 @@ spec:
             - name: open-vgpu-lib
               mountPath: /opt/open-vgpu/lib
               readOnly: true
+            {{- if .Values.webhook.enabled }}
+            - name: webhook-tls
+              mountPath: /etc/open-vgpu/webhook-tls
+              readOnly: true
+            {{- end }}
       volumes:
         - name: device-plugin
           hostPath:
@@ -77,3 +98,8 @@ spec:
           hostPath:
             path: /opt/open-vgpu/lib
             type: DirectoryOrCreate
+        {{- if .Values.webhook.enabled }}
+        - name: webhook-tls
+          secret:
+            secretName: {{ .Values.webhook.tlsSecretName }}
+        {{- end }}

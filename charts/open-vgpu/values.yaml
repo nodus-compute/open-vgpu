@@ -33,7 +33,10 @@ resources:
 # Default placement policy for arbitrary MB / Compute-% pods ("binpack" or "spread").
 schedulerPolicy: binpack
 
-# Optional MutatingAdmissionWebhook for arbitrary per-Pod MB / Compute-% & drop-in HAMi pods.
+# Optional MutatingAdmissionWebhook (Kubernetes 1.28+). Only pods requesting gpumem / gpucores / vgpu quotas are sent to it.
+# Before enabling, create a kubernetes.io/tls Secret named tlsSecretName in the release namespace,
+# with a certificate valid for <release>-webhook.<namespace>.svc. Set caBundle to its CA (base64)
+# unless a CA injector such as cert-manager fills it in.
 webhook:
   enabled: false
   servicePort: 443
