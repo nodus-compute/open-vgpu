@@ -108,8 +108,19 @@ func recvHealth(t *testing.T, s pluginapi.DevicePlugin_ListAndWatchClient) map[s
 	return got
 }
 
+// socketDir is a short temporary directory for unix sockets. t.TempDir() on macOS lives under
+// /var/folders/..., which takes a socket path past the 104-byte sun_path limit.
+func socketDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("/tmp", "ovg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func TestKubeletRegisterListAndAllocate(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketDir(t)
 	kubelet := startFakeKubelet(t, dir)
 	srv, kp, stop := startKubeletPlugin(t, dir)
 
@@ -176,7 +187,7 @@ func TestKubeletRegisterListAndAllocate(t *testing.T) {
 }
 
 func TestKubeletPluginWaitsForKubelet(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketDir(t)
 	// A socket file left by a killed plugin must not stop the new one.
 	if err := os.WriteFile(filepath.Join(dir, KubeletSocketName), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -187,7 +198,7 @@ func TestKubeletPluginWaitsForKubelet(t *testing.T) {
 }
 
 func TestKubeletRestartRegistersAgain(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketDir(t)
 	first := startFakeKubelet(t, dir)
 	_, kp, _ := startKubeletPlugin(t, dir)
 	first.waitRegister(t)
