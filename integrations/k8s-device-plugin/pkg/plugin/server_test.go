@@ -24,7 +24,7 @@ func TestServerUnixSocketHealthIsolationCDIAndMetrics(t *testing.T) {
 	}
 	srv := NewServer(alloc)
 
-	dir := t.TempDir()
+	dir := socketDir(t)
 	sock := filepath.Join(dir, "open-vgpu.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
