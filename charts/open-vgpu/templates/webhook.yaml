@@ -24,7 +24,19 @@ webhooks:
     admissionReviewVersions: ["v1"]
     sideEffects: None
     failurePolicy: Fail
-    reinvocationPolicy: Never
+    {{- if include "open-vgpu.signs" . }}
+    # Called again when a later webhook changes the pod: one that could not be placed for lack of
+    # a toleration may have it now. A pod that is placed already is left as it is.
+    reinvocationPolicy: IfNeeded
+    {{- end }}
+    # Not the plugin's own namespace: with every plugin pod down, nothing answers, and a webhook
+    # that fails closed would refuse the pods that bring them back. A pod there gets no GPU share
+    # from the webhook.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [{{ .Release.Namespace | quote }}]
     rules:
       - apiGroups: [""]
         apiVersions: ["v1"]

@@ -26,7 +26,7 @@ type PodGPURequest struct {
 	Count            int
 	MemoryMBPerGPU   uint64 // explicit MiB per GPU (0 when MemoryPctPerGPU > 0)
 	MemoryPctPerGPU  int    // 1..100 (% of allocatable GPU VRAM)
-	ComputePctPerGPU int    // 1..100 (default 100 if omitted)
+	ComputePctPerGPU int    // 1..100, or 0 to reserve no compute share
 	Policy           PlacementPolicy
 	UseGPUType       string
 	UseGPUUUIDs      map[string]bool
@@ -57,6 +57,15 @@ type gpuReservationState struct {
 	healthy        bool
 }
 
+// freeMB never goes below zero: reservations restored from running pods can add up to more than
+// the GPU has, and an unsigned difference would then read as nearly unlimited free memory.
+func (st *gpuReservationState) freeMB() uint64 {
+	if st.reservedMB >= st.allocatableMB {
+		return 0
+	}
+	return st.allocatableMB - st.reservedMB
+}
+
 // Scheduler performs arbitrary-MB / Compute-% card selection (binpack, spread, NVLink/NUMA topology)
 // and atomic all-or-nothing gang scheduling for Volcano PodGroups and Kueue Workloads.
 type Scheduler struct {
@@ -65,6 +74,18 @@ type Scheduler struct {
 	orderedIdxs  []int
 	hostShimPath string
 	pods         map[string]PodScheduleDecision
+	defaultPolicy PlacementPolicy // for pods that name none
+}
+
+// SetDefaultPolicy sets the placement policy of pods that do not name one.
+func (s *Scheduler) SetDefaultPolicy(p PlacementPolicy) error {
+	if p != PolicyBinpack && p != PolicySpread {
+		return fmt.Errorf("unknown scheduler policy %q (binpack or spread)", p)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.defaultPolicy = p
+	return nil
 }
 
 // NewScheduler initializes a node/cluster GPU scheduler from discovered physical GPUs.
@@ -79,6 +100,7 @@ func NewScheduler(gpus []PhysicalGPU, reserveHeadroomMB uint64, hostShimPath str
 		gpus:         make(map[int]*gpuReservationState, len(gpus)),
 		hostShimPath: hostShimPath,
 		pods:         map[string]PodScheduleDecision{},
+		defaultPolicy: PolicyBinpack,
 	}
 	for _, g := range gpus {
 		if g.TotalMemoryMB <= reserveHeadroomMB {
@@ -130,7 +152,9 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		rawCores = first(annotations, "open-vgpu.ai/gpucores", "nvidia.com/gpucores")
 	}
 
-	if rawCount == "" && rawMem == "" && rawMemPct == "" && rawCores == "" {
+	// open-vgpu.ai/gpu on its own asks for device-plugin slices. The kubelet picks their GPU and
+	// limit at Allocate, and env set here would override both with a whole GPU the pod may not hold.
+	if rawMem == "" && rawMemPct == "" && rawCores == "" && first(limits, "nvidia.com/vgpu", "hami.io/vgpu") == "" {
 		return PodGPURequest{}, false, nil
 	}
 
@@ -164,7 +188,7 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		memPct = 100
 	}
 
-	coresPct := 100
+	coresPct := 0 // no gpucores: no compute share is reserved, the pod shares the GPU
 	if rawCores != "" {
 		c, err := strconv.Atoi(rawCores)
 		if err != nil || c < 1 || c > 100 {
@@ -173,11 +197,13 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		coresPct = c
 	}
 
-	policy := PolicyBinpack
+	var policy PlacementPolicy // empty: the scheduler's default
 	rawPol := strings.ToLower(first(annotations, "open-vgpu.ai/scheduler-policy", "hami.io/node-scheduler-policy"))
 	if rawPol == "spread" {
 		policy = PolicySpread
-	} else if rawPol != "" && rawPol != "binpack" {
+	} else if rawPol == "binpack" {
+		policy = PolicyBinpack
+	} else if rawPol != "" {
 		return PodGPURequest{}, true, fmt.Errorf("unknown scheduler policy %q", rawPol)
 	}
 
@@ -219,6 +245,10 @@ func parseMiBString(raw string) (uint64, error) {
 		mult = 1024
 	case strings.HasSuffix(s, "mib"), strings.HasSuffix(s, "mi"), strings.HasSuffix(s, "mb"), strings.HasSuffix(s, "m"):
 		s = strings.TrimRight(s, "mib")
+	case strings.HasSuffix(s, "k"):
+		// The API server rewrites a plain limit such as "3000" to "3k" before the webhook sees it.
+		s = strings.TrimSuffix(s, "k")
+		mult = 1000
 	}
 	v, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
 	if err != nil {
@@ -304,11 +334,11 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 	if req.Count < 1 {
 		req.Count = 1
 	}
-	if req.ComputePctPerGPU <= 0 || req.ComputePctPerGPU > 100 {
+	if req.ComputePctPerGPU < 0 || req.ComputePctPerGPU > 100 {
 		req.ComputePctPerGPU = 100
 	}
 	if req.Policy == "" {
-		req.Policy = PolicyBinpack
+		req.Policy = s.defaultPolicy
 	}
 
 	type candidate struct {
@@ -341,7 +371,7 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 			}
 			needMB = (st.allocatableMB * uint64(pct)) / 100
 		}
-		freeMB := st.allocatableMB - st.reservedMB
+		freeMB := st.freeMB()
 		if needMB == 0 || needMB > freeMB {
 			continue
 		}
@@ -521,7 +551,7 @@ func (s *Scheduler) Summary() ([]GPUStatusSummary, []PodScheduleDecision) {
 			TotalMemoryMB:  st.gpu.TotalMemoryMB,
 			AllocatableMB:  st.allocatableMB,
 			ReservedMB:     st.reservedMB,
-			FreeMB:         st.allocatableMB - st.reservedMB,
+			FreeMB:         st.freeMB(),
 			ReservedCores:  st.reservedCores,
 			ActivePodCount: st.activePodCount,
 			NUMANode:       st.gpu.NUMANode,

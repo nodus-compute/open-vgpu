@@ -18,6 +18,11 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: open-vgpu-device-plugin
+      {{- if .Values.webhook.enabled }}
+      # The webhook lists pods to release the GPU memory of the ones that are gone, and reads its
+      # node. Nothing else needs the API, so the token is mounted only then.
+      automountServiceAccountToken: true
+      {{- end }}
       priorityClassName: system-node-critical
       hostPID: false
       hostNetwork: false
@@ -51,8 +56,31 @@ spec:
         - name: open-vgpu-k8s-plugin
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.webhook.enabled }}
+          env:
+            # The webhook pins the pods it places to the node whose plugin answered.
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          {{- end }}
           args:
             - "--slices-per-gpu={{ .Values.slicesPerGPU }}"
+            {{- if include "open-vgpu.signs" . }}
+            - "--reservation-key-file=/etc/open-vgpu/reservation-key/key"
+            - "--validating-webhook"
+            {{- if .Values.webhook.countForQuota }}
+            - "--advertise-webhook-resources"
+            {{- end }}
+            {{- if .Values.webhook.clientCASecretName }}
+            - "--webhook-client-ca=/etc/open-vgpu/webhook-client-ca/ca.crt"
+            {{- end }}
+            {{- end }}
+            {{- with .Values.schedulerPolicy }}
+            {{- if ne . "binpack" }}
+            - "--scheduler-policy={{ . }}"
+            {{- end }}
+            {{- end }}
             - "--reserve-mb={{ .Values.reserveHeadroomMB }}"
             - "--shim-path={{ .Values.hostShimPath }}"
             - "--kubelet-dir=/var/lib/kubelet/device-plugins"
@@ -64,12 +92,32 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            {{- if include "open-vgpu.signs" . }}
+            - name: reservation-key
+              mountPath: /etc/open-vgpu/reservation-key
+              readOnly: true
+            {{- if .Values.webhook.clientCASecretName }}
+            - name: webhook-client-ca
+              mountPath: /etc/open-vgpu/webhook-client-ca
+              readOnly: true
+            {{- end }}
+            {{- end }}
             - name: device-plugin
               mountPath: /var/lib/kubelet/device-plugins
             - name: open-vgpu-lib
               mountPath: /opt/open-vgpu/lib
               readOnly: true
       volumes:
+        {{- if include "open-vgpu.signs" . }}
+        - name: reservation-key
+          secret:
+            secretName: {{ .Values.webhook.reservationKeySecretName }}
+        {{- if .Values.webhook.clientCASecretName }}
+        - name: webhook-client-ca
+          secret:
+            secretName: {{ .Values.webhook.clientCASecretName }}
+        {{- end }}
+        {{- end }}
         - name: device-plugin
           hostPath:
             path: /var/lib/kubelet/device-plugins

@@ -1,0 +1,89 @@
+{{- if include "open-vgpu.signs" . }}
+{{- /* The verdict on a pod as it will be stored, after every mutating webhook: see HandleValidatePod. */ -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ .Release.Name }}-validating-webhook
+  labels:
+    app.kubernetes.io/name: open-vgpu
+    app.kubernetes.io/instance: {{ .Release.Name }}
+webhooks:
+  - name: validate.open-vgpu.ai
+    admissionReviewVersions: ["v1"]
+    # It records a reservation as used, with an Event, and not on a dry run.
+    sideEffects: NoneOnDryRun
+    failurePolicy: Fail
+    # Not the plugin's own namespace: with every plugin pod down, nothing answers, and a webhook
+    # that fails closed would refuse the pods that bring them back. A pod there gets no GPU share
+    # from the webhook.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [{{ .Release.Namespace | quote }}]
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+        scope: "Namespaced"
+    {{- if semverCompare ">=1.28-0" .Capabilities.KubeVersion.Version }}
+    # Only the pods there is something to say about: one that asks for a GPU share, one the
+    # mutating webhook marked, and one that carries a reservation, whoever wrote it.
+    matchConditions:
+      - name: concerns-open-vgpu
+        expression: >-
+          (has(object.metadata.annotations) && ['open-vgpu.ai/unplaced','open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores'].exists(k, k in object.metadata.annotations))
+          || (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])).exists(c,
+          (has(c.env) && c.env.exists(e, e.name == 'VGPU_RESERVATION'))
+          || (has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits)))
+    {{- end }}
+    clientConfig:
+      {{- if .Values.webhook.caBundle }}
+      caBundle: {{ .Values.webhook.caBundle | quote }}
+      {{- end }}
+      service:
+        name: {{ .Release.Name }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-pods
+        port: {{ .Values.webhook.servicePort }}
+  {{- if semverCompare ">=1.28-0" .Capabilities.KubeVersion.Version }}
+  # A pod that waits for a node is found by its reserved-on label alone: taking it off would give
+  # its GPU memory to another pod while it can still start. Before Kubernetes 1.28 there are no
+  # matchConditions and this would be asked about every update of every pod, so it is left out.
+  - name: reserved-on.open-vgpu.ai
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    # Not the plugin's own namespace: with every plugin pod down, nothing answers, and a webhook
+    # that fails closed would refuse the pods that bring them back. A pod there gets no GPU share
+    # from the webhook.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [{{ .Release.Namespace | quote }}]
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        # The status of a pod is written with its metadata, labels included.
+        resources: ["pods", "pods/status"]
+        scope: "Namespaced"
+    matchConditions:
+      - name: reserved-on-label-changes
+        expression: >-
+          has(oldObject.metadata.labels) && 'open-vgpu.ai/reserved-on' in oldObject.metadata.labels
+          && (!has(object.metadata.labels) || !('open-vgpu.ai/reserved-on' in object.metadata.labels)
+          || object.metadata.labels['open-vgpu.ai/reserved-on'] != oldObject.metadata.labels['open-vgpu.ai/reserved-on'])
+    clientConfig:
+      {{- if .Values.webhook.caBundle }}
+      caBundle: {{ .Values.webhook.caBundle | quote }}
+      {{- end }}
+      service:
+        name: {{ .Release.Name }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-pods
+        port: {{ .Values.webhook.servicePort }}
+  {{- end }}
+{{- end }}

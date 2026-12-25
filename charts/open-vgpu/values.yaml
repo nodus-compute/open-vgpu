@@ -30,7 +30,8 @@ resources:
     cpu: 250m
     memory: 128Mi
 
-# Default placement policy for arbitrary MB / Compute-% pods ("binpack" or "spread").
+# Placement of webhook pods that name no policy of their own: "binpack" or "spread". "spread" needs
+# a plugin image newer than 0.3.2.
 schedulerPolicy: binpack
 
 # Optional MutatingAdmissionWebhook for arbitrary per-Pod MB / Compute-% & drop-in HAMi pods.
@@ -40,7 +41,40 @@ webhook:
   containerPort: 9443
   caBundle: ""
   tlsSecretName: open-vgpu-webhook-tls
+  # Pods in the release's own namespace are left alone by the webhook, so that the plugin can
+  # always start. What follows needs an image newer than 0.3.2 and is left out of the release for
+  # an older image.tag. The validating webhook that comes with it picks its pods with
+  # matchConditions, Kubernetes 1.28 or newer: on an older cluster it is asked about every pod
+  # that is created, and the reserved-on label of a waiting pod is not guarded.
+  #
+  # Secret the plugins sign the reservations they write on pods with, so that one written by hand
+  # is not counted. The chart creates it once with a random key and keeps it on upgrades. Replace
+  # it only with no webhook pod running: reservations signed with the old key stop counting.
+  # The chart finds the key it made by reading the cluster. A tool that renders without one
+  # ("helm template", Argo CD) would get a new key on every render: there, create the Secret
+  # yourself, with at least 16 bytes under "key", and set reservationKeySecretCreate to false.
+  reservationKeySecretName: open-vgpu-reservation-key
+  reservationKeySecretCreate: true
+  # Offer the webhook's resource names (nvidia.com/gpumem and the others) on every GPU node, so that
+  # pods keep them in their limits and a ResourceQuota on them counts webhook pods. The plugin then
+  # may patch the status of nodes. With false the names are taken out of the pod and no quota on
+  # them counts anything. The names stay on the nodes when the chart is uninstalled; take them off
+  # with a patch of the node's status, or a pod asking for one is scheduled there with no limit set.
+  countForQuota: true
+  # The webhook's port answers any pod that can reach it, and each admission request reserves GPU
+  # memory for up to 50 s. Two ways to close it, neither can be on by default:
+  # - clientCASecretName: a Secret with ca.crt. The webhook then answers only a caller with a
+  #   client certificate signed by it, which the API server presents when its
+  #   --admission-control-config-file names one for this webhook's Service.
+  # - networkPolicy: admit only the given peers to the port, for example the control plane's
+  #   addresses as ipBlock entries. Needs a network plugin that enforces NetworkPolicy.
+  clientCASecretName: ""
+  networkPolicy:
+    enabled: false
+    from: []
 
-# Optional Kubernetes 1.32+ Dynamic Resource Allocation (DRA) DeviceClass & ResourceSlice advertisement.
+# Kubernetes 1.32+ Dynamic Resource Allocation. Not wired yet: no template reads this value. A
+# plugin started with -metrics-addr serves the DeviceClass and its node's ResourceSlice as JSON at
+# /v1/dra/resource-slice, but does not publish them or register a DRA driver with the kubelet.
 dra:
   enabled: false
