@@ -172,7 +172,7 @@ Apples-to-apples run on the same **NVIDIA H100 80GB HBM3** serving live `vLLM` (
 
 ## Documentation
 
-- **Deployment & K8s**: [Operator workflows](docs/operator-workflows.md) · [Kubernetes manifests](kubernetes/README.md) · [Helm chart](charts/open-vgpu/Chart.yaml) · [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json)
+- **Deployment & K8s**: [Operator workflows](docs/operator-workflows.md) · [Kubernetes manifests](kubernetes/README.md) · [Helm chart](charts/open-vgpu/Chart.yaml) · [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json) · [SGLang LLM + embeddings on one GPU](deploy/examples/sglang-multi-model/README.md)
 - **Workloads**: [vLLM & SGLang serving profiles](docs/serving-profiles.md) · [PyTorch training & checkpoints](docs/training.md) · [Hardware qualification matrix](docs/support-matrix.md)
 - **Security & Governance**: [Multi-tenant security architecture](SECURITY_ARCHITECTURE.md) · [Threat model](docs/threat-model.md) · [Licensing (Model A)](LICENSING.md) · [Governance](GOVERNANCE.md) · [CLA](CLA.md)
 - **For Agents**: [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) · [REST & Unix-socket API](docs/api.md)
