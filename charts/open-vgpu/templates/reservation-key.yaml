@@ -1,0 +1,21 @@
+{{- if and (include "open-vgpu.signs" .) .Values.webhook.reservationKeySecretCreate }}
+{{- /* Made once and kept: the reservations on running pods are signed with it. */ -}}
+{{- $name := .Values.webhook.reservationKeySecretName }}
+{{- $key := randAlphaNum 48 | b64enc }}
+{{- with lookup "v1" "Secret" .Release.Namespace $name }}
+{{- with .data }}{{- with index . "key" }}{{- $key = . }}{{- end }}{{- end }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: open-vgpu
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  key: {{ $key }}
+{{- end }}

@@ -1,0 +1,27 @@
+{{- if and .Values.webhook.enabled .Values.webhook.networkPolicy.enabled }}
+{{- if not .Values.webhook.networkPolicy.from }}
+{{- fail "webhook.networkPolicy.enabled needs webhook.networkPolicy.from: without a peer nobody reaches the webhook, the API server included, and every pod that asks for a GPU share is refused" }}
+{{- end }}
+# Only the listed peers reach the plugin's webhook port. Nothing else in the plugin pod listens on
+# the pod network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-webhook
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: open-vgpu
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-vgpu
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        {{- toYaml .Values.webhook.networkPolicy.from | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.webhook.containerPort }}
+{{- end }}

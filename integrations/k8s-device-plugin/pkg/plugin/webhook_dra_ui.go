@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -24,8 +26,12 @@ type AdmissionReviewV1 struct {
 }
 
 type AdmissionRequestV1 struct {
-	UID    string          `json:"uid"`
-	Object json.RawMessage `json:"object"`
+	UID       string          `json:"uid"`
+	Namespace string          `json:"namespace"`
+	Operation string          `json:"operation,omitempty"`
+	Object    json.RawMessage `json:"object"`
+	OldObject json.RawMessage `json:"oldObject,omitempty"`
+	DryRun    bool            `json:"dryRun,omitempty"`
 }
 
 type AdmissionRespV1 struct {
@@ -41,28 +47,83 @@ type AdmissionError struct {
 	Message string `json:"message"`
 }
 
+type partialContainer struct {
+	Name string `json:"name"`
+	Env  []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"env"`
+	EnvFrom      []json.RawMessage `json:"envFrom"`
+	VolumeMounts []map[string]any  `json:"volumeMounts"`
+	Resources    struct {
+		Limits   map[string]string `json:"limits"`
+		Requests map[string]string `json:"requests"`
+	} `json:"resources"`
+}
+
 type partialPod struct {
 	Metadata struct {
-		UID         string            `json:"uid"`
-		Name        string            `json:"name"`
-		GenerateName string           `json:"generateName"`
-		Annotations map[string]string `json:"annotations"`
+		UID          string            `json:"uid"`
+		Name         string            `json:"name"`
+		GenerateName string            `json:"generateName"`
+		Annotations  map[string]string `json:"annotations"`
+		Labels       map[string]string `json:"labels"`
 	} `json:"metadata"`
 	Spec struct {
-		Volumes    []map[string]any `json:"volumes"`
-		Containers []struct {
-			Name         string `json:"name"`
-			Env          []struct {
-				Name  string `json:"name"`
-				Value string `json:"value"`
-			} `json:"env"`
-			VolumeMounts []map[string]any `json:"volumeMounts"`
-			Resources    struct {
-				Limits map[string]string `json:"limits"`
-			} `json:"resources"`
-		} `json:"containers"`
+		NodeName       string             `json:"nodeName"`
+		NodeSelector   map[string]string  `json:"nodeSelector"`
+		Tolerations    []podToleration    `json:"tolerations"`
+		Affinity       map[string]any     `json:"affinity"`
+		Volumes        []map[string]any   `json:"volumes"`
+		Containers     []partialContainer `json:"containers"`
+		InitContainers []partialContainer `json:"initContainers"`
 	} `json:"spec"`
 }
+
+// webhookResources are the resource names only the webhook acts on. No node advertises them, so a
+// pod that kept them in its limits would never be scheduled.
+var webhookResources = []string{
+	"open-vgpu.ai/gpumem", "open-vgpu.ai/gpumem-percentage", "open-vgpu.ai/gpucores",
+	"nvidia.com/vgpu", "hami.io/vgpu", "nvidia.com/gpumem", "nvidia.com/gpumem-percentage", "nvidia.com/gpucores",
+}
+
+func asksWebhook(limits map[string]string) bool {
+	for _, k := range webhookResources {
+		if limits[k] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// shimControlEnv reports whether a variable decides what the shim enforces. One set in the pod spec
+// wins over the one the kubelet or the webhook sets, so a pod could lift its own limit with it.
+func shimControlEnv(name string) bool {
+	switch name {
+	case "LD_PRELOAD", "LD_AUDIT", "CUDA_INJECTION64_PATH", "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "CUDA_DEVICE_SM_LIMIT":
+		return true
+	}
+	return strings.HasPrefix(name, "VGPU_") || strings.HasPrefix(name, "CUDA_DEVICE_MEMORY_LIMIT")
+}
+
+// dropEnv removes ReservationEnv from a container's own env, and with shim set every variable of
+// the shim. Last entry first, so the indices stay valid.
+func dropEnv(c partialContainer, path string, shim bool) []jsonPatchOp {
+	var ops []jsonPatchOp
+	for i := len(c.Env) - 1; i >= 0; i-- {
+		if c.Env[i].Name == ReservationEnv || (shim && shimControlEnv(c.Env[i].Name)) {
+			ops = append(ops, jsonPatchOp{Op: "remove", Path: fmt.Sprintf("%s/env/%d", path, i)})
+		}
+	}
+	return ops
+}
+
+func jsonPointerKey(k string) string {
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(k)
+}
+
+// maxAdmissionBody bounds what the webhook reads. A pod is at most a few MiB.
+const maxAdmissionBody = 8 << 20
 
 type jsonPatchOp struct {
 	Op    string `json:"op"`
@@ -70,29 +131,110 @@ type jsonPatchOp struct {
 	Value any    `json:"value,omitempty"`
 }
 
-// HandleMutatePod handles Kubernetes MutatingAdmissionWebhook POST /mutate-pods requests,
-// supporting both native open-vgpu.ai/* and drop-in HAMi nvidia.com/gpumem & gpucores requests.
-func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
+// UnplacedAnnotation is written by /mutate-pods on a pod that asks for a GPU share and cannot run
+// on the node whose plugin took the request. /validate-pods refuses a pod that still carries it.
+const UnplacedAnnotation = "open-vgpu.ai/unplaced"
+
+// annotationRequests are the requests a pod may make with an annotation in place of a limit, each
+// under its two names.
+var annotationRequests = [][2]string{
+	{"open-vgpu.ai/gpumem", "nvidia.com/gpumem"},
+	{"open-vgpu.ai/gpumem-percentage", "nvidia.com/gpumem-percentage"},
+	{"open-vgpu.ai/gpucores", "nvidia.com/gpucores"},
+}
+
+// shimEnvForEnvFrom lists every variable the shim or the loader acts on that the webhook does not
+// always set. A container with envFrom gets them all, empty where unused: an explicit entry wins
+// over a ConfigMap or Secret, whose content the webhook cannot see and anyone may change later.
+func shimEnvForEnvFrom() []string {
+	names := []string{"LD_AUDIT", "VGPU_MEM_LIMIT_MB", "VGPU_MEM_LIMIT", "VGPU_RESERVE", "CUDA_DEVICE_MEMORY_LIMIT", "CUDA_DEVICE_MEMORY_SHARED_CACHE"}
+	for d := 0; d < 16; d++ { // MAXDEV in shim/openvgpu.c
+		names = append(names, fmt.Sprintf("CUDA_DEVICE_MEMORY_LIMIT_%d", d))
+	}
+	return names
+}
+
+type webhookState struct {
+	node       string
+	nodeInfo   *NodeInfo
+	key        []byte
+	loading    bool
+	validating bool
+	keepLimits bool
+}
+
+// admission reads one AdmissionReview and returns it with the function that answers it. ok is
+// false when the request was answered already.
+func (s *Server) admission(w http.ResponseWriter, r *http.Request) (review AdmissionReviewV1, st webhookState, reply func(AdmissionRespV1), ok bool) {
+	s.mu.RLock()
+	st = webhookState{node: s.node, nodeInfo: s.nodeInfo, key: s.resKey, loading: s.loading, validating: s.validating, keepLimits: s.keepLimits}
+	clientCert := s.clientCert
+	s.mu.RUnlock()
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var review AdmissionReviewV1
-	if err := json.NewDecoder(r.Body).Decode(&review); err != nil || review.Request == nil {
+	if clientCert && (r.TLS == nil || len(r.TLS.VerifiedChains) == 0) {
+		http.Error(w, "a client certificate is required", http.StatusForbidden)
+		return
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAdmissionBody)).Decode(&review); err != nil || review.Request == nil {
 		http.Error(w, "invalid AdmissionReview payload", http.StatusBadRequest)
 		return
 	}
-
-	reply := func(resp AdmissionRespV1) {
-		resp.UID = review.Request.UID
-		out := AdmissionReviewV1{
-			APIVersion: "admission.k8s.io/v1",
-			Kind:       "AdmissionReview",
-			Response:   &resp,
-		}
+	uid := review.Request.UID
+	reply = func(resp AdmissionRespV1) {
+		resp.UID = uid
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(out)
+		_ = json.NewEncoder(w).Encode(AdmissionReviewV1{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview", Response: &resp})
 	}
+	return review, st, reply, true
+}
+
+// reservations returns every ReservationEnv a pod carries, init containers included.
+func (pod *partialPod) reservations() (found []Reservation, raw int) {
+	for _, list := range [][]partialContainer{pod.Spec.Containers, pod.Spec.InitContainers} {
+		for _, c := range list {
+			for _, e := range c.Env {
+				if e.Name != ReservationEnv {
+					continue
+				}
+				raw++
+				var res Reservation
+				if json.Unmarshal([]byte(e.Value), &res) == nil {
+					found = append(found, res)
+				}
+			}
+		}
+	}
+	return found, raw
+}
+
+// asksForShare reports whether a pod asks the webhook for anything, by limit or by annotation.
+func (pod *partialPod) asksForShare() bool {
+	for _, list := range [][]partialContainer{pod.Spec.Containers, pod.Spec.InitContainers} {
+		for _, c := range list {
+			if asksWebhook(c.Resources.Limits) {
+				return true
+			}
+		}
+	}
+	for _, pair := range annotationRequests {
+		if strings.TrimSpace(pod.Metadata.Annotations[pair[0]]) != "" || strings.TrimSpace(pod.Metadata.Annotations[pair[1]]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// HandleMutatePod handles Kubernetes MutatingAdmissionWebhook POST /mutate-pods requests,
+// supporting both native open-vgpu.ai/* and drop-in HAMi nvidia.com/gpumem & gpucores requests.
+func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
+	review, st, reply, ok := s.admission(w, r)
+	if !ok {
+		return
+	}
+	node, namespace := st.node, review.Request.Namespace
 
 	var pod partialPod
 	if err := json.Unmarshal(review.Request.Object, &pod); err != nil || len(pod.Spec.Containers) == 0 {
@@ -100,41 +242,144 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	podUID := pod.Metadata.UID
-	if podUID == "" {
-		podUID = review.Request.UID
+	// Called again for a pod that was placed a moment ago, by this plugin or another node's: a
+	// later webhook changed the pod and the API server asks once more. It is placed already.
+	// /validate-pods looks at what it has become.
+	if found, raw := pod.reservations(); raw == 1 && len(found) == 1 && found[0].Verify(st.key, namespace) && found[0].fresh(time.Now()) {
+		// Unless a pod was created with it already: then this is a copy, of a pod read back from
+		// the cluster and applied under another name say, and it is placed like any new pod.
+		s.mu.RLock()
+		used := s.used
+		s.mu.RUnlock()
+		copied := false
+		if used != nil && !review.Request.DryRun {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			copied, _ = used(ctx, found[0].ID) // not known: /validate-pods decides
+			cancel()
+		}
+		if !copied {
+			reply(AdmissionRespV1{Allowed: true})
+			return
+		}
 	}
+
+	// The reservation is keyed by the admission request, which the API server numbers. The pod has
+	// no UID of its own yet, and one written into the manifest would let two pods share a reservation.
+	podUID := review.Request.UID
 	podName := pod.Metadata.Name
 	if podName == "" {
 		podName = pod.Metadata.GenerateName + podUID
 	}
 
-	// Find the first container requesting open-vgpu or HAMi fractional GPU resources.
+	denyInvalid := func(msg string) {
+		s.bumpDenials()
+		reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: http.StatusUnprocessableEntity, Message: msg}})
+	}
+
+	// The container the request is for: the one whose limits name a webhook resource, or the first
+	// one when the request is made with pod annotations alone.
 	targetIdx := -1
-	var gpuReq PodGPURequest
 	for idx, c := range pod.Spec.Containers {
-		req, matched, err := ParsePodGPURequest(podUID, podName, c.Resources.Limits, pod.Metadata.Annotations)
-		if err != nil {
-			s.bumpDenials()
-			reply(AdmissionRespV1{
-				Allowed: false,
-				Status:  &AdmissionError{Code: http.StatusUnprocessableEntity, Message: err.Error()},
-			})
+		if !asksWebhook(c.Resources.Limits) {
+			continue
+		}
+		if targetIdx >= 0 {
+			denyInvalid(fmt.Sprintf("containers %q and %q both ask for a GPU share, only one container per pod can",
+				pod.Spec.Containers[targetIdx].Name, c.Name))
 			return
 		}
-		if matched {
-			targetIdx = idx
-			gpuReq = req
-			break
-		}
+		targetIdx = idx
 	}
 	if targetIdx < 0 {
-		reply(AdmissionRespV1{Allowed: true})
+		targetIdx = 0
+	}
+	// Nothing takes a webhook resource out of an init container's limits, and it would never hold
+	// the GPU share the pod is given.
+	for _, c := range pod.Spec.InitContainers {
+		if asksWebhook(c.Resources.Limits) {
+			denyInvalid(fmt.Sprintf("init container %q asks for a GPU share, only a regular container can", c.Name))
+			return
+		}
+	}
+	gpuReq, matched, err := ParsePodGPURequest(podUID, podName, pod.Spec.Containers[targetIdx].Resources.Limits, pod.Metadata.Annotations)
+	if err != nil {
+		denyInvalid(err.Error())
 		return
 	}
 
+	// Containers that hold device-plugin slices get their limit from the kubelet. All that is left
+	// to do for them is to keep the pod's own env from overriding it. And no container may carry a
+	// ReservationEnv of its own making.
+	var ops []jsonPatchOp
+	for idx, c := range pod.Spec.Containers {
+		if matched && idx == targetIdx {
+			continue
+		}
+		ops = append(ops, dropEnv(c, fmt.Sprintf("/spec/containers/%d", idx), c.Resources.Limits[ResourceName] != "")...)
+	}
+	for idx, c := range pod.Spec.InitContainers {
+		ops = append(ops, dropEnv(c, fmt.Sprintf("/spec/initContainers/%d", idx), c.Resources.Limits[ResourceName] != "")...)
+	}
+	replyPatched := func() {
+		if len(ops) == 0 {
+			reply(AdmissionRespV1{Allowed: true})
+			return
+		}
+		patchBytes, err := json.Marshal(ops)
+		if err != nil {
+			http.Error(w, "failed to marshal JSONPatch", http.StatusInternalServerError)
+			return
+		}
+		reply(AdmissionRespV1{Allowed: true, PatchType: "JSONPatch", Patch: patchBytes})
+	}
+	if !matched {
+		replyPatched()
+		return
+	}
+	annotate := func(key, value string) {
+		if pod.Metadata.Annotations == nil {
+			pod.Metadata.Annotations = map[string]string{}
+			ops = append(ops, jsonPatchOp{Op: "add", Path: "/metadata/annotations", Value: map[string]string{}})
+		}
+		pod.Metadata.Annotations[key] = value
+		ops = append(ops, jsonPatchOp{Op: "add", Path: "/metadata/annotations/" + jsonPointerKey(key), Value: value})
+	}
+
+	// The three refusals that mean "not on this node" (its reservations are still loading, the pod
+	// cannot run on it, its GPUs are full) also close the connection. The API server keeps one
+	// open to the webhook's Service and would send the retry down it to the same plugin. A new
+	// connection is balanced again.
+	if st.loading {
+		// Placing a pod now could hand it memory that a running pod holds.
+		w.Header().Set("Connection", "close")
+		reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: http.StatusServiceUnavailable,
+			Message: "the open-vgpu plugin of node " + strconv.Quote(node) + " has not loaded the GPU reservations of its running pods yet, create the pod again"}})
+		return
+	}
+	if node != "" {
+		if why := whyPodCannotRunOn(&pod, node, st.nodeInfo); why != "" {
+			msg := fmt.Sprintf("the open-vgpu plugin of node %q took this request and places pods on its own node only, and the pod cannot run there: %s. Creating it again may reach a node it can run on", node, why)
+			w.Header().Set("Connection", "close")
+			if st.validating {
+				// A webhook called after this one may still add what the pod lacks. The API server
+				// then calls this one again, and /validate-pods refuses the pod if it is still marked.
+				annotate(UnplacedAnnotation, msg)
+				replyPatched()
+				return
+			}
+			reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: http.StatusConflict, Message: msg}})
+			return
+		}
+	}
+
+	if review.Request.DryRun {
+		// Nothing is created, so nothing may stay reserved. The key keeps a real pod's reservation safe.
+		gpuReq.PodUID = "dry-run/" + review.Request.UID
+		defer s.sched.ReleasePod(gpuReq.PodUID)
+	}
 	dec, err := s.sched.SchedulePod(gpuReq)
 	if err != nil {
+		w.Header().Set("Connection", "close")
 		s.bumpDenials()
 		reply(AdmissionRespV1{
 			Allowed: false,
@@ -144,22 +389,39 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build RFC 6902 JSONPatch operations for annotations, volumes, env, and volumeMounts.
-	var ops []jsonPatchOp
-	assignedCSV := strings.Join(dec.GPUUUIDs, ",")
-	if pod.Metadata.Annotations == nil {
-		ops = append(ops, jsonPatchOp{
-			Op:   "add",
-			Path: "/metadata/annotations",
-			Value: map[string]string{
-				"open-vgpu.ai/assigned-gpus":   assignedCSV,
-				"open-vgpu.ai/scheduler-policy": dec.Policy,
-			},
-		})
-	} else {
-		ops = append(ops,
-			jsonPatchOp{Op: "add", Path: "/metadata/annotations/open-vgpu.ai~1assigned-gpus", Value: assignedCSV},
-			jsonPatchOp{Op: "add", Path: "/metadata/annotations/open-vgpu.ai~1scheduler-policy", Value: dec.Policy},
-		)
+	if _, marked := pod.Metadata.Annotations[UnplacedAnnotation]; marked { // from the first call
+		ops = append(ops, jsonPatchOp{Op: "remove", Path: "/metadata/annotations/" + jsonPointerKey(UnplacedAnnotation)})
+	}
+	annotate("open-vgpu.ai/assigned-gpus", strings.Join(dec.GPUUUIDs, ","))
+	annotate("open-vgpu.ai/scheduler-policy", dec.Policy)
+
+	c := pod.Spec.Containers[targetIdx]
+	env := make(map[string]string, len(dec.Spec.Env)+1)
+	if len(c.EnvFrom) > 0 {
+		for _, name := range shimEnvForEnvFrom() {
+			env[name] = ""
+		}
+	}
+	for k, v := range dec.Spec.Env {
+		env[k] = v
+	}
+	if node != "" {
+		res := dec.Reservation(node)
+		res.NS, res.Kept, res.At = namespace, st.keepLimits, time.Now().Unix()
+		if !review.Request.DryRun {
+			// A dry run shows the pod it would make to whoever asked. Signed, its reservation
+			// could be put on a real pod, and nothing is reserved for it.
+			res = res.Signed(st.key)
+		}
+		signed, _ := json.Marshal(res)
+		env[ReservationEnv] = string(signed)
+		annotate(ReservationAnnotation, string(signed))
+		if pod.Metadata.Labels == nil {
+			ops = append(ops, jsonPatchOp{Op: "add", Path: "/metadata/labels", Value: map[string]string{ReservedOnLabel: nodeLabelValue(node)}})
+		} else {
+			ops = append(ops, jsonPatchOp{Op: "add", Path: "/metadata/labels/" + jsonPointerKey(ReservedOnLabel), Value: nodeLabelValue(node)})
+		}
+		ops = append(ops, jsonPatchOp{Op: "add", Path: "/spec/affinity", Value: pinToNode(pod.Spec.Affinity, node)})
 	}
 
 	shimVol := map[string]any{
@@ -169,34 +431,48 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 			"type": "File",
 		},
 	}
-	if pod.Spec.Volumes == nil {
+	// A pod read back from the cluster and created again has the volume and the mount already.
+	shimVolAt := -1
+	for i, v := range pod.Spec.Volumes {
+		if v["name"] == "open-vgpu-shim" {
+			shimVolAt = i
+		}
+	}
+	switch {
+	case pod.Spec.Volumes == nil:
 		ops = append(ops, jsonPatchOp{Op: "add", Path: "/spec/volumes", Value: []any{shimVol}})
-	} else {
+	case shimVolAt >= 0:
+		ops = append(ops, jsonPatchOp{Op: "replace", Path: fmt.Sprintf("/spec/volumes/%d", shimVolAt), Value: shimVol})
+	default:
 		ops = append(ops, jsonPatchOp{Op: "add", Path: "/spec/volumes/-", Value: shimVol})
 	}
 
-	c := pod.Spec.Containers[targetIdx]
-	envKeys := make([]string, 0, len(dec.Spec.Env))
-	for k := range dec.Spec.Env {
+	envKeys := make([]string, 0, len(env))
+	for k := range env {
 		envKeys = append(envKeys, k)
 	}
 	sort.Strings(envKeys)
 
-	mergedEnv := make([]map[string]string, 0, len(c.Env)+len(envKeys))
-	for _, existing := range c.Env {
-		if _, overridden := dec.Spec.Env[existing.Name]; overridden || existing.Name == "LD_AUDIT" || existing.Name == "CUDA_INJECTION64_PATH" {
-			continue
-		}
-		mergedEnv = append(mergedEnv, map[string]string{"name": existing.Name, "value": existing.Value})
-	}
+	// Patch single entries instead of rewriting the list: an entry is more than name and value, and
+	// rewriting it would empty every variable that comes from a secret, a config map or a field.
+	envPath := fmt.Sprintf("/spec/containers/%d/env", targetIdx)
+	added := make([]map[string]string, 0, len(envKeys))
 	for _, k := range envKeys {
-		mergedEnv = append(mergedEnv, map[string]string{"name": k, "value": dec.Spec.Env[k]})
+		added = append(added, map[string]string{"name": k, "value": env[k]})
 	}
-	ops = append(ops, jsonPatchOp{
-		Op:    "add",
-		Path:  fmt.Sprintf("/spec/containers/%d/env", targetIdx),
-		Value: mergedEnv,
-	})
+	if c.Env == nil {
+		ops = append(ops, jsonPatchOp{Op: "add", Path: envPath, Value: added})
+	} else {
+		for i := len(c.Env) - 1; i >= 0; i-- { // from the end, so the indices stay valid
+			name := c.Env[i].Name
+			if _, overridden := env[name]; overridden || shimControlEnv(name) {
+				ops = append(ops, jsonPatchOp{Op: "remove", Path: fmt.Sprintf("%s/%d", envPath, i)})
+			}
+		}
+		for _, e := range added {
+			ops = append(ops, jsonPatchOp{Op: "add", Path: envPath + "/-", Value: e})
+		}
+	}
 
 	shimMount := map[string]any{
 		"name":      "open-vgpu-shim",
@@ -210,6 +486,11 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 			Value: []any{shimMount},
 		})
 	} else {
+		for i := len(c.VolumeMounts) - 1; i >= 0; i-- { // from the end, so the indices stay valid
+			if m := c.VolumeMounts[i]; m["name"] == "open-vgpu-shim" || m["mountPath"] == DefaultContainerShimPath {
+				ops = append(ops, jsonPatchOp{Op: "remove", Path: fmt.Sprintf("/spec/containers/%d/volumeMounts/%d", targetIdx, i)})
+			}
+		}
 		ops = append(ops, jsonPatchOp{
 			Op:    "add",
 			Path:  fmt.Sprintf("/spec/containers/%d/volumeMounts/-", targetIdx),
@@ -217,16 +498,256 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	patchBytes, err := json.Marshal(ops)
-	if err != nil {
-		http.Error(w, "failed to marshal JSONPatch", http.StatusInternalServerError)
+	resPath := fmt.Sprintf("/spec/containers/%d/resources/", targetIdx)
+	if st.keepLimits && node != "" {
+		// The node offers the webhook's resources, so the request stays where a ResourceQuota
+		// counts it. One made by annotation is written into the limits for the same reason. Only
+		// the slice count has to go: the kubelet would hand out slices of a GPU of its choosing.
+		for _, kind := range []string{"limits", "requests"} {
+			have := c.Resources.Limits
+			if kind == "requests" {
+				have = c.Resources.Requests
+			}
+			if _, ok := have[ResourceName]; ok {
+				ops = append(ops, jsonPatchOp{Op: "remove", Path: resPath + kind + "/" + jsonPointerKey(ResourceName)})
+			}
+			add := map[string]string{}
+			// "4Gi" is 4096 MiB to the webhook and 4294967296 to a quota. The limit is rewritten
+			// to the number the webhook reserved, so both count the same.
+			for _, name := range annotationRequests[0] {
+				raw, ok := have[name]
+				if mb, err := parseMiBString(raw); ok && err == nil && !plainQuantityIs(raw, mb) {
+					add[name] = strconv.FormatUint(mb, 10)
+				}
+			}
+			for _, pair := range annotationRequests {
+				if c.Resources.Limits[pair[0]] != "" || c.Resources.Limits[pair[1]] != "" {
+					continue
+				}
+				for _, name := range pair {
+					raw := strings.TrimSpace(pod.Metadata.Annotations[name])
+					if raw == "" {
+						continue
+					}
+					if mb, err := parseMiBString(raw); err == nil && pair == annotationRequests[0] {
+						raw = strconv.FormatUint(mb, 10)
+					}
+					add[name] = raw
+					break
+				}
+			}
+			if have == nil && len(add) > 0 {
+				ops = append(ops, jsonPatchOp{Op: "add", Path: resPath + kind, Value: add})
+				continue
+			}
+			for _, name := range sortedKeys(add) {
+				ops = append(ops, jsonPatchOp{Op: "add", Path: resPath + kind + "/" + jsonPointerKey(name), Value: add[name]})
+			}
+		}
+	} else {
+		// No node offers the webhook's resources, and a pod that kept them would never be
+		// scheduled. A slice count left in would make the kubelet hand out slices on top.
+		for _, kind := range []string{"limits", "requests"} {
+			have := c.Resources.Limits
+			if kind == "requests" {
+				have = c.Resources.Requests
+			}
+			for _, k := range append([]string{ResourceName}, webhookResources...) {
+				if _, ok := have[k]; ok {
+					ops = append(ops, jsonPatchOp{Op: "remove", Path: resPath + kind + "/" + jsonPointerKey(k)})
+				}
+			}
+		}
+	}
+	replyPatched()
+}
+
+// plainQuantityIs reports whether a Kubernetes quantity, read as a plain number, is n. "3k" is 3000.
+func plainQuantityIs(raw string, n uint64) bool {
+	raw = strings.TrimSpace(raw)
+	mult := uint64(1)
+	if strings.HasSuffix(raw, "k") {
+		raw, mult = strings.TrimSuffix(raw, "k"), 1000
+	}
+	v, err := strconv.ParseUint(raw, 10, 64)
+	return err == nil && v*mult == n
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// notAsPlaced says what a pod that carries res lacks of what /mutate-pods writes with it: the pin
+// to the reservation's node, and the shim and its limit in the container that has the reservation.
+func (pod *partialPod) notAsPlaced(res Reservation) string {
+	if pod.Metadata.Labels[ReservedOnLabel] != nodeLabelValue(res.Node) {
+		return "the pod does not have the label " + ReservedOnLabel + " the reservation is found by"
+	}
+	if pod.Spec.NodeName != res.Node {
+		nodeAff, _ := pod.Spec.Affinity["nodeAffinity"].(map[string]any)
+		req, _ := nodeAff["requiredDuringSchedulingIgnoredDuringExecution"].(map[string]any)
+		terms, _ := req["nodeSelectorTerms"].([]any)
+		for _, t := range terms {
+			term, _ := t.(map[string]any)
+			fields, _ := term["matchFields"].([]any)
+			pinned := false
+			for _, f := range fields {
+				field, _ := f.(map[string]any)
+				values, _ := field["values"].([]any)
+				pinned = pinned || (field["key"] == "metadata.name" && field["operator"] == "In" && len(values) == 1 && values[0] == res.Node)
+			}
+			if !pinned {
+				terms = nil
+				break
+			}
+		}
+		if len(terms) == 0 {
+			return fmt.Sprintf("the pod is not held to node %q, where the memory is reserved", res.Node)
+		}
+	}
+	for _, c := range pod.Spec.Containers {
+		env := map[string]string{}
+		for _, e := range c.Env {
+			env[e.Name] = e.Value
+		}
+		if _, here := env[ReservationEnv]; !here {
+			continue
+		}
+		limited := env["LD_PRELOAD"] == DefaultContainerShimPath
+		for i, mb := range res.MB { // as the scheduler writes them, see schedulePodLocked
+			limited = limited && env[fmt.Sprintf("CUDA_DEVICE_MEMORY_LIMIT_%d", i)] == strconv.FormatUint(mb, 10)+"m"
+		}
+		if len(res.MB) == 1 {
+			limited = limited && env["VGPU_MEM_LIMIT_MB"] == strconv.FormatUint(res.MB[0], 10)
+		}
+		mounted := false
+		for _, m := range c.VolumeMounts {
+			mounted = mounted || (m["name"] == "open-vgpu-shim" && m["mountPath"] == DefaultContainerShimPath)
+		}
+		if !limited || !mounted {
+			return fmt.Sprintf("container %q does not run under the limit the reservation stands for", c.Name)
+		}
+		if res.Kept && !asksWebhook(c.Resources.Limits) {
+			return fmt.Sprintf("container %q does not have the limits the reservation was made for", c.Name)
+		}
+	}
+	return ""
+}
+
+// HandleValidatePod handles POST /validate-pods, the ValidatingAdmissionWebhook. It sees the pod
+// as it will be stored, after every mutating webhook, and may reach any node's plugin. It refuses
+// a pod that
+//   - carries a ReservationEnv no plugin of this cluster signed for this request, or more than one;
+//   - /mutate-pods marked as unable to run on the node that took it, and nothing changed since;
+//   - is pinned to a node it cannot run on after all: a later webhook may have added a nodeSelector;
+//   - asks for a GPU share and was not placed, as when /mutate-pods was not called for it.
+func (s *Server) HandleValidatePod(w http.ResponseWriter, r *http.Request) {
+	review, st, reply, ok := s.admission(w, r)
+	if !ok {
 		return
 	}
-	reply(AdmissionRespV1{
-		Allowed:   true,
-		PatchType: "JSONPatch",
-		Patch:     patchBytes,
-	})
+	var pod partialPod
+	if err := json.Unmarshal(review.Request.Object, &pod); err != nil {
+		reply(AdmissionRespV1{Allowed: true})
+		return
+	}
+	if len(st.key) == 0 || st.node == "" {
+		reply(AdmissionRespV1{Allowed: true}) // the webhook places and signs nothing, there is nothing to check
+		return
+	}
+	deny := func(code int, msg string) {
+		reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: code, Message: msg}})
+	}
+	if review.Request.Operation == "UPDATE" {
+		// A pod that waits for a node is found by this label alone. Without it the reservation
+		// would be released, the memory given to another pod, and this one still start there.
+		var old partialPod
+		_ = json.Unmarshal(review.Request.OldObject, &old)
+		if was, set := old.Metadata.Labels[ReservedOnLabel]; set && pod.Metadata.Labels[ReservedOnLabel] != was {
+			deny(http.StatusForbidden, "the label "+ReservedOnLabel+" is how the open-vgpu plugin finds the pod's GPU reservation, it cannot be changed or removed")
+			return
+		}
+		reply(AdmissionRespV1{Allowed: true})
+		return
+	}
+	// Marked by /mutate-pods and not placed since, whatever else the pod carries.
+	if why, marked := pod.Metadata.Annotations[UnplacedAnnotation]; marked {
+		w.Header().Set("Connection", "close")
+		deny(http.StatusConflict, why)
+		return
+	}
+	// A reservation on a pod that is being created was made for this request, moments ago. An
+	// older one is a copy of another pod's, and so is one in an init container, where the webhook
+	// never writes it. A dry run carries one that is not signed and may not be used for real.
+	notOurs := ReservationEnv + " is written by the open-vgpu webhook and cannot be set in a pod's own env"
+	found, raw := pod.reservations()
+	inInit := false
+	for _, c := range pod.Spec.InitContainers {
+		for _, e := range c.Env {
+			inInit = inInit || e.Name == ReservationEnv
+		}
+	}
+	dryRun := review.Request.DryRun && raw == 1 && len(found) == 1 && strings.HasPrefix(found[0].ID, "dry-run/")
+	if inInit || raw > 1 || len(found) != raw ||
+		(raw == 1 && !dryRun && !(found[0].Verify(st.key, review.Request.Namespace) && found[0].fresh(time.Now()))) {
+		deny(http.StatusUnprocessableEntity, notOurs)
+		return
+	}
+	s.mu.RLock()
+	claim := s.claim
+	s.mu.RUnlock()
+	claimed := false
+	if raw == 1 && !review.Request.DryRun && claim != nil {
+		// Once: a second pod created with a copy of it would have no memory reserved.
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		first, err := claim(ctx, found[0].ID)
+		cancel()
+		if err != nil {
+			deny(http.StatusServiceUnavailable, "the open-vgpu webhook could not record the pod's GPU reservation as used, create the pod again: "+err.Error())
+			return
+		}
+		if !first {
+			deny(http.StatusUnprocessableEntity, notOurs+": this one belongs to another pod")
+			return
+		}
+		claimed = true
+	}
+	if raw == 0 {
+		if pod.asksForShare() {
+			deny(http.StatusConflict, "the pod asks for a GPU share and the open-vgpu webhook has not placed it")
+		} else {
+			reply(AdmissionRespV1{Allowed: true})
+		}
+		return
+	}
+	res := found[0]
+	// The pod is refused and no other can use its reservation: the memory need not wait for the
+	// reconciler when it is this node's.
+	giveBack := func() {
+		if claimed && res.Node == st.node && s.sched != nil {
+			s.sched.ReleasePod(res.ID)
+		}
+	}
+	// The signature says a plugin made the reservation, not that this pod is the one it made it
+	// for: the webhook's port answers whoever reaches it. So the pod has to look like one the
+	// webhook wrote, held to the node and to the limit the reservation stands for.
+	if why := pod.notAsPlaced(res); why != "" {
+		giveBack()
+		deny(http.StatusUnprocessableEntity, notOurs+": "+why)
+		return
+	}
+	if why := whyPodCannotRunOn(&pod, res.Node, s.nodeFor(r.Context(), res.Node)); why != "" {
+		giveBack()
+		w.Header().Set("Connection", "close")
+		deny(http.StatusConflict, fmt.Sprintf("the open-vgpu plugin of node %q placed the pod on its node, and the pod cannot run there: %s. Creating it again may reach a node it can run on", res.Node, why))
+		return
+	}
+	reply(AdmissionRespV1{Allowed: true})
 }
 
 // BuildDRADeviceClass returns a Kubernetes 1.32+ resource.k8s.io/v1beta1 DeviceClass for open-vgpu.

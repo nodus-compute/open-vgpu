@@ -26,6 +26,17 @@ type Server struct {
 	sched   *Scheduler
 	health  map[int]bool // physical GPU index -> healthy
 	denials uint64
+	node    string // this node's name, when the webhook pins the pods it places to it
+	nodeInfo *NodeInfo // the node's labels and taints, nil until they have been read
+	loading bool // the reservations of the running pods are not loaded yet: the webhook places nothing
+	resKey     []byte // signs the reservations written on pods
+	validating bool   // /validate-pods is registered: it gives the verdict on a pod that cannot run here
+	keepLimits bool   // the node offers the webhook's resources: a pod's request stays in its limits
+	clientCert bool   // the webhook answers only a caller with a verified client certificate
+	claim      func(context.Context, string) (bool, error) // lets a reservation through /validate-pods once
+	used       func(context.Context, string) (bool, error) // whether claim was called for a reservation
+	nodeLookup func(context.Context, string) (NodeInfo, error)
+	otherNodes map[string]cachedNode
 	changed chan struct{} // closed and replaced whenever a GPU changes health
 }
 
@@ -38,6 +49,59 @@ func NewServer(alloc *Allocator) *Server {
 	cfg := alloc.Config()
 	sched, _ := NewScheduler(alloc.PhysicalGPUs(), cfg.ReserveHeadroomMB, cfg.HostShimPath)
 	return &Server{alloc: alloc, sched: sched, health: h, changed: make(chan struct{})}
+}
+
+// SetNodeName makes the webhook pin every pod it places to this node and record the reservation on
+// the pod. The scheduler only knows this node's GPUs, and the pod has no node at admission.
+func (s *Server) SetNodeName(node string) {
+	s.mu.Lock()
+	s.node = node
+	s.mu.Unlock()
+}
+
+// SetReservationKey sets the key reservations are signed with. Every plugin of a cluster needs the
+// same one: a pod placed by one node's plugin is checked by another's.
+func (s *Server) SetReservationKey(key []byte) {
+	s.mu.Lock()
+	s.resKey = key
+	s.mu.Unlock()
+}
+
+// SetValidating tells the webhook that /validate-pods is registered with the API server. A pod
+// that cannot run on this node is then not refused by /mutate-pods but marked, so that a webhook
+// called later can still add what it lacks, a toleration for one, and /validate-pods refuses it
+// if nothing did. Without the registration nothing would refuse a marked pod, so this must only
+// be set together with it.
+func (s *Server) SetValidating(on bool) {
+	s.mu.Lock()
+	s.validating = on
+	s.mu.Unlock()
+}
+
+// SetClaimer sets what /validate-pods records a used reservation with and what /mutate-pods asks
+// whether one was used, see NewReservationClaimer. used may be nil.
+func (s *Server) SetClaimer(claim, used func(ctx context.Context, id string) (bool, error)) {
+	s.mu.Lock()
+	s.claim, s.used = claim, used
+	s.mu.Unlock()
+}
+
+// RequireClientCert makes the webhook answer only a caller whose client certificate the listener
+// has verified. Without it any pod that can reach the port can make the plugin reserve memory.
+func (s *Server) RequireClientCert(on bool) {
+	s.mu.Lock()
+	s.clientCert = on
+	s.mu.Unlock()
+}
+
+// SetReservationsLoaded opens or closes the webhook. A plugin that has just started knows none of
+// the reservations of the pods already running. Until they are loaded the webhook refuses the pods
+// it would place, and its /healthz answers 503, so a readiness probe on it keeps this node's plugin
+// out of the Service.
+func (s *Server) SetReservationsLoaded(loaded bool) {
+	s.mu.Lock()
+	s.loading = !loaded
+	s.mu.Unlock()
 }
 
 // Scheduler returns the server's topology-aware arbitrary-MB/compute-% and gang scheduler.
@@ -200,20 +264,10 @@ func (s *Server) WriteCDISpec(destPath string) error {
 	return os.Rename(tmp, destPath)
 }
 
-// Handler serves /v1/devices, /v1/allocate, /healthz, and Prometheus /metrics.
+// Handler serves everything: the read-only views, /v1/allocate and /mutate-pods. It is for the
+// root-only Unix socket.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok\n"))
-	})
-	mux.HandleFunc("/v1/devices", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource": ResourceName,
-			"devices":  s.SnapshotDevices(),
-		})
-	})
+	mux := s.readOnlyMux()
 	mux.HandleFunc("/v1/allocate", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -235,6 +289,48 @@ func (s *Server) Handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(spec)
 	})
 	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
+	mux.HandleFunc("/validate-pods", s.HandleValidatePod)
+	return mux
+}
+
+// MetricsHandler serves what may be read over the network without credentials: /healthz, /metrics,
+// /ui and the JSON views. It cannot allocate or admit anything.
+func (s *Server) MetricsHandler() http.Handler {
+	return s.readOnlyMux()
+}
+
+// WebhookHandler serves the admission webhook and nothing else.
+func (s *Server) WebhookHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.RLock()
+		loading := s.loading
+		s.mu.RUnlock()
+		if loading {
+			http.Error(w, "loading the GPU reservations of the running pods", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
+	mux.HandleFunc("/validate-pods", s.HandleValidatePod)
+	return mux
+}
+
+func (s *Server) readOnlyMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("/v1/devices", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"resource": ResourceName,
+			"devices":  s.SnapshotDevices(),
+		})
+	})
 	mux.HandleFunc("/v1/dra/resource-slice", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
