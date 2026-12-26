@@ -267,6 +267,8 @@ def initialize_prefix(prefix, state):
                 "state_dir": str(state), "releases": {}, "retired_releases": {},
                 "preserved_directories": [], "pending": None}
     save_manifest(stage, manifest)
+    # mkdtemp creates 0700; the wrappers under the prefix are meant for every user.
+    os.chmod(stage, 0o755)
     # Atomic directory publication prevents a killed first install from leaving
     # an unowned nonempty prefix. An interrupted unpublished bootstrap is kept.
     os.replace(stage, prefix)

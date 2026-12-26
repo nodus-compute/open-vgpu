@@ -59,6 +59,12 @@ class RecoveryInstallTests(unittest.TestCase):
             for handle in handles:
                 handle.close()
 
+    def test_new_prefix_is_traversable_by_other_users(self):
+        with tempfile.TemporaryDirectory() as td:
+            prefix = Path(td) / "open-vgpu"
+            installer.initialize_prefix(prefix, Path(td) / "state")
+            self.assertEqual(prefix.stat().st_mode & 0o777, 0o755)
+
     def test_active_external_native_terminal_and_empty_states_are_refused(self):
         with self.assertRaisesRegex(RuntimeError, "requires a quarantined allocation"):
             installer.lock_state(self.state, recovery_upgrade=True)
