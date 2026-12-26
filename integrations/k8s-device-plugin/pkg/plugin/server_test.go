@@ -68,7 +68,10 @@ func TestServerUnixSocketHealthIsolationCDIAndMetrics(t *testing.T) {
 	var cdiDoc struct {
 		CDIVersion string `json:"cdiVersion"`
 		Devices    []struct {
-			Name string `json:"name"`
+			Name           string `json:"name"`
+			ContainerEdits struct {
+				Env []string `json:"env"`
+			} `json:"containerEdits"`
 		} `json:"devices"`
 	}
 	if err := json.Unmarshal(cdiRaw, &cdiDoc); err != nil {
@@ -80,6 +83,10 @@ func TestServerUnixSocketHealthIsolationCDIAndMetrics(t *testing.T) {
 	for _, d := range cdiDoc.Devices {
 		if strings.Contains(d.Name, "gpu1") {
 			t.Fatalf("unhealthy gpu1 leaked into CDI: %+v", d)
+		}
+		env := strings.Join(d.ContainerEdits.Env, "\n") + "\n"
+		if !strings.Contains(env, "CUDA_VISIBLE_DEVICES=GPU-0\n") || !strings.Contains(env, "NVIDIA_VISIBLE_DEVICES=GPU-0\n") {
+			t.Fatalf("CDI device must select its GPU by UUID: %+v", d)
 		}
 	}
 

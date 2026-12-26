@@ -97,6 +97,9 @@ func NewAllocator(gpus []PhysicalGPU, cfg Config) (*Allocator, error) {
 		devices: make(map[string]VirtualDevice, len(gpus)*cfg.SlicesPerGPU),
 	}
 	for _, g := range gpus {
+		if g.UUID == "" {
+			return nil, fmt.Errorf("gpu %d has no UUID", g.Index)
+		}
 		if g.TotalMemoryMB <= cfg.ReserveHeadroomMB {
 			return nil, fmt.Errorf("gpu %d total memory (%d MiB) must exceed reserve (%d MiB)", g.Index, g.TotalMemoryMB, cfg.ReserveHeadroomMB)
 		}
@@ -148,6 +151,7 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 		return AllocationSpec{}, errors.New("allocate requires at least one virtual device ID")
 	}
 	memByGPU := map[int]uint64{}
+	uuidByGPU := map[int]string{}
 	seen := map[string]struct{}{}
 	for _, id := range deviceIDs {
 		if _, dup := seen[id]; dup {
@@ -162,6 +166,7 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 			return AllocationSpec{}, fmt.Errorf("virtual device %q is unhealthy", id)
 		}
 		memByGPU[vd.PhysicalIndex] += vd.MemoryLimitMB
+		uuidByGPU[vd.PhysicalIndex] = vd.PhysicalUUID
 	}
 
 	gpuIdxs := make([]int, 0, len(memByGPU))
@@ -177,7 +182,8 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	visParts := make([]string, len(gpuIdxs))
 	devNodes := make([]DeviceNodeSpec, 0, len(gpuIdxs)+3)
 	for i, gpuIdx := range gpuIdxs {
-		visParts[i] = strconv.Itoa(gpuIdx)
+		// CUDA numbers only the GPUs the container can open, so a host index can be wrong here.
+		visParts[i] = uuidByGPU[gpuIdx]
 		devNodes = append(devNodes, DeviceNodeSpec{
 			HostPath:      fmt.Sprintf("/dev/nvidia%d", gpuIdx),
 			ContainerPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx),

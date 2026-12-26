@@ -19,6 +19,9 @@ spec:
     spec:
       serviceAccountName: open-vgpu-device-plugin
       priorityClassName: system-node-critical
+      {{- with .Values.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
       hostPID: false
       hostNetwork: false
       {{- with .Values.nodeSelector }}

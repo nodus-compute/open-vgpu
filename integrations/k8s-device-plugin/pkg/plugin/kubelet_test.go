@@ -145,6 +145,9 @@ func TestKubeletRegisterListAndAllocate(t *testing.T) {
 	if first.Envs["VGPU_MEM_LIMIT_MB"] != "40448" || second.Envs["VGPU_MEM_LIMIT_MB"] != "80896" {
 		t.Fatalf("unexpected limits: %v / %v", first.Envs, second.Envs)
 	}
+	if first.Envs["CUDA_VISIBLE_DEVICES"] != "GPU-0" || second.Envs["CUDA_VISIBLE_DEVICES"] != "GPU-1" || second.Envs["NVIDIA_VISIBLE_DEVICES"] != "GPU-1" {
+		t.Fatalf("unexpected visible devices: %v / %v", first.Envs, second.Envs)
+	}
 	if len(first.Mounts) != 1 || !first.Mounts[0].ReadOnly || first.Mounts[0].ContainerPath != DefaultContainerShimPath {
 		t.Fatalf("unexpected mounts: %v", first.Mounts)
 	}

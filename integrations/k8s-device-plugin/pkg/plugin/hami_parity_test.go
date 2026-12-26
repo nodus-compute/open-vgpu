@@ -23,8 +23,8 @@ func TestMultiCardHeterogeneousFractionalPartitioning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("multi-card Allocate failed: %v", err)
 	}
-	if spec.Env["CUDA_VISIBLE_DEVICES"] != "0,1" || spec.Env["NVIDIA_VISIBLE_DEVICES"] != "0,1" {
-		t.Fatalf("expected CUDA_VISIBLE_DEVICES=0,1, got %+v", spec.Env)
+	if spec.Env["CUDA_VISIBLE_DEVICES"] != "GPU-0,GPU-1" || spec.Env["NVIDIA_VISIBLE_DEVICES"] != "GPU-0,GPU-1" {
+		t.Fatalf("expected CUDA_VISIBLE_DEVICES=GPU-0,GPU-1, got %+v", spec.Env)
 	}
 	if spec.Env["CUDA_DEVICE_MEMORY_LIMIT_0"] != "40448m" || spec.Env["CUDA_DEVICE_MEMORY_LIMIT_1"] != "20224m" {
 		t.Fatalf("unexpected per-ordinal caps: %+v", spec.Env)
