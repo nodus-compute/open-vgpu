@@ -144,7 +144,7 @@ func (k *KubeletPlugin) register(ctx context.Context) error {
 		Version:      pluginapi.Version,
 		Endpoint:     KubeletSocketName,
 		ResourceName: ResourceName,
-		Options:      &pluginapi.DevicePluginOptions{},
+		Options:      kubeletOptions(),
 	})
 	if err != nil {
 		return fmt.Errorf("register with kubelet: %w", err)
@@ -152,9 +152,15 @@ func (k *KubeletPlugin) register(ctx context.Context) error {
 	return nil
 }
 
-// GetDevicePluginOptions reports that no optional calls are needed.
+// kubeletOptions asks the kubelet to call GetPreferredAllocation. Without it the kubelet picks
+// slices at random, and a container asking for several gets them spread over several GPUs.
+func kubeletOptions() *pluginapi.DevicePluginOptions {
+	return &pluginapi.DevicePluginOptions{GetPreferredAllocationAvailable: true}
+}
+
+// GetDevicePluginOptions reports the optional calls the plugin serves.
 func (k *KubeletPlugin) GetDevicePluginOptions(context.Context, *pluginapi.Empty) (*pluginapi.DevicePluginOptions, error) {
-	return &pluginapi.DevicePluginOptions{}, nil
+	return kubeletOptions(), nil
 }
 
 // ListAndWatch sends the full slice list, then sends it again whenever a GPU changes health.
@@ -209,9 +215,16 @@ func (k *KubeletPlugin) Allocate(_ context.Context, req *pluginapi.AllocateReque
 	return resp, nil
 }
 
-// GetPreferredAllocation is not advertised in the options, so the kubelet does not call it.
-func (k *KubeletPlugin) GetPreferredAllocation(context.Context, *pluginapi.PreferredAllocationRequest) (*pluginapi.PreferredAllocationResponse, error) {
-	return &pluginapi.PreferredAllocationResponse{}, nil
+// GetPreferredAllocation tells the kubelet which of the free slices to give a container, so that
+// a request for several slices lands on one GPU whenever one GPU has enough of them.
+func (k *KubeletPlugin) GetPreferredAllocation(_ context.Context, req *pluginapi.PreferredAllocationRequest) (*pluginapi.PreferredAllocationResponse, error) {
+	resp := &pluginapi.PreferredAllocationResponse{}
+	for _, c := range req.ContainerRequests {
+		resp.ContainerResponses = append(resp.ContainerResponses, &pluginapi.ContainerPreferredAllocationResponse{
+			DeviceIDs: k.srv.PreferredSlices(c.AvailableDeviceIDs, c.MustIncludeDeviceIDs, int(c.AllocationSize)),
+		})
+	}
+	return resp, nil
 }
 
 // PreStartContainer is not advertised in the options, so the kubelet does not call it.

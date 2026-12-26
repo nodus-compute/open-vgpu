@@ -85,6 +85,71 @@ func (s *Server) SnapshotDevices() []VirtualDevice {
 	return base
 }
 
+// PreferredSlices picks size slices out of available, always keeping mustInclude. It keeps the
+// request on one GPU when it can: first the GPUs mustInclude already uses, then the GPU with the
+// fewest free slices that still holds the rest, so emptier GPUs stay free for larger requests.
+// When no single GPU has enough, it takes the GPUs with the most free slices first.
+func (s *Server) PreferredSlices(available, mustInclude []string, size int) []string {
+	gpuOf := map[string]int{}
+	for _, d := range s.SnapshotDevices() {
+		if d.Healthy {
+			gpuOf[d.ID] = d.PhysicalIndex
+		}
+	}
+	chosen := map[string]bool{}
+	pinned := map[int]bool{} // GPUs the request is already on
+	for _, id := range mustInclude {
+		chosen[id] = true
+		if g, ok := gpuOf[id]; ok {
+			pinned[g] = true
+		}
+	}
+	free := map[int][]string{}
+	for _, id := range available {
+		if g, ok := gpuOf[id]; ok && !chosen[id] {
+			free[g] = append(free[g], id)
+		}
+	}
+	gpus := make([]int, 0, len(free))
+	for g := range free {
+		sort.Strings(free[g])
+		gpus = append(gpus, g)
+	}
+	need := size - len(chosen)
+	fits := func(g int) bool { return len(free[g]) >= need }
+	sort.Slice(gpus, func(i, j int) bool {
+		a, b := gpus[i], gpus[j]
+		if pinned[a] != pinned[b] {
+			return pinned[a]
+		}
+		if fits(a) != fits(b) {
+			return fits(a)
+		}
+		if len(free[a]) != len(free[b]) {
+			if fits(a) {
+				return len(free[a]) < len(free[b])
+			}
+			return len(free[a]) > len(free[b])
+		}
+		return a < b
+	})
+	for _, g := range gpus {
+		for _, id := range free[g] {
+			if need <= 0 {
+				break
+			}
+			chosen[id] = true
+			need--
+		}
+	}
+	out := make([]string, 0, len(chosen))
+	for id := range chosen {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // AllocateSafe validates live per-GPU health before delegating to Allocator.Allocate.
 func (s *Server) AllocateSafe(deviceIDs []string) (AllocationSpec, error) {
 	s.mu.RLock()
