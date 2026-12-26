@@ -2,12 +2,28 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from open_vgpu.errors import Error
 from open_vgpu.vgpu_oss import OpenVGPUManager
+
+RUNNER = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+from open_vgpu import vgpu_oss
+state, pidfile = sys.argv[1:3]
+job = ["%s", "-c", "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)", pidfile]
+with patch.object(vgpu_oss, "ensure_open_shim", return_value=Path(state) / "absent.so"):
+    sys.exit(vgpu_oss.OpenVGPUManager(Path(state)).run_in_slice(gpu_index=0, mem_limit_mb=12288, gpu_total_mb=24576, command=job))
+""" % sys.executable
 
 # 24 GiB GPU with 512 MiB headroom: exactly one 12 GiB slice fits.
 SLICE = {"gpu_index": 0, "mem_limit_mb": 12288, "gpu_total_mb": 24576}
@@ -81,6 +97,21 @@ class TestSliceLedger(unittest.TestCase):
             manager.stop(first["slice_id"])
             manager.create(**SLICE)
             self.assertEqual(manager.committed_mb(0), 12288)
+
+    def test_terminated_run_stops_the_job_and_releases_the_slice(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pidfile = Path(td) / "job.pid"
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+            runner = subprocess.Popen([sys.executable, "-c", RUNNER, td, str(pidfile)], env=env, stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + 30
+            while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            job_pid = int(pidfile.read_text())
+            runner.send_signal(signal.SIGTERM)
+            self.assertEqual(runner.wait(timeout=30), 128 + signal.SIGTERM)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(job_pid, 0)
+            self.assertEqual(OpenVGPUManager(Path(td)).committed_mb(0), 0)
 
 
 if __name__ == "__main__":

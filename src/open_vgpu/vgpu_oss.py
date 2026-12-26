@@ -10,8 +10,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -199,10 +201,25 @@ class OpenVGPUManager:
         env["LD_PRELOAD"] = str(lib)
         env["VGPU_MEM_LIMIT_MB"] = str(mem_limit_mb)
         env["VGPU_SHARED"] = rec["shared_path"]
+        proc = None
+        previous = {}
         try:
-            proc = subprocess.run(command, env=env)
-            return proc.returncode
+            proc = subprocess.Popen(command, env=env)
+            # A supervisor stops the job with SIGTERM or SIGHUP: pass it on so the
+            # workload exits and the slice below is released.
+            if threading.current_thread() is threading.main_thread():
+                for signum in (signal.SIGTERM, signal.SIGHUP):
+                    previous[signum] = signal.signal(signum, lambda received, _frame: proc.send_signal(received))
+            code = proc.wait()
+            return 128 - code if code < 0 else code
+        except BaseException:
+            if proc is not None:
+                proc.kill()
+                proc.wait()
+            raise
         finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
             try:
                 self.stop(rec["slice_id"])
             except Error as exc:  # keep the workload's exit code; the slice stays reserved
