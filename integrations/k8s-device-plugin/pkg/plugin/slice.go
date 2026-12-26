@@ -10,6 +10,8 @@ package plugin
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +32,9 @@ type PhysicalGPU struct {
 	ComputeCap    string
 	NUMANode      int
 	NVLinkPeers   []int
+	// DevicePath is the GPU's device node. Empty means /dev/nvidia<Index>, which is only right
+	// when the driver's device minor equals the nvidia-smi index.
+	DevicePath string
 }
 
 // VirtualDevice is one fractional slice advertised to Kubelet via ListAndWatch.
@@ -123,6 +128,81 @@ func NewAllocator(gpus []PhysicalGPU, cfg Config) (*Allocator, error) {
 	return a, nil
 }
 
+// devicePath is the GPU's device node: the one discovery found, else /dev/nvidia<Index>.
+func devicePath(g PhysicalGPU) string {
+	if g.DevicePath != "" {
+		return g.DevicePath
+	}
+	return fmt.Sprintf("/dev/nvidia%d", g.Index)
+}
+
+// ReadDeviceMinors maps GPU UUID to the driver's device minor, read from the per-GPU
+// "information" files under dir (normally /proc/driver/nvidia/gpus). /dev/nvidia<N> is numbered by
+// that minor, which NVIDIA documents can differ from the nvidia-smi index. GPUs it cannot read are
+// left out.
+func ReadDeviceMinors(dir string) map[string]int {
+	minors := map[string]int{}
+	files, _ := filepath.Glob(filepath.Join(dir, "*", "information"))
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		uuid, minor := "", -1
+		for _, line := range strings.Split(string(raw), "\n") {
+			key, val, ok := strings.Cut(line, ":")
+			if !ok {
+				continue
+			}
+			switch strings.TrimSpace(key) {
+			case "GPU UUID":
+				uuid = strings.TrimSpace(val)
+			case "Device Minor":
+				if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n >= 0 {
+					minor = n
+				}
+			}
+		}
+		if uuid != "" && minor >= 0 {
+			minors[uuid] = minor
+		}
+	}
+	return minors
+}
+
+// ParseSMIMinors reads the same UUID to minor mapping from `nvidia-smi -q` output, for hosts
+// where the driver's /proc files are not visible to the plugin (a gVisor sandbox, for one).
+func ParseSMIMinors(out string) map[string]int {
+	minors := map[string]int{}
+	uuid, minor := "", -1
+	flush := func() {
+		if uuid != "" && minor >= 0 {
+			minors[uuid] = minor
+		}
+		uuid, minor = "", -1
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "GPU ") { // "GPU 00000000:F4:00.0" opens each GPU's section
+			flush()
+			continue
+		}
+		key, val, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "GPU UUID":
+			uuid = strings.TrimSpace(val)
+		case "Minor Number":
+			if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n >= 0 {
+				minor = n
+			}
+		}
+	}
+	flush()
+	return minors
+}
+
 // PhysicalGPUs returns a copy of the node's physical GPU inventory.
 func (a *Allocator) PhysicalGPUs() []PhysicalGPU {
 	out := make([]PhysicalGPU, len(a.gpus))
@@ -179,14 +259,18 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 	sort.Strings(sortedIDs)
 	name := strings.Join(sortedIDs, "+")
 
+	byIdx := make(map[int]PhysicalGPU, len(a.gpus))
+	for _, g := range a.gpus {
+		byIdx[g.Index] = g
+	}
 	visParts := make([]string, len(gpuIdxs))
 	devNodes := make([]DeviceNodeSpec, 0, len(gpuIdxs)+3)
 	for i, gpuIdx := range gpuIdxs {
 		// CUDA numbers only the GPUs the container can open, so a host index can be wrong here.
 		visParts[i] = uuidByGPU[gpuIdx]
 		devNodes = append(devNodes, DeviceNodeSpec{
-			HostPath:      fmt.Sprintf("/dev/nvidia%d", gpuIdx),
-			ContainerPath: fmt.Sprintf("/dev/nvidia%d", gpuIdx),
+			HostPath:      devicePath(byIdx[gpuIdx]),
+			ContainerPath: devicePath(byIdx[gpuIdx]),
 			Permissions:   "rw",
 		})
 	}

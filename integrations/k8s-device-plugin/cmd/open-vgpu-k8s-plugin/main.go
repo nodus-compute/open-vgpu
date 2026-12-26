@@ -1,5 +1,6 @@
 // Command open-vgpu-k8s-plugin discovers NVIDIA GPUs on a Kubernetes node, syncs CDI v0.6.0
-// specs (/etc/cdi/open-vgpu.json), isolates single-GPU failures without crashing the node,
+// specs (/etc/cdi/open-vgpu.json), probes each GPU and takes a failed GPU's slices out of service
+// without touching its siblings (-health-interval),
 // registers the slices with the kubelet as open-vgpu.ai/gpu (-kubelet-dir),
 // and serves Unix-socket allocation RPCs + Prometheus /metrics for Grafana.
 package main
@@ -31,6 +32,7 @@ func discoverGPUs() ([]plugin.PhysicalGPU, error) {
 	if err != nil {
 		return nil, fmt.Errorf("nvidia-smi discovery failed: %w", err)
 	}
+	minors := plugin.ReadDeviceMinors("/proc/driver/nvidia/gpus")
 	var gpus []plugin.PhysicalGPU
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -48,12 +50,33 @@ func discoverGPUs() ([]plugin.PhysicalGPU, error) {
 		if err != nil {
 			continue
 		}
-		gpus = append(gpus, plugin.PhysicalGPU{
+		gpu := plugin.PhysicalGPU{
 			Index:         idx,
 			UUID:          strings.TrimSpace(parts[1]),
 			Name:          strings.TrimSpace(parts[2]),
 			TotalMemoryMB: mem,
-		})
+		}
+		gpus = append(gpus, gpu)
+	}
+	for _, gpu := range gpus {
+		if _, ok := minors[gpu.UUID]; !ok {
+			// The driver's /proc files are missing or incomplete: ask nvidia-smi instead.
+			if q, err := exec.Command("nvidia-smi", "-q").Output(); err == nil {
+				for uuid, minor := range plugin.ParseSMIMinors(string(q)) {
+					if _, known := minors[uuid]; !known {
+						minors[uuid] = minor
+					}
+				}
+			}
+			break
+		}
+	}
+	for i := range gpus {
+		if minor, ok := minors[gpus[i].UUID]; ok {
+			gpus[i].DevicePath = fmt.Sprintf("/dev/nvidia%d", minor)
+		} else {
+			fmt.Fprintf(os.Stderr, "open-vgpu-k8s-plugin: GPU %d (%s): device minor not found, assuming /dev/nvidia%d\n", gpus[i].Index, gpus[i].UUID, gpus[i].Index)
+		}
 	}
 	return gpus, nil
 }
@@ -65,12 +88,17 @@ func main() {
 	cdiOut := flag.String("cdi-path", "/etc/cdi/open-vgpu.json", "CDI v0.6.0 output path (empty disables)")
 	sockPath := flag.String("socket", "", "Unix socket path to serve live allocation RPCs (empty prints inventory & exits)")
 	kubeletDir := flag.String("kubelet-dir", "", "kubelet device-plugin directory to register in, normally /var/lib/kubelet/device-plugins (empty disables)")
+	healthInterval := flag.Duration("health-interval", 10*time.Second, "how often each GPU is probed with nvidia-smi; a GPU that stops answering loses its slices until it answers again (0 disables)")
 	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus & WebUI HTTP bind address (e.g. :9402)")
 	webhookAddr := flag.String("webhook-addr", "", "optional MutatingAdmissionWebhook HTTPS bind address (e.g. :9443)")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate path for -webhook-addr")
 	tlsKey := flag.String("tls-key", "", "TLS private key path for -webhook-addr")
 	flag.Parse()
 
+	if *healthInterval < 0 {
+		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: -health-interval must not be negative")
+		os.Exit(1)
+	}
 	if *kubeletDir != "" && *sockPath != "" &&
 		filepath.Clean(*sockPath) == filepath.Join(*kubeletDir, plugin.KubeletSocketName) {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: -socket is the path used for the kubelet gRPC API, choose another one")
@@ -136,6 +164,21 @@ func main() {
 				_ = ws.ListenAndServe()
 			}
 		}()
+	}
+	if *healthInterval > 0 {
+		go (&plugin.HealthMonitor{
+			Server:   srv,
+			Probe:    plugin.NvidiaSMIProbe("nvidia-smi"),
+			Interval: *healthInterval,
+			OnChange: func() { // keep the CDI spec to the healthy slices
+				if *cdiOut == "" {
+					return
+				}
+				if err := srv.WriteCDISpec(*cdiOut); err != nil {
+					fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: write CDI:", err)
+				}
+			},
+		}).Run(ctx)
 	}
 	kubeletDone := make(chan struct{})
 	go func() {

@@ -48,6 +48,8 @@ spec:
           volumeMounts:
             - name: device-plugin
               mountPath: /var/lib/kubelet/device-plugins
+            - name: cdi
+              mountPath: /etc/cdi
             - name: open-vgpu-lib
               mountPath: /opt/open-vgpu/lib
               readOnly: true
@@ -55,6 +57,10 @@ spec:
         - name: device-plugin
           hostPath:
             path: /var/lib/kubelet/device-plugins
+        - name: cdi
+          hostPath:
+            path: /etc/cdi
+            type: DirectoryOrCreate
         - name: open-vgpu-lib
           hostPath:
             path: /opt/open-vgpu/lib

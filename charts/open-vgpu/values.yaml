@@ -10,6 +10,11 @@ slicesPerGPU: 4
 # Physical VRAM headroom reserved per GPU (MiB) to prevent driver OOM.
 reserveHeadroomMB: 1024
 
+# How often each GPU is probed with nvidia-smi. A GPU that fails 3 probes in a row loses its slices
+# until it answers again; the other GPUs on the node are not affected. Empty keeps the plugin's
+# default of 10s, "0" turns probing off. Setting it needs a plugin image newer than 0.3.2.
+healthInterval: ""
+
 # Host path where libopenvgpu.so is installed (mounted read-only into pods). Keep it inside
 # /opt/open-vgpu/lib: the plugin checks it there and refuses to start without it.
 hostShimPath: /opt/open-vgpu/lib/libopenvgpu.so
