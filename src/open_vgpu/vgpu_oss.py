@@ -72,9 +72,11 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
     else:
         out = src / "build"
     lib = out / "libopenvgpu.so"
-    if lib.is_file():
-        return lib
     build_sh = src / "build.sh"
+    sources = [p for p in (src / "openvgpu.c", build_sh) if p.is_file()]
+    # A package upgrade replaces the source; a library built from the old one is stale.
+    if lib.is_file() and all(p.stat().st_mtime <= lib.stat().st_mtime for p in sources):
+        return lib
     if not build_sh.is_file():
         raise Error("shim_missing", f"libopenvgpu.so source not found at {src}", 503)
     out.mkdir(parents=True, exist_ok=True)
