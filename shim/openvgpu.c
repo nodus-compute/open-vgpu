@@ -101,7 +101,8 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
     X(nvmlDeviceGetMemoryInfo_v2, "", 0, 0)
 
 #define ENUM(n, b, v, p) F_##n,
-enum { HOOKS(ENUM) F_cuCtxGetDevice, F_nvmlDeviceGetIndex, F_N };
+enum { HOOKS(ENUM) F_cuCtxGetDevice, F_cuDeviceGetCount, F_cuDeviceGet, F_cuDeviceGetUuid,
+       F_nvmlDeviceGetIndex, F_nvmlDeviceGetUUID, F_N };
 
 struct fn { const char *name, *base; int minver, ptsz; void *hook; void *real; };
 static struct fn F[F_N];
@@ -665,6 +666,10 @@ typedef CUresult (*totmem_fn)(size_t *, CUdevice);
 typedef nvmlReturn_t (*nvml_mem_fn)(nvmlDevice_t, nvmlMemory_t *);
 typedef nvmlReturn_t (*nvml_mem2_fn)(nvmlDevice_t, nvmlMemory_v2_t *);
 typedef nvmlReturn_t (*nvml_idx_fn)(nvmlDevice_t, unsigned *);
+typedef nvmlReturn_t (*nvml_uuid_fn)(nvmlDevice_t, char *, unsigned);
+typedef CUresult (*count_fn)(int *);
+typedef CUresult (*devget_fn)(CUdevice *, int);
+typedef CUresult (*devuuid_fn)(unsigned char *, CUdevice);
 
 VIS CUresult cuMemGetInfo_v2(size_t *fre, size_t *tot) {
     init(); NEED(F_cuMemGetInfo_v2);
@@ -685,10 +690,59 @@ VIS CUresult cuDeviceTotalMem_v2(size_t *bytes, CUdevice dev) {
     return r;
 }
 
+/* The CUDA ordinal of the GPU at position k of CUDA_VISIBLE_DEVICES, or -1 if the list does not name it. */
+static int visible_ordinal(const char *vis, const char *uuid, int have_idx, unsigned idx) {
+    for (int k = 0; *vis; k++) {
+        while (is_ascii_space((unsigned char)*vis)) vis++;
+        size_t len = strcspn(vis, ",");
+        size_t n = len;
+        while (n && is_ascii_space((unsigned char)vis[n - 1])) n--;
+        if (n > 4 && !strncmp(vis, "GPU-", 4)) { /* CUDA accepts any unique UUID prefix */
+            if (uuid[0] && n <= strlen(uuid) && !strncmp(vis, uuid, n)) return k;
+        } else if (n && strspn(vis, "0123456789") == n) {
+            if (have_idx && strtoul(vis, NULL, 10) == idx) return k;
+        } else {
+            return -1; /* CUDA stops at the first entry it cannot parse (MIG-, -1, ...) */
+        }
+        if (!vis[len]) break;
+        vis += len + 1;
+    }
+    return -1;
+}
+
+/* NVML numbers GPUs in bus order and ignores CUDA_VISIBLE_DEVICES, while caps and usage are kept per CUDA
+ * ordinal. Map an NVML device to its CUDA ordinal: by UUID from the driver when CUDA is already up in this
+ * process (-1 if CUDA does not see the GPU), else from CUDA_VISIBLE_DEVICES, else the NVML index as before. */
 static int nvml_dev(nvmlDevice_t d) {
     unsigned idx = 0;
-    nvml_idx_fn f = real(F_nvmlDeviceGetIndex);
-    return f && f(d, &idx) == 0 ? (int)idx : 0;
+    nvml_idx_fn fi = real(F_nvmlDeviceGetIndex);
+    int have_idx = fi && fi(d, &idx) == 0;
+    char uuid[96] = "";
+    nvml_uuid_fn fu = real(F_nvmlDeviceGetUUID);
+    if (!fu || fu(d, uuid, sizeof uuid) != 0) uuid[0] = 0;
+    void *cuda = dlopen("libcuda.so.1", RTLD_NOW | RTLD_NOLOAD); /* never load CUDA into an NVML-only process */
+    int n = 0;
+    if (cuda && uuid[0] && real(F_cuDeviceGetCount) && real(F_cuDeviceGet) && real(F_cuDeviceGetUuid) &&
+        ((count_fn)real(F_cuDeviceGetCount))(&n) == CUDA_SUCCESS) {
+        dlclose(cuda);
+        for (int i = 0; i < n; i++) {
+            CUdevice dev;
+            unsigned char b[16];
+            char s[48];
+            if (((devget_fn)real(F_cuDeviceGet))(&dev, i) != CUDA_SUCCESS ||
+                ((devuuid_fn)real(F_cuDeviceGetUuid))(b, dev) != CUDA_SUCCESS)
+                continue;
+            snprintf(s, sizeof s, "GPU-%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1],
+                     b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+            if (!strcmp(s, uuid)) return i;
+        }
+        return -1;
+    }
+    if (cuda) dlclose(cuda);
+    const char *vis = getenv("CUDA_VISIBLE_DEVICES");
+    int k = vis ? visible_ordinal(vis, uuid, have_idx, idx) : -1;
+    if (k >= 0) return k;
+    return have_idx ? (int)idx : 0;
 }
 
 VIS nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t d, nvmlMemory_t *m) {
@@ -698,7 +752,7 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t d, nvmlMemory_t *m) {
     nvmlReturn_t r = f(d, m);
     if (r == 0 && m) {
         int dev = nvml_dev(d);
-        if (limit_for(dev)) {
+        if (dev >= 0 && limit_for(dev)) {
             uint64_t t = m->total, fr = m->free, u = m->used;
             clamp_mem(dev, &t, &fr, &u);
             m->total = t; m->free = fr; m->used = u;
@@ -714,7 +768,7 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t d, nvmlMemory_v2_t *m) 
     nvmlReturn_t r = f(d, m);
     if (r == 0 && m) {
         int dev = nvml_dev(d);
-        if (limit_for(dev)) {
+        if (dev >= 0 && limit_for(dev)) {
             uint64_t t = m->total, fr = m->free, u = m->used;
             clamp_mem(dev, &t, &fr, &u);
             m->total = t; m->free = fr; m->used = u; m->reserved = 0;
@@ -811,7 +865,9 @@ static void after_fork_child(void) {
 }
 
 #define ROW(n, b, v, p) {#n, b, v, p, (void *)n, 0},
-static struct fn F[F_N] = {HOOKS(ROW){"cuCtxGetDevice", "", 0, 0, 0, 0}, {"nvmlDeviceGetIndex", "", 0, 0, 0, 0}};
+static struct fn F[F_N] = {HOOKS(ROW){"cuCtxGetDevice", "", 0, 0, 0, 0},     {"cuDeviceGetCount", "", 0, 0, 0, 0},
+                           {"cuDeviceGet", "", 0, 0, 0, 0},        {"cuDeviceGetUuid", "", 0, 0, 0, 0},
+                           {"nvmlDeviceGetIndex", "", 0, 0, 0, 0}, {"nvmlDeviceGetUUID", "", 0, 0, 0, 0}};
 
 static void real_init(void) {
     const char *e;
