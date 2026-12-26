@@ -76,7 +76,7 @@ open-vgpu --allocation-authority standalone serve-model \
 open-vgpu --allocation-authority standalone mig split --gpu 0 --profiles 3g.20gb,3g.20gb
 
 # Native <2 ms Rust CLI for container entrypoints & Prometheus node scraping
-open-vgpu-rs run --gpu 0 --mem 8192 -- python3 infer.py
+open-vgpu-rs exec --gpu 0 --mem 8192 -- python3 infer.py
 ```
 
 To use `open-vgpu` with your coding agent (**Claude Code**, **Codex**, **OpenCode**, **Cursor**), paste:
