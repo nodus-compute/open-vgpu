@@ -43,6 +43,7 @@ type AdmissionRespV1 struct {
 	PatchType string          `json:"patchType,omitempty"`
 	Patch     []byte          `json:"patch,omitempty"` // json.Marshal base64-encodes []byte per K8s AdmissionReview spec!
 	Status    *AdmissionError `json:"status,omitempty"`
+	Warnings  []string        `json:"warnings,omitempty"`
 }
 
 type AdmissionError struct {
@@ -127,10 +128,10 @@ func containerRequestsAnyGPU(c partialContainer, podAnnotatedGPU bool) bool {
 	if podAnnotatedGPU {
 		return true
 	}
-	if strings.TrimSpace(c.Resources.Limits[ResourceName]) != "" || asksWebhook(c.Resources.Limits) {
+	if strings.TrimSpace(c.Resources.Limits[ResourceName]) != "" || strings.TrimSpace(c.Resources.Limits[MemoryUnitResourceName]) != "" || asksWebhook(c.Resources.Limits) {
 		return true
 	}
-	if strings.TrimSpace(c.Resources.Requests[ResourceName]) != "" || asksWebhook(c.Resources.Requests) {
+	if strings.TrimSpace(c.Resources.Requests[ResourceName]) != "" || strings.TrimSpace(c.Resources.Requests[MemoryUnitResourceName]) != "" || asksWebhook(c.Resources.Requests) {
 		return true
 	}
 	return false
@@ -686,6 +687,44 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 	denyInvalid := func(msg string) {
 		s.bumpDenials()
 		reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: http.StatusUnprocessableEntity, Message: msg}})
+	}
+
+	if s.alloc != nil && s.alloc.Config().MemoryUnits() {
+		unitOps, warnings, err := memoryUnitOps(&pod, s.alloc.Config().MemoryUnitMB)
+		if err != nil {
+			denyInvalid(err.Error())
+			return
+		}
+		// The kubelet sets the limit, the GPU and the shim mount at Allocate. The pod's own env
+		// would override them, so it goes.
+		var ops []jsonPatchOp
+		for _, group := range []struct {
+			path       string
+			containers []partialContainer
+			gpuPod     bool
+		}{
+			{"/spec/containers", pod.Spec.Containers, podAnnotatedGPU},
+			{"/spec/initContainers", pod.Spec.InitContainers, podAnnotatedGPU},
+			{"/spec/ephemeralContainers", pod.Spec.EphemeralContainers, isGPUPod},
+		} {
+			for idx, c := range group.containers {
+				if hardened || containerRequestsAnyGPU(c, group.gpuPod) {
+					ops = append(ops, dropShimControlEnv(c, fmt.Sprintf("%s/%d", group.path, idx))...)
+				}
+			}
+		}
+		ops = append(append(ops, unitOps...), hardenedSecOps...)
+		resp := AdmissionRespV1{Allowed: true, Warnings: warnings}
+		if len(ops) > 0 {
+			patch, err := json.Marshal(ops)
+			if err != nil {
+				http.Error(w, "failed to marshal JSONPatch", http.StatusInternalServerError)
+				return
+			}
+			resp.PatchType, resp.Patch = "JSONPatch", patch
+		}
+		reply(resp)
+		return
 	}
 
 	// The container the request is for: the one whose limits name a webhook resource, or the first

@@ -72,6 +72,8 @@ type Config struct {
 	SlicesPerGPU      int
 	ReserveHeadroomMB uint64
 	HostShimPath      string
+	// MemoryUnitMB, when set, replaces SlicesPerGPU: memory is advertised in units of this size.
+	MemoryUnitMB uint64
 }
 
 // Allocator builds virtual device inventories and computes Kubelet Allocate() responses.
@@ -87,7 +89,11 @@ func NewAllocator(gpus []PhysicalGPU, cfg Config) (*Allocator, error) {
 	if len(gpus) == 0 {
 		return nil, errors.New("at least one physical GPU is required")
 	}
-	if cfg.SlicesPerGPU < 1 || cfg.SlicesPerGPU > 16 {
+	if cfg.MemoryUnits() {
+		if cfg.MemoryUnitMB < minMemoryUnitMB || cfg.MemoryUnitMB > maxMemoryUnitMB {
+			return nil, fmt.Errorf("memory unit must be %d to %d MiB, got %d", minMemoryUnitMB, maxMemoryUnitMB, cfg.MemoryUnitMB)
+		}
+	} else if cfg.SlicesPerGPU < 1 || cfg.SlicesPerGPU > 16 {
 		return nil, fmt.Errorf("slices_per_gpu must be in [1, 16], got %d", cfg.SlicesPerGPU)
 	}
 	if cfg.HostShimPath == "" {
@@ -99,7 +105,7 @@ func NewAllocator(gpus []PhysicalGPU, cfg Config) (*Allocator, error) {
 	a := &Allocator{
 		cfg:     cfg,
 		gpus:    gpusCopy,
-		devices: make(map[string]VirtualDevice, len(gpus)*cfg.SlicesPerGPU),
+		devices: map[string]VirtualDevice{},
 	}
 	for _, g := range gpus {
 		if g.UUID == "" {
@@ -108,12 +114,12 @@ func NewAllocator(gpus []PhysicalGPU, cfg Config) (*Allocator, error) {
 		if g.TotalMemoryMB <= cfg.ReserveHeadroomMB {
 			return nil, fmt.Errorf("gpu %d total memory (%d MiB) must exceed reserve (%d MiB)", g.Index, g.TotalMemoryMB, cfg.ReserveHeadroomMB)
 		}
-		perSlice := (g.TotalMemoryMB - cfg.ReserveHeadroomMB) / uint64(cfg.SlicesPerGPU)
-		if perSlice < 256 {
-			return nil, fmt.Errorf("gpu %d per-slice memory (%d MiB) below 256 MiB minimum", g.Index, perSlice)
+		count, perSlice, err := cfg.partition(g)
+		if err != nil {
+			return nil, err
 		}
-		for s := 0; s < cfg.SlicesPerGPU; s++ {
-			id := fmt.Sprintf("open-vgpu-gpu%d-s%02d", g.Index, s)
+		for s := 0; s < count; s++ {
+			id := cfg.deviceID(g.Index, s)
 			vd := VirtualDevice{
 				ID:            id,
 				PhysicalIndex: g.Index,
@@ -254,10 +260,19 @@ func (a *Allocator) Allocate(deviceIDs []string) (AllocationSpec, error) {
 		gpuIdxs = append(gpuIdxs, idx)
 	}
 	sort.Ints(gpuIdxs)
+	// The scheduler only knows the node's total, so the units it counted can be spread over GPUs.
+	// Two part-GPUs are not the one GPU the container asked for: fail rather than split its limit.
+	if a.cfg.MemoryUnits() && len(gpuIdxs) > 1 {
+		return AllocationSpec{}, fmt.Errorf("%w %d MiB free (%d units of %d MiB)", errSplitUnits,
+			uint64(len(deviceIDs))*a.cfg.MemoryUnitMB, len(deviceIDs), a.cfg.MemoryUnitMB)
+	}
 
 	sortedIDs := append([]string(nil), deviceIDs...)
 	sort.Strings(sortedIDs)
 	name := strings.Join(sortedIDs, "+")
+	if a.cfg.MemoryUnits() { // hundreds of IDs would make a name of several KiB
+		name = fmt.Sprintf("%s-x%d", sortedIDs[0], len(sortedIDs))
+	}
 
 	byIdx := make(map[int]PhysicalGPU, len(a.gpus))
 	for _, g := range a.gpus {

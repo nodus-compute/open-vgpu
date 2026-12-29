@@ -166,6 +166,7 @@ func discoverGPUs() ([]plugin.PhysicalGPU, error) {
 
 func main() {
 	slicesPerGPU := flag.Int("slices-per-gpu", 4, "number of virtual slices advertised per physical GPU (1-16)")
+	memoryUnitMB := flag.Uint64("memory-unit-mb", 0, "advertise GPU memory as "+plugin.MemoryUnitResourceName+" in units of this many MiB, instead of -slices-per-gpu slices (64-16384, 0 disables)")
 	reserveMB := flag.Uint64("reserve-mb", 1024, "physical VRAM headroom reserved per GPU (MiB)")
 	shimPath := flag.String("shim-path", plugin.DefaultHostShimPath, "host path to libopenvgpu.so")
 	cdiOut := flag.String("cdi-path", "/etc/cdi/open-vgpu.json", "CDI v0.6.0 output path (empty disables)")
@@ -201,12 +202,16 @@ func main() {
 		SlicesPerGPU:      *slicesPerGPU,
 		ReserveHeadroomMB: *reserveMB,
 		HostShimPath:      *shimPath,
+		MemoryUnitMB:      *memoryUnitMB,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin:", err)
 		os.Exit(1)
 	}
 	srv := plugin.NewServer(alloc)
+	if *memoryUnitMB > 0 {
+		*cdiOut = "" // a CDI device per unit is no use to anyone: CDI users pick whole slices by name
+	}
 	if *cdiOut != "" {
 		if err := srv.WriteCDISpec(*cdiOut); err != nil {
 			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: write CDI:", err)
@@ -217,7 +222,7 @@ func main() {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(map[string]any{
-			"resource": plugin.ResourceName,
+			"resource": srv.ResourceName(),
 			"devices":  srv.SnapshotDevices(),
 		})
 		return

@@ -62,6 +62,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - "--slices-per-gpu={{ .Values.slicesPerGPU }}"
+            {{- if .Values.memoryUnitMB }}
+            - "--memory-unit-mb={{ .Values.memoryUnitMB | int64 }}"
+            {{- end }}
             - "--reserve-mb={{ .Values.reserveHeadroomMB }}"
             {{- with .Values.healthInterval }}
             - "--health-interval={{ . }}"

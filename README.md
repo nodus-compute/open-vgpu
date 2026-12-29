@@ -140,6 +140,7 @@ The mutating webhook is optional and requires a TLS secret (`open-vgpu-webhook-t
 
 - **Kubelet gRPC Device Plugin (`open-vgpu.ai/gpu`)**: Single-GPU fault isolation (one unhealthy card never takes down sibling GPUs on an 8-GPU node) and automatic re-registration across kubelet restarts.
 - **Arbitrary MB & compute-% pod annotations**: Annotate pods with `open-vgpu.ai/gpumem: "12288"` and topology policy (`binpack`, `spread`, NVLink, NUMA) via the mutating webhook.
+- **Multi-node MiB accounting (`memoryUnitMB`, opt-in)**: Advertises GPU memory in small units, so the kube-scheduler and kubelet place `gpumem` requests and release them when the pod ends. See [memory units](docs/k8s-memory-units.md).
 - **Kubernetes 1.32+ DRA & Gang Scheduling**: Native `ResourceSlice` / `DeviceClass` driver plus atomic all-or-nothing multi-GPU `ScheduleGang` for Kueue and Volcano distributed jobs.
 - **Observability**: Built-in Prometheus `/metrics`, read-only `/ui` operator console, and ready-to-import [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json).
 

@@ -7,6 +7,11 @@ image:
 # Number of virtual GPU slices advertised per physical GPU (1-16).
 slicesPerGPU: 4
 
+# Advertise GPU memory in units of this many MiB (64-16384) as open-vgpu.ai/gpumem-units, instead of
+# slicesPerGPU slices as open-vgpu.ai/gpu. With webhook.enabled, gpumem requests are rewritten to
+# units, so Kubernetes itself does the accounting. See docs/k8s-memory-units.md. 0 keeps slices.
+memoryUnitMB: 0
+
 # Physical VRAM headroom reserved per GPU (MiB) to prevent driver OOM.
 reserveHeadroomMB: 1024
 

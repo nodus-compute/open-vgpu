@@ -31,6 +31,8 @@ type KubeletPlugin struct {
 	srv  *Server
 	dir  string
 	poll time.Duration
+	// splitWait delays the refusal of units on several GPUs, see defaultSplitWait.
+	splitWait time.Duration
 }
 
 var _ pluginapi.DevicePluginServer = (*KubeletPlugin)(nil)
@@ -38,7 +40,7 @@ var _ pluginapi.DevicePluginServer = (*KubeletPlugin)(nil)
 // NewKubeletPlugin binds srv to a kubelet device-plugin directory (normally
 // /var/lib/kubelet/device-plugins/).
 func NewKubeletPlugin(srv *Server, dir string) *KubeletPlugin {
-	return &KubeletPlugin{srv: srv, dir: dir, poll: defaultKubeletPoll}
+	return &KubeletPlugin{srv: srv, dir: dir, poll: defaultKubeletPoll, splitWait: defaultSplitWait}
 }
 
 // SocketPath is the Unix socket the kubelet calls back on.
@@ -61,7 +63,7 @@ func (k *KubeletPlugin) Run(ctx context.Context) error {
 		}
 		if err == nil {
 			lastErr = ""
-			log.Printf("kubelet restarted, registering %s again", ResourceName)
+			log.Printf("kubelet restarted, registering %s again", k.srv.ResourceName())
 			continue
 		}
 		if err.Error() != lastErr { // a stopped kubelet would otherwise log on every poll
@@ -107,7 +109,7 @@ func (k *KubeletPlugin) serve(ctx context.Context) error {
 	if err := k.register(ctx); err != nil {
 		return err
 	}
-	log.Printf("registered %s with the kubelet (%d slices)", ResourceName, len(k.srv.SnapshotDevices()))
+	log.Printf("registered %s with the kubelet (%d devices)", k.srv.ResourceName(), len(k.srv.SnapshotDevices()))
 
 	tick := time.NewTicker(k.poll)
 	defer tick.Stop()
@@ -143,7 +145,7 @@ func (k *KubeletPlugin) register(ctx context.Context) error {
 	_, err = pluginapi.NewRegistrationClient(conn).Register(ctx, &pluginapi.RegisterRequest{
 		Version:      pluginapi.Version,
 		Endpoint:     KubeletSocketName,
-		ResourceName: ResourceName,
+		ResourceName: k.srv.ResourceName(),
 		Options:      kubeletOptions(),
 	})
 	if err != nil {
@@ -163,15 +165,17 @@ func (k *KubeletPlugin) GetDevicePluginOptions(context.Context, *pluginapi.Empty
 	return kubeletOptions(), nil
 }
 
-// ListAndWatch sends the full slice list, then sends it again whenever a GPU changes health.
+// ListAndWatch sends the full slice list, then sends it again whenever a GPU changes health or units are
+// withheld. The kubelet has no other word for a device it must not hand out than unhealthy.
 func (k *KubeletPlugin) ListAndWatch(_ *pluginapi.Empty, stream pluginapi.DevicePlugin_ListAndWatchServer) error {
 	for {
-		changed := k.srv.healthChanged() // taken before the snapshot so no change is missed
+		changed := k.srv.devicesChanged() // taken before the snapshot so no change is missed
 		devs := k.srv.SnapshotDevices()
+		withheld := k.srv.withheldUnits()
 		resp := &pluginapi.ListAndWatchResponse{Devices: make([]*pluginapi.Device, 0, len(devs))}
 		for _, d := range devs {
 			health := pluginapi.Healthy
-			if !d.Healthy {
+			if !d.Healthy || withheld[d.ID] {
 				health = pluginapi.Unhealthy
 			}
 			resp.Devices = append(resp.Devices, &pluginapi.Device{ID: d.ID, Health: health})
@@ -188,13 +192,21 @@ func (k *KubeletPlugin) ListAndWatch(_ *pluginapi.Empty, stream pluginapi.Device
 }
 
 // Allocate returns the env, shim mount and device nodes for each container in the request.
-func (k *KubeletPlugin) Allocate(_ context.Context, req *pluginapi.AllocateRequest) (*pluginapi.AllocateResponse, error) {
+func (k *KubeletPlugin) Allocate(ctx context.Context, req *pluginapi.AllocateRequest) (*pluginapi.AllocateResponse, error) {
 	resp := &pluginapi.AllocateResponse{}
 	for _, c := range req.ContainerRequests {
 		spec, err := k.srv.AllocateSafe(c.DevicesIDs)
+		if errors.Is(err, errSplitUnits) {
+			k.srv.unitsRefused(c.DevicesIDs)
+			select {
+			case <-ctx.Done():
+			case <-time.After(k.splitWait):
+			}
+		}
 		if err != nil {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		k.srv.unitsGranted(c.DevicesIDs)
 		out := &pluginapi.ContainerAllocateResponse{Envs: spec.Env}
 		for _, m := range spec.Mounts {
 			out.Mounts = append(out.Mounts, &pluginapi.Mount{
@@ -220,6 +232,7 @@ func (k *KubeletPlugin) Allocate(_ context.Context, req *pluginapi.AllocateReque
 func (k *KubeletPlugin) GetPreferredAllocation(_ context.Context, req *pluginapi.PreferredAllocationRequest) (*pluginapi.PreferredAllocationResponse, error) {
 	resp := &pluginapi.PreferredAllocationResponse{}
 	for _, c := range req.ContainerRequests {
+		k.srv.noteFreeUnits(c.AvailableDeviceIDs)
 		resp.ContainerResponses = append(resp.ContainerResponses, &pluginapi.ContainerPreferredAllocationResponse{
 			DeviceIDs: k.srv.PreferredSlices(c.AvailableDeviceIDs, c.MustIncludeDeviceIDs, int(c.AllocationSize)),
 		})

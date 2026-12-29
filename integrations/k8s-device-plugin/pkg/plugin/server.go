@@ -59,7 +59,8 @@ type Server struct {
 	sched   *Scheduler
 	health  map[int]bool // physical GPU index -> healthy
 	denials uint64
-	changed chan struct{} // closed and replaced whenever a GPU changes health
+	changed chan struct{} // closed and replaced whenever the kubelet has to be told about devices
+	hold    unitHold
 }
 
 // NewServer wraps an Allocator with thread-safe live health, arbitrary-MB/compute scheduler, DRA & WebUI state.
@@ -78,6 +79,11 @@ func (s *Server) Scheduler() *Scheduler {
 	return s.sched
 }
 
+// ResourceName is the extended resource the plugin advertises to the kubelet.
+func (s *Server) ResourceName() string {
+	return s.alloc.Config().ResourceName()
+}
+
 func (s *Server) bumpDenials() {
 	s.mu.Lock()
 	s.denials++
@@ -89,13 +95,20 @@ func (s *Server) SetGPUHealth(gpuIndex int, healthy bool) {
 	s.mu.Lock()
 	if old, exists := s.health[gpuIndex]; !exists || old != healthy {
 		s.health[gpuIndex] = healthy
-		close(s.changed)
-		s.changed = make(chan struct{})
+		if s.hold.withheld != nil {
+			s.withholdLocked()
+		}
+		s.signalLocked()
 	}
 	s.mu.Unlock()
 	if s.sched != nil {
 		s.sched.SetGPUHealth(gpuIndex, healthy)
 	}
+}
+
+func (s *Server) signalLocked() {
+	close(s.changed)
+	s.changed = make(chan struct{})
 }
 
 // GPUHealthy reports the live health of one physical GPU.
@@ -105,8 +118,8 @@ func (s *Server) GPUHealthy(gpuIndex int) bool {
 	return s.health[gpuIndex]
 }
 
-// healthChanged returns a channel that is closed on the next GPU health change.
-func (s *Server) healthChanged() <-chan struct{} {
+// devicesChanged returns a channel that is closed when a GPU changes health or units are withheld.
+func (s *Server) devicesChanged() <-chan struct{} {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.changed
@@ -385,7 +398,7 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 	mux.HandleFunc("/v1/devices", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource": ResourceName,
+			"resource": s.ResourceName(),
 			"devices":  s.SnapshotDevices(),
 		})
 	})
@@ -437,6 +450,9 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 			if d.Healthy {
 				val = d.MemoryLimitMB * 1024 * 1024
 				healthyByGPU[d.PhysicalIndex]++
+			}
+			if s.alloc.Config().MemoryUnits() {
+				continue // a series per unit would be thousands per node, all with the same value
 			}
 			fmt.Fprintf(&b, "open_vgpu_slice_mem_limit_bytes{slice=%q,gpu=%q} %d\n", d.ID, strconv.Itoa(d.PhysicalIndex), val)
 		}
