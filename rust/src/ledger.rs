@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub const BYTES_PER_MIB: u64 = 1024 * 1024;
+pub const MAX_OOM_SLICE_KEYS: usize = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SliceRecord {
@@ -63,7 +64,7 @@ impl SliceLedger {
             .values()
             .filter(|s| s.gpu_index == gpu_index)
             .map(|s| s.mem_limit_mb)
-            .sum()
+            .fold(0u64, u64::saturating_add)
     }
 
     pub fn create(&mut self, rec: SliceRecord) -> Result<SliceRecord, String> {
@@ -84,7 +85,10 @@ impl SliceLedger {
         }
         let cap = self.allocatable_mb(rec.gpu_index)?;
         let used = self.allocated_mb(rec.gpu_index);
-        if used.saturating_add(rec.mem_limit_mb) > cap {
+        if used
+            .checked_add(rec.mem_limit_mb)
+            .is_none_or(|next| next > cap)
+        {
             self.record_oom_denial(Some(&rec.name));
             return Err(format!(
                 "VRAM oversubscribed on GPU {}: requested {} MiB, only {} MiB free",
@@ -104,6 +108,7 @@ impl SliceLedger {
             .remove(name)
             .ok_or_else(|| format!("slice {name:?} not found"))?;
         self.slice_mem_used_bytes.remove(name);
+        self.slice_oom_denied.remove(name);
         Ok(removed)
     }
 
@@ -148,16 +153,24 @@ impl SliceLedger {
         self.gpu_util_pct.get(&gpu_index).copied().unwrap_or(0)
     }
 
-    /// Record an OOM / oversubscription denial, optionally attributed to a slice name.
+    /// Record an OOM or oversubscription denial, optionally attributed to a slice name.
     pub fn record_oom_denial(&mut self, slice: Option<&str>) {
         self.oom_denied_total = self.oom_denied_total.saturating_add(1);
         if let Some(name) = slice {
-            let entry = self.slice_oom_denied.entry(name.to_string()).or_insert(0);
-            *entry = entry.saturating_add(1);
+            if let Some(entry) = self.slice_oom_denied.get_mut(name) {
+                *entry = entry.saturating_add(1);
+                return;
+            }
+            if self.slice_oom_denied.len() >= MAX_OOM_SLICE_KEYS {
+                self.slice_oom_denied.retain(|_, count| *count > 0);
+            }
+            if self.slice_oom_denied.len() < MAX_OOM_SLICE_KEYS {
+                self.slice_oom_denied.insert(name.to_string(), 1);
+            }
         }
     }
 
-    /// Return total recorded OOM / oversubscription denials across the ledger.
+    /// Return total recorded OOM or oversubscription denials across the ledger.
     pub fn oom_denied_total(&self) -> u64 {
         self.oom_denied_total
     }
@@ -165,6 +178,11 @@ impl SliceLedger {
     /// Return recorded OOM denials attributed to a specific slice name.
     pub fn slice_oom_denials(&self, name: &str) -> u64 {
         self.slice_oom_denied.get(name).copied().unwrap_or(0)
+    }
+
+    /// Return the number of distinct slice keys tracked in `slice_oom_denied`.
+    pub fn slice_oom_denied_key_count(&self) -> usize {
+        self.slice_oom_denied.len()
     }
 
     /// Render ledger telemetry in Prometheus text exposition format 0.0.4.
@@ -290,22 +308,51 @@ pub fn escape_json_string(value: &str) -> String {
     out
 }
 
-/// Validate a host shared library path before embedding it into a CDI mount specification.
-pub fn validate_shim_path(path: &str) -> Result<(), String> {
+/// Strictly validate and normalize an already-clean absolute POSIX path without empty, dot, or traversal segments.
+pub fn normalize_strict_abs_path(path: &str) -> Result<String, String> {
     if !path.starts_with('/') {
-        return Err(format!("shim path must start with '/': {path:?}"));
-    }
-    if path.split('/').any(|seg| seg == "..") {
-        return Err(format!("shim path must not contain '..' traversal segments: {path:?}"));
+        return Err(format!("path must start with '/': {path:?}"));
     }
     if path.chars().any(char::is_control) || path.contains(['"', '\\']) {
-        return Err(format!("shim path contains control or quote characters: {path:?}"));
+        return Err(format!(
+            "path contains control, quote, or backslash characters: {path:?}"
+        ));
     }
-    let file_name = path.rsplit('/').next().unwrap_or("");
-    if !path.ends_with(".so") || file_name.len() <= 3 {
-        return Err(format!("shim path must end in a valid .so filename: {path:?}"));
+    if path == "/" {
+        return Err("path must not be root '/'".to_string());
     }
-    validate_host_mount_safe(path)?;
+    let mut segments = Vec::new();
+    for seg in path[1..].split('/') {
+        match seg {
+            "" => {
+                return Err(format!(
+                    "path must not contain empty '//' or trailing '/' segments: {path:?}"
+                ));
+            }
+            "." => {
+                return Err(format!("path must not contain '.' segments: {path:?}"));
+            }
+            ".." => {
+                return Err(format!(
+                    "path must not contain '..' traversal segments: {path:?}"
+                ));
+            }
+            _ => segments.push(seg),
+        }
+    }
+    Ok(format!("/{}", segments.join("/")))
+}
+
+/// Validate a host shared library path before embedding it into a CDI mount specification.
+pub fn validate_shim_path(path: &str) -> Result<(), String> {
+    let normalized = normalize_strict_abs_path(path)?;
+    let file_name = normalized.rsplit('/').next().unwrap_or("");
+    if !normalized.ends_with(".so") || file_name.len() <= 3 {
+        return Err(format!(
+            "shim path must end in a valid .so filename: {path:?}"
+        ));
+    }
+    validate_host_mount_safe(&normalized)?;
     Ok(())
 }
 
@@ -340,8 +387,7 @@ pub fn validate_slice_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Reject dangerous host mount paths (InfiniBand/RDMA, container sockets, raw host devices, secrets).
-pub fn validate_host_mount_safe(path: &str) -> Result<(), String> {
+fn check_forbidden_mount_target(candidate: &str) -> Result<(), String> {
     const FORBIDDEN: &[&str] = &[
         "/dev/infiniband",
         "/dev/rdma",
@@ -362,14 +408,144 @@ pub fn validate_host_mount_safe(path: &str) -> Result<(), String> {
         "/var/lib/nodus",
         "/root",
         "/home",
+        "/proc",
+        "/sys",
+        "/etc/shadow",
+        "/etc/kubernetes",
+        "/var/lib/kubelet",
     ];
-    let p = path.trim();
-    for bad in FORBIDDEN {
-        if p == *bad || p.starts_with(&format!("{bad}/")) {
-            return Err(format!("forbidden host mount {p:?} rejected"));
+    let mut forms = [candidate, candidate.trim(), "", ""];
+    let mut count = 2usize;
+    if candidate == "/private/etc"
+        || candidate.starts_with("/private/etc/")
+        || candidate == "/private/var"
+        || candidate.starts_with("/private/var/")
+    {
+        forms[count] = &candidate["/private".len()..];
+        count += 1;
+    }
+    if candidate == "/System/Volumes/Data/home"
+        || candidate.starts_with("/System/Volumes/Data/home/")
+    {
+        forms[count] = &candidate["/System/Volumes/Data".len()..];
+        count += 1;
+    }
+    for p in &forms[..count] {
+        for bad in FORBIDDEN {
+            if *p == *bad || p.starts_with(&format!("{bad}/")) {
+                return Err(format!("forbidden host mount {candidate:?} rejected"));
+            }
         }
     }
     Ok(())
+}
+
+fn collapse_lexical_path(base: Option<&std::path::Path>, target: &std::path::Path) -> String {
+    let joined = match (target.is_absolute(), base) {
+        (true, _) => target.to_path_buf(),
+        (false, Some(parent)) => parent.join(target),
+        (false, None) => target.to_path_buf(),
+    };
+    let mut stack: Vec<String> = Vec::new();
+    for comp in joined.components() {
+        match comp {
+            std::path::Component::RootDir | std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                let _ = stack.pop();
+            }
+            std::path::Component::Normal(os) => {
+                stack.push(os.to_string_lossy().into_owned());
+            }
+            std::path::Component::Prefix(p) => {
+                stack.push(p.as_os_str().to_string_lossy().into_owned());
+            }
+        }
+    }
+    format!("/{}", stack.join("/"))
+}
+
+/// Reject dangerous host mount paths (InfiniBand/RDMA, container sockets, raw host devices, kernel filesystems, secrets).
+pub fn validate_host_mount_safe(path: &str) -> Result<(), String> {
+    let normalized = normalize_strict_abs_path(path)?;
+    check_forbidden_mount_target(&normalized)?;
+
+    let norm_path = std::path::Path::new(&normalized);
+    if let Ok(canon) = std::fs::canonicalize(norm_path) {
+        let canon_str = canon
+            .to_str()
+            .ok_or_else(|| format!("canonical path is not valid UTF-8: {path:?}"))?;
+        check_forbidden_mount_target(canon_str)?;
+    } else {
+        for anc in norm_path.ancestors() {
+            if anc == std::path::Path::new("/") {
+                break;
+            }
+            let suffix = norm_path.strip_prefix(anc).ok();
+            if let Ok(link_target) = std::fs::read_link(anc) {
+                let mut resolved = collapse_lexical_path(anc.parent(), &link_target);
+                if let Some(rem) = suffix {
+                    if !rem.as_os_str().is_empty() {
+                        resolved = format!("{resolved}/{}", rem.to_string_lossy());
+                    }
+                }
+                check_forbidden_mount_target(&resolved)?;
+            }
+            if let Ok(canon_anc) = std::fs::canonicalize(anc) {
+                let mut resolved = canon_anc.to_string_lossy().into_owned();
+                if let Some(rem) = suffix {
+                    if !rem.as_os_str().is_empty() {
+                        resolved = format!("{resolved}/{}", rem.to_string_lossy());
+                    }
+                }
+                check_forbidden_mount_target(&resolved)?;
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Exclusively pre-create a private shared-memory cap file (`0o600`, `O_CREAT | O_EXCL | O_NOFOLLOW`).
+#[cfg(unix)]
+pub fn create_exclusive_shm_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd"
+    ))]
+    const O_NOFOLLOW: i32 = 0x0100;
+
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "aarch64", target_arch = "arm", target_arch = "powerpc64")
+    ))]
+    const O_NOFOLLOW: i32 = 0o100000;
+
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm", target_arch = "powerpc64"))
+    ))]
+    const O_NOFOLLOW: i32 = 0o400000;
+
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "linux"
+    )))]
+    const O_NOFOLLOW: i32 = 0;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(O_NOFOLLOW)
+        .open(path)
 }
 
 #[cfg(test)]
@@ -754,5 +930,30 @@ mod tests {
     fn render_cdi_json_panics_fail_closed_on_traversal_shim_path() {
         let l = SliceLedger::new(1024);
         let _ = l.render_cdi_json("/opt/open-vgpu/../../root/evil.so");
+    }
+
+    #[test]
+    fn allocated_mb_saturates_without_overflow_panic() {
+        let mut l = SliceLedger::new(0);
+        l.register_gpu(0, u64::MAX);
+        l.slices.insert(
+            "s1".into(),
+            SliceRecord {
+                name: "s1".into(),
+                gpu_index: 0,
+                mem_limit_mb: u64::MAX - 10,
+                compute_pct: None,
+            },
+        );
+        l.slices.insert(
+            "s2".into(),
+            SliceRecord {
+                name: "s2".into(),
+                gpu_index: 0,
+                mem_limit_mb: 100,
+                compute_pct: None,
+            },
+        );
+        assert_eq!(l.allocated_mb(0), u64::MAX);
     }
 }
