@@ -1388,8 +1388,8 @@ table.ops-tbl {
   }
 
   function shortGpuLabel(rawName) {
-    var s = String(rawName || 'NVIDIA GPU').replace(/^NVIDIA\s+/i, '').replace(/^GeForce\s+/i, '');
-    s = s.replace(/-SXM4-/i, ' ').replace(/\s+HBM3$/i, '');
+    var s = String(rawName || 'NVIDIA GPU').replace(/^NVIDIA\\s+/i, '').replace(/^GeForce\\s+/i, '');
+    s = s.replace(/-SXM4-/i, ' ').replace(/\\s+HBM3$/i, '');
     return s;
   }
 

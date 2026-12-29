@@ -1214,6 +1214,9 @@ test("24. Client scripts on GET / and GET /fleet execute interactively without r
 
   // Verify SkyPilot-inspired GPU Pool strip (H100, A100, RTX 4090) and expandable operational GPU table
   assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children.length, 3);
+  assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[0].children[0].textContent, "H100 80GB");
+  assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[1].children[0].textContent, "A100 80GB");
+  assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[2].children[0].textContent, "RTX 4090");
   assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 9); // 8 GPU rows + 1 default expanded detail row
   fleetDom.byIdMap.get("gpus-tbody").children[0].click(); // collapse node-hopper-01:0
   assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 8);
