@@ -22,23 +22,41 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from open_vgpu.errors import Error  # noqa: E402
+from open_vgpu.net_client import build_hardened_opener, validate_endpoint_url  # noqa: E402
+
 
 DEFAULT_HUB_URL = "https://vgpu.nodus-compute.ai"
 DEFAULT_REPO = "nodus-compute/open-vgpu"
 
 
-def _http_json(url: str, *, headers: dict[str, str] | None = None, timeout: float = 8.0) -> dict[str, Any] | None:
+def _http_json(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout: float = 8.0,
+    allow_loopback_http: bool = True,
+    opener: Any = None,
+) -> dict[str, Any] | None:
+    safe_url = validate_endpoint_url(url, allow_loopback_http=allow_loopback_http)
     req = urllib.request.Request(
-        url,
+        safe_url,
         headers={
-            "User-Agent": "open-vgpu-usage-report/0.3.3",
+            "User-Agent": "open-vgpu-usage-report/0.4.0",
             "Accept": "application/json",
             **(headers or {}),
         },
     )
+    http_opener = opener if opener is not None else build_hardened_opener()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        with http_opener.open(req, timeout=timeout) as resp:
+            return json.loads(resp.read(1024 * 1024).decode("utf-8"))
+    except Error:
+        raise
     except (OSError, ValueError, urllib.error.URLError):
         return None
 

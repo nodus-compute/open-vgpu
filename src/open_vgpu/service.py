@@ -1,10 +1,12 @@
 """One durable local owner for whole hosts, GPUs and hardware partitions."""
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import math
 import os
+import stat
 import sys
 import time
 import uuid
@@ -44,12 +46,34 @@ class Service:
     def authority(self):
         """Also held by bridge calls. This lock never expires and is not a lease."""
         physical = self.backend.bind_authority(self.store.path) if hasattr(self.backend, "bind_authority") else None
-        fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        lock_p = Path(self.lock_path)
+        if lock_p.is_symlink() or lock_p.parent.is_symlink():
+            if physical is not None:
+                fcntl.flock(physical, fcntl.LOCK_UN)
+                os.close(physical)
+            raise Error("insecure_lock_path", f"refusing symlinked authority lock {self.lock_path}", 503)
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         try:
+            fd = os.open(self.lock_path, flags, 0o600)
+        except OSError as exc:
+            if physical is not None:
+                fcntl.flock(physical, fcntl.LOCK_UN)
+                os.close(physical)
+            if exc.errno == errno.ELOOP:
+                raise Error("insecure_lock_path", f"refusing symlinked authority lock {self.lock_path}", 503) from None
+            raise
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise Error("insecure_lock_path", f"authority lock {self.lock_path} must be a regular file", 503)
+            os.fchmod(fd, 0o600)
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
             os.close(fd)
             if physical is not None:
                 fcntl.flock(physical, fcntl.LOCK_UN)

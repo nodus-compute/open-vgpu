@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import sqlite3
 import subprocess
@@ -88,8 +89,79 @@ def state_compatible(python, state, *, snapshot_timeout=10, require_recovery=Fal
             raise RuntimeError("candidate cannot open the current authority state or provide the required recovery protocol; active installation and state were not changed")
 
 
+def validate_zip_members(archive, destination):
+    """Reject ZipSlip traversal, absolute/backslash paths, and symlink archive entries before extract."""
+    base = Path(destination).resolve()
+    for info in archive.infolist():
+        name = info.filename
+        if not name or "\0" in name or "\\" in name or name.startswith("/"):
+            raise RuntimeError(f"unsafe wheel archive path: {name!r}")
+        rel = Path(name)
+        if rel.is_absolute() or ".." in rel.parts or (rel.parts and ":" in rel.parts[0]):
+            raise RuntimeError(f"unsafe wheel archive path: {name!r}")
+        unix_mode = info.external_attr >> 16
+        if unix_mode and stat.S_ISLNK(unix_mode):
+            raise RuntimeError(f"refusing symlink entry in wheel archive: {name!r}")
+        resolved_member = (base / rel).resolve()
+        if resolved_member != base and not resolved_member.is_relative_to(base):
+            raise RuntimeError(f"wheel archive entry escapes destination: {name!r}")
+
+
+def _write_executable_atomic(dest, content_bytes, mode=0o755):
+    dest = Path(dest)
+    if dest.parent.is_symlink() or dest.is_symlink():
+        raise RuntimeError(f"refusing symlink target: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.parent / f".{dest.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        view = memoryview(content_bytes)
+        written = 0
+        while written < len(view):
+            written += os.write(fd, view[written:])
+        os.fsync(fd)
+        os.fchmod(fd, mode)
+    except BaseException:
+        os.close(fd)
+        tmp.unlink(missing_ok=True)
+        raise
+    os.close(fd)
+    if dest.is_symlink():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"refusing symlink target: {dest}")
+    os.replace(tmp, dest)
+    return dest
+
+
+def install_shim_atomic(src_so, dest_so):
+    """Atomically install libopenvgpu.so via an O_CREAT | O_EXCL | O_NOFOLLOW temp file."""
+    src_p = Path(src_so)
+    if src_p.is_symlink() or not src_p.is_file():
+        raise RuntimeError(f"invalid shim source library: {src_p}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(src_p, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError(f"shim source must be a regular file: {src_p}")
+        chunks = []
+        while True:
+            buf = os.read(fd, 1024 * 1024)
+            if not buf:
+                break
+            chunks.append(buf)
+        payload = b"".join(chunks)
+    finally:
+        os.close(fd)
+    return _write_executable_atomic(dest_so, payload, mode=0o755)
+
+
 def install_wheel_offline(destination, wheel):
     """Install a pure-Python wheel into destination venv, falling back cleanly if ensurepip is absent."""
+    with zipfile.ZipFile(wheel) as precheck_zf:
+        validate_zip_members(precheck_zf, destination)
     try:
         venv.EnvBuilder(with_pip=True).create(destination)
         subprocess.run([str(destination / "bin/python"), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
@@ -111,6 +183,7 @@ def install_wheel_offline(destination, wheel):
     site_dir.mkdir(parents=True, exist_ok=True)
     entry_points_text = ""
     with zipfile.ZipFile(wheel) as zf:
+        validate_zip_members(zf, site_dir)
         zf.extractall(site_dir)
         for name in zf.namelist():
             if name.endswith(".dist-info/entry_points.txt"):
@@ -125,19 +198,22 @@ def install_wheel_offline(destination, wheel):
             continue
         if in_console and "=" in line:
             cmd_name, target = [x.strip() for x in line.split("=", 1)]
+            if "/" in cmd_name or "\\" in cmd_name or cmd_name in {".", ".."}:
+                raise RuntimeError(f"unsafe console_scripts entry point name: {cmd_name!r}")
             mod_name, func_name = [x.strip() for x in target.split(":", 1)]
             script_path = destination / "bin" / cmd_name
-            script_path.write_text(
-                f"#!{python}\nimport sys\nfrom {mod_name} import {func_name}\nif __name__ == '__main__':\n    sys.exit({func_name}())\n",
-                encoding="utf-8",
-            )
-            os.chmod(script_path, 0o755)
+            script_body = (
+                f"#!{python}\nimport sys\nfrom {mod_name} import {func_name}\n"
+                f"if __name__ == '__main__':\n    sys.exit({func_name}())\n"
+            ).encode("utf-8")
+            _write_executable_atomic(script_path, script_body, mode=0o755)
 
 
 def validate_wheel(wheel):
-    if not wheel.is_file() or wheel.suffix != ".whl":
+    if not wheel.is_file() or wheel.is_symlink() or wheel.suffix != ".whl":
         raise RuntimeError("supply the local wheel with --wheel")
     with zipfile.ZipFile(wheel) as archive:
+        validate_zip_members(archive, wheel.parent / "_wheel_check")
         metadata = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
         if len(metadata) != 1:
             raise RuntimeError("wheel is not the expected product")
@@ -196,11 +272,22 @@ def preflight_candidate(args, prefix, state):
 
 
 def lock_state(state, *, recovery_upgrade=False):
+    if state.is_symlink():
+        raise RuntimeError("state directory must not be a symlink")
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     handles = []
     try:
         for name in ("daemon.lock", "host.lock"):
-            handle = open(state / name, "a")
+            lock_p = state / name
+            if lock_p.is_symlink():
+                raise RuntimeError(f"refusing symlinked lock file: {lock_p}")
+            fd = os.open(lock_p, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                os.close(fd)
+                raise RuntimeError(f"lock path is not a regular file: {lock_p}")
+            os.fchmod(fd, 0o600)
+            handle = os.fdopen(fd, "a+")
             handles.append(handle)
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

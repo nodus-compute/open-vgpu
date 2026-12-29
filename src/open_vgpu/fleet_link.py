@@ -13,11 +13,11 @@ import errno
 import json
 import os
 import platform
-import secrets
 import shutil
 import socket
 import stat
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -30,16 +30,28 @@ from typing import Any
 
 from . import __version__
 from . import license as _license
+from .crypto import (
+    atomic_write_0600,
+    ensure_secure_dir,
+    load_or_create_host_master_key,
+    open_secret_envelope,
+    seal_secret_envelope,
+)
 from .errors import Error
+from .net_client import (
+    LOOPBACK_HOSTS as _LOOPBACK_HOSTS,
+    _DenyAllRedirects as _NoRedirect,
+    build_hardened_opener,
+    is_loopback_host,
+    is_loopback_host_header,
+    redact_url_fragment,
+    validate_dashboard_url,
+    validate_endpoint_url,
+)
 
 FLEET_NODE_SCHEMA = "open_vgpu.fleet.node.v1"
 DEFAULT_HUB_URL = "https://vgpu.nodus-compute.ai"
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise Error("redirect_blocked", "fleet hub API redirects are not followed", 502)
+FLEET_TOKENS_PURPOSE = "fleet_link.tokens.v1"
 
 
 def _normalize_arch(machine: str) -> str:
@@ -274,16 +286,11 @@ def collect_local_fleet_node(
 
 
 def _validate_hub_url(hub_url: str) -> str:
-    clean = (hub_url or "").strip().rstrip("/")
-    parsed = urllib.parse.urlparse(clean)
-    if parsed.scheme == "https" and parsed.netloc:
-        return clean
-    if parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS and parsed.netloc:
-        return clean
-    raise Error(
-        "invalid_hub_url",
-        "hub_url must use https:// (or http://127.0.0.1 for local loopback testing)",
-        400,
+    return validate_endpoint_url(
+        hub_url or "",
+        allow_loopback_http=True,
+        cleartext_error_code="invalid_hub_url",
+        invalid_error_code="invalid_hub_url",
     )
 
 
@@ -295,7 +302,7 @@ def _fleet_link_file_path(state_dir: Path) -> Path:
 
 
 def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
-    """Load `<state_dir>/fleet_link.json`, refusing symlinks or non-0600 files."""
+    """Load `<state_dir>/fleet_link.json`, decrypting AEAD-sealed tokens or reading legacy records."""
     path = _fleet_link_file_path(state_dir)
     if path.is_symlink():
         raise Error("insecure_fleet_link_file", "fleet_link.json must not be a symlink", 503)
@@ -316,7 +323,9 @@ def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
             raise Error("insecure_fleet_link_file", "fleet_link.json must be a regular file", 503)
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise Error("insecure_fleet_link_file", "fleet_link.json must have 0600 permissions", 503)
-        raw = os.read(fd, 65536).decode("utf-8")
+        if info.st_uid not in {0, os.geteuid()}:
+            raise Error("insecure_fleet_link_file", "fleet_link.json is owned by an unexpected UID", 503)
+        raw = os.read(fd, 131072).decode("utf-8")
     finally:
         os.close(fd)
     try:
@@ -325,43 +334,86 @@ def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
         raise Error("invalid_fleet_link_file", f"corrupt fleet_link.json: {exc}", 503) from None
     if not isinstance(data, dict):
         raise Error("invalid_fleet_link_file", "fleet_link.json must hold a JSON object", 503)
-    return data
+
+    out = dict(data)
+    envelope = out.pop("tokens_envelope", None)
+    if envelope is not None:
+        if not isinstance(envelope, dict):
+            raise Error("invalid_fleet_link_file", "tokens_envelope must be an object", 503)
+        master_key = load_or_create_host_master_key(path.parent)
+        secret_raw = open_secret_envelope(
+            envelope,
+            expected_purpose=FLEET_TOKENS_PURPOSE,
+            master_key=master_key,
+        )
+        try:
+            secret_obj = json.loads(secret_raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise Error("invalid_fleet_link_file", f"corrupt decrypted fleet tokens: {exc}", 503) from None
+        if not isinstance(secret_obj, dict):
+            raise Error("invalid_fleet_link_file", "decrypted fleet tokens must be a JSON object", 503)
+        write_token = str(secret_obj.get("write_token") or "")
+        view_key = str(secret_obj.get("view_key") or "")
+        full_dash = str(secret_obj.get("dashboard_url") or "")
+        base_dash = str(out.get("dashboard_url") or "")
+        if not full_dash and base_dash and view_key:
+            full_dash = f"{redact_url_fragment(base_dash)}#key={view_key}"
+        elif not full_dash:
+            full_dash = base_dash
+        if full_dash:
+            full_dash = validate_dashboard_url(full_dash, allow_loopback_http=True)
+        out["write_token"] = write_token
+        out["view_key"] = view_key
+        out["dashboard_url"] = full_dash
+    else:
+        # Seamless backward-compatible read for pre-v0.4.0 plaintext fleet_link.json files.
+        legacy_dash = str(out.get("dashboard_url") or "").strip()
+        if legacy_dash:
+            out["dashboard_url"] = validate_dashboard_url(legacy_dash, allow_loopback_http=True)
+    return out
 
 
 def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
-    """Atomically store 0600 `<state_dir>/fleet_link.json`, strictly refusing symlinks."""
+    """Atomically store 0600 `<state_dir>/fleet_link.json` with tokens AEAD-encrypted at rest."""
     path = _fleet_link_file_path(state_dir)
     if path.is_symlink():
         raise Error("insecure_fleet_link_file", "refusing to overwrite symlink at fleet_link.json", 503)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".fleet_link.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(tmp, flags, 0o600)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise Error("insecure_fleet_link_file", "refusing symlink temporary file", 503) from None
-        raise
-    content = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, content)
-        os.fsync(fd)
-    except BaseException:
-        os.close(fd)
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-    os.close(fd)
-    if path.is_symlink():
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise Error("insecure_fleet_link_file", "refusing to replace symlink at fleet_link.json", 503)
-    os.replace(tmp, path)
+    ensure_secure_dir(path.parent, error_code="insecure_fleet_link_file")
+
+    write_token = str(record.get("write_token") or "")
+    view_key = str(record.get("view_key") or "")
+    raw_dash = str(record.get("dashboard_url") or "").strip()
+    if raw_dash:
+        raw_dash = validate_dashboard_url(raw_dash, allow_loopback_http=True)
+        if not view_key and "#key=" in raw_dash:
+            view_key = raw_dash.split("#key=", 1)[1].strip()
+
+    master_key = load_or_create_host_master_key(path.parent)
+    secret_payload = json.dumps(
+        {
+            "dashboard_url": raw_dash,
+            "view_key": view_key,
+            "write_token": write_token,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+    tokens_envelope = seal_secret_envelope(
+        secret_payload,
+        purpose=FLEET_TOKENS_PURPOSE,
+        master_key=master_key,
+    )
+
+    disk_record = {
+        k: v
+        for k, v in record.items()
+        if k not in {"write_token", "view_key", "dashboard_url", "tokens_envelope"}
+    }
+    disk_record["dashboard_url"] = redact_url_fragment(raw_dash)
+    disk_record["tokens_envelope"] = tokens_envelope
+
+    content = (json.dumps(disk_record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    atomic_write_0600(path, content, secure_parent=True, error_code="insecure_fleet_link_file")
     return path
 
 
@@ -375,12 +427,14 @@ def fleet_link_status(state_dir: Path) -> dict[str, Any]:
             "linked": False,
             "link_file": str(path),
         }
+    raw_dash = str(saved.get("dashboard_url") or "")
+    safe_dash = redact_url_fragment(validate_dashboard_url(raw_dash, allow_loopback_http=True)) if raw_dash else ""
     return {
         "ok": True,
         "linked": True,
         "fleet_id": saved.get("fleet_id", ""),
         "hub_url": saved.get("hub_url", DEFAULT_HUB_URL),
-        "dashboard_url": saved.get("dashboard_url", ""),
+        "dashboard_url": safe_dash,
         "has_write_token": True,
         "has_view_key": bool(saved.get("view_key")),
         "link_file": str(path),
@@ -421,19 +475,19 @@ def _hub_post_json(
     }
     if bearer_token:
         headers["Authorization"] = f"Bearer {bearer_token}"
-    req = urllib.request.Request(
+    safe_url = validate_endpoint_url(
         url,
+        allow_loopback_http=True,
+        cleartext_error_code="invalid_hub_url",
+        invalid_error_code="invalid_hub_url",
+    )
+    req = urllib.request.Request(
+        safe_url,
         data=json.dumps(payload, sort_keys=True).encode("utf-8"),
         headers=headers,
         method="POST",
     )
-    parsed = urllib.parse.urlparse(url)
-    if opener is not None:
-        http_opener = opener
-    elif parsed.hostname in _LOOPBACK_HOSTS:
-        http_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    else:
-        http_opener = urllib.request.build_opener(_NoRedirect())
+    http_opener = opener if opener is not None else build_hardened_opener()
     try:
         with http_opener.open(req, timeout=timeout) as resp:
             raw = resp.read(1024 * 1024).decode("utf-8")
@@ -515,6 +569,8 @@ def fleet_link_sync(
 
     if not dashboard_url and view_key:
         dashboard_url = f"{resolved_hub}/fleet#key={view_key}"
+    if dashboard_url:
+        dashboard_url = validate_dashboard_url(dashboard_url, allow_loopback_http=True)
 
     cred_record = {
         "fleet_id": fleet_id,
@@ -538,7 +594,7 @@ def fleet_link_sync(
         cred_record["fleet_id"] = fleet_id
         updated = True
     if sync_resp.get("dashboard_url") and sync_resp["dashboard_url"] != dashboard_url:
-        dashboard_url = str(sync_resp["dashboard_url"])
+        dashboard_url = validate_dashboard_url(str(sync_resp["dashboard_url"]), allow_loopback_http=True)
         cred_record["dashboard_url"] = dashboard_url
         updated = True
     if updated:
@@ -571,15 +627,54 @@ class _LocalUIHTTPServer(ThreadingHTTPServer):
         state_dir: Path,
         node_id: str | None = None,
         gpu_probe: Any = None,
+        allow_remote: bool = False,
     ):
+        bind_host = (server_address[0] or "").strip()
+        if not allow_remote and not is_loopback_host(bind_host):
+            raise Error(
+                "nonlocal_bind",
+                "local UI binds only to loopback (127.0.0.1, localhost, ::1) unless --allow-remote is passed",
+                400,
+            )
         self.state_dir = Path(state_dir)
         self.node_id = node_id
         self.gpu_probe = gpu_probe
+        self.allow_remote = bool(allow_remote)
+        self.is_loopback_bound = is_loopback_host(bind_host) and not self.allow_remote
+        self.slots = threading.BoundedSemaphore(32)
+        if ":" in bind_host and not bind_host.startswith("["):
+            self.address_family = socket.AF_INET6
         super().__init__(server_address, handler_cls)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.close()
+            except OSError:
+                pass
+            return
+        try:
+            request.settimeout(5.0)
+        except OSError:
+            pass
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 class _LocalUIHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.settimeout(5.0)
+        except OSError:
+            pass
 
     def log_message(self, *args: Any) -> None:
         return
@@ -592,10 +687,8 @@ class _LocalUIHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         if content_type.startswith("text/html"):
-            self.send_header(
-                "Content-Security-Policy",
-                "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-            )
+            from .dashboard import DASHBOARD_CSP
+            self.send_header("Content-Security-Policy", DASHBOARD_CSP)
         self.end_headers()
         self.wfile.write(data)
 
@@ -603,7 +696,33 @@ class _LocalUIHandler(BaseHTTPRequestHandler):
         raw = json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
         self._send_bytes(status, "application/json; charset=utf-8", raw)
 
+    def _enforce_rebinding_and_fetch_guards(self) -> bool:
+        srv: _LocalUIHTTPServer = self.server  # type: ignore[assignment]
+        if getattr(srv, "is_loopback_bound", True):
+            if not is_loopback_host_header(self.headers.get("Host")):
+                self.close_connection = True
+                self._send_json(
+                    421,
+                    Error(
+                        "host_rebinding_blocked",
+                        "non-loopback Host header rejected (DNS-rebinding protection)",
+                        421,
+                    ).as_dict(),
+                )
+                return False
+        sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_site and sec_site not in {"same-origin", "none"}:
+            self.close_connection = True
+            self._send_json(
+                403,
+                Error("cross_site_blocked", "cross-site browser request rejected", 403).as_dict(),
+            )
+            return False
+        return True
+
     def do_GET(self) -> None:
+        if not self._enforce_rebinding_and_fetch_guards():
+            return
         path = urllib.parse.urlsplit(self.path).path
         srv: _LocalUIHTTPServer = self.server  # type: ignore[assignment]
         if path in {"/", "/index.html"}:
@@ -619,10 +738,15 @@ class _LocalUIHandler(BaseHTTPRequestHandler):
                 link_info = fleet_link_status(srv.state_dir)
             except Exception:
                 link_info = {"ok": False, "linked": False}
+            raw_dash = str(link_info.get("dashboard_url") or "")
+            try:
+                safe_dash = redact_url_fragment(validate_dashboard_url(raw_dash, allow_loopback_http=True)) if raw_dash else ""
+            except Error:
+                safe_dash = ""
             node["fleet_link"] = {
                 "linked": bool(link_info.get("linked")),
                 "fleet_id": link_info.get("fleet_id", ""),
-                "dashboard_url": link_info.get("dashboard_url", ""),
+                "dashboard_url": safe_dash,
                 "hub_url": link_info.get("hub_url", DEFAULT_HUB_URL),
             }
             self._send_json(200, node)
@@ -637,6 +761,7 @@ def create_local_ui_server(
     port: int = 8484,
     node_id: str | None = None,
     gpu_probe: Any = None,
+    allow_remote: bool = False,
 ) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer serving the local fractional-GPU UI and `/v1/local-fleet`."""
     return _LocalUIHTTPServer(
@@ -645,6 +770,7 @@ def create_local_ui_server(
         state_dir=Path(state_dir),
         node_id=node_id,
         gpu_probe=gpu_probe,
+        allow_remote=allow_remote,
     )
 
 
@@ -657,6 +783,7 @@ def run_local_ui(
     once: bool = False,
     dump_json: bool = False,
     node_id: str | None = None,
+    allow_remote: bool = False,
 ) -> int:
     """Run the standalone local fractional-GPU UI server or dump JSON snapshot."""
     st = Path(state_dir)
@@ -665,7 +792,13 @@ def run_local_ui(
         print(json.dumps(snap, indent=2, sort_keys=True, allow_nan=False))
         return 0
 
-    server = create_local_ui_server(st, host=host, port=port, node_id=node_id)
+    server = create_local_ui_server(
+        st,
+        host=host,
+        port=port,
+        node_id=node_id,
+        allow_remote=allow_remote,
+    )
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
     try:

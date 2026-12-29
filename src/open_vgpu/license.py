@@ -9,14 +9,18 @@ Implements RFC 8032 Ed25519 verification in pure Python 3.10+ standard library (
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
+import hmac
 import json
 import os
+import stat
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .crypto import atomic_write_0600
 from .errors import Error
 
 # Official Nodus Compute Offline Enterprise Licensing Ed25519 Root Public Key (32 bytes, hex).
@@ -81,6 +85,9 @@ def _enc_point(pt: tuple[int, int, int, int]) -> bytes:
     return (yp | ((xp & 1) << 255)).to_bytes(32, "little")
 
 
+_IDENTITY_ENC = _enc_point((0, 1, 1, 0))
+
+
 def _dec_point(raw: bytes) -> tuple[int, int, int, int]:
     if len(raw) != 32:
         raise ValueError("invalid Ed25519 point length")
@@ -103,19 +110,26 @@ def _dec_point(raw: bytes) -> tuple[int, int, int, int]:
 
 
 def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
-    """Verify an RFC 8032 Ed25519 signature."""
+    """Verify an RFC 8032 Ed25519 signature, rejecting torsion public keys in constant time."""
+    if not isinstance(public_key, (bytes, bytearray)) or not isinstance(signature, (bytes, bytearray)):
+        return False
     if len(public_key) != 32 or len(signature) != 64:
         return False
     s_int = int.from_bytes(signature[32:], "little")
     if s_int >= _L:
         return False
     try:
-        a_pt = _dec_point(public_key)
-        r_pt = _dec_point(signature[:32])
+        a_pt = _dec_point(bytes(public_key))
+        r_pt = _dec_point(bytes(signature[:32]))
     except ValueError:
         return False
-    k = int.from_bytes(hashlib.sha512(signature[:32] + public_key + message).digest(), "little") % _L
-    return _enc_point(_ed_mul(_B, s_int)) == _enc_point(_ed_add(r_pt, _ed_mul(a_pt, k)))
+    # Reject small-order torsion public keys ([8]A == neutral identity point).
+    if hmac.compare_digest(_enc_point(_ed_mul(a_pt, 8)), _IDENTITY_ENC):
+        return False
+    k = int.from_bytes(hashlib.sha512(bytes(signature[:32]) + bytes(public_key) + bytes(message)).digest(), "little") % _L
+    lhs = _enc_point(_ed_mul(_B, s_int))
+    rhs = _enc_point(_ed_add(r_pt, _ed_mul(a_pt, k)))
+    return hmac.compare_digest(lhs, rhs)
 
 
 def _b64u_decode(s: str) -> bytes:
@@ -125,6 +139,8 @@ def _b64u_decode(s: str) -> bytes:
 
 def _parse_iso_utc(ts: str) -> float:
     clean = ts.strip()
+    if not clean:
+        raise ValueError("empty timestamp")
     if clean.endswith("Z"):
         clean = clean[:-1] + "+00:00"
     dt = datetime.fromisoformat(clean)
@@ -141,6 +157,11 @@ def verify_enterprise_license(
     pubkey_hex: str = NODUS_ENTERPRISE_ROOT_PUBKEY_HEX,
 ) -> dict[str, Any]:
     """Cryptographically verify an offline Nodus Fabric Enterprise license token."""
+    if not isinstance(token, str):
+        raise Error("invalid_license_format", "license token must be a string", 400)
+    if isinstance(gpu_count, bool) or not isinstance(gpu_count, int) or gpu_count < 0:
+        raise Error("invalid_license_claims", "gpu_count must be a non-negative integer", 400)
+
     raw = token.strip()
     parts = raw.split(".")
     if len(parts) != 3 or parts[0] != LICENSE_PREFIX:
@@ -162,12 +183,21 @@ def verify_enterprise_license(
     except Exception as exc:
         raise Error("invalid_license_payload", f"invalid JSON claims: {exc}", 400) from None
 
-    if not isinstance(claims, dict) or claims.get("product") != "nodus_fabric_enterprise" or claims.get("version") != 1:
+    if not isinstance(claims, dict):
+        raise Error("invalid_license_claims", "license claims must be a JSON object", 400)
+    raw_version = claims.get("version")
+    if (
+        claims.get("product") != "nodus_fabric_enterprise"
+        or isinstance(raw_version, bool)
+        or not isinstance(raw_version, int)
+        or raw_version != 1
+    ):
         raise Error("invalid_license_claims", "unsupported license product or schema version", 400)
 
-    max_gpus = int(claims.get("max_gpus", 0))
-    if max_gpus < 1:
-        raise Error("invalid_license_claims", "max_gpus must be >= 1", 400)
+    raw_max = claims.get("max_gpus")
+    if isinstance(raw_max, bool) or not isinstance(raw_max, int) or raw_max < 1:
+        raise Error("invalid_license_claims", "max_gpus must be an integer >= 1", 400)
+    max_gpus = raw_max
     if gpu_count > max_gpus:
         raise Error(
             "license_gpu_limit_exceeded",
@@ -175,13 +205,42 @@ def verify_enterprise_license(
             403,
         )
 
-    exp_str = str(claims.get("expires_at", ""))
+    for str_field in ("license_id", "org_id", "customer"):
+        val = claims.get(str_field)
+        if val is not None and not isinstance(val, str):
+            raise Error("invalid_license_claims", f"{str_field} must be a string", 400)
+
+    raw_features = claims.get("features")
+    if raw_features is not None:
+        if not isinstance(raw_features, list) or any(not isinstance(f, str) for f in raw_features):
+            raise Error("invalid_license_claims", "features must be a list of strings", 400)
+
+    raw_idle = claims.get("require_idle_sharing", False)
+    if not isinstance(raw_idle, bool):
+        raise Error("invalid_license_claims", "require_idle_sharing must be a boolean", 400)
+
+    raw_exp = claims.get("expires_at")
+    if not isinstance(raw_exp, str) or not raw_exp.strip():
+        raise Error("invalid_license_claims", "expires_at must be an ISO-8601 timestamp string", 400)
+    exp_str = raw_exp.strip()
     try:
         exp_ts = _parse_iso_utc(exp_str)
     except Exception:
         raise Error("invalid_license_claims", f"invalid expires_at timestamp {exp_str!r}", 400) from None
 
-    now = time.time() if now_unix is None else now_unix
+    now = time.time() if now_unix is None else float(now_unix)
+    for opt_ts_field in ("issued_at", "not_before"):
+        raw_opt_ts = claims.get(opt_ts_field)
+        if raw_opt_ts is not None:
+            if not isinstance(raw_opt_ts, str):
+                raise Error("invalid_license_claims", f"{opt_ts_field} must be an ISO-8601 string", 400)
+            try:
+                parsed_opt_ts = _parse_iso_utc(raw_opt_ts)
+            except Exception:
+                raise Error("invalid_license_claims", f"invalid {opt_ts_field} timestamp", 400) from None
+            if opt_ts_field == "not_before" and now + 300 < parsed_opt_ts:
+                raise Error("invalid_license_claims", "license is not yet valid (not_before in future)", 400)
+
     in_grace = False
     if now > exp_ts:
         if now <= exp_ts + GRACE_PERIOD_SECONDS:
@@ -193,13 +252,13 @@ def verify_enterprise_license(
         "valid": True,
         "in_grace_period": in_grace,
         "tier": "nodus_fabric_enterprise",
-        "license_id": claims.get("license_id", ""),
-        "org_id": claims.get("org_id", ""),
-        "customer": claims.get("customer", ""),
+        "license_id": claims.get("license_id") or "",
+        "org_id": claims.get("org_id") or "",
+        "customer": claims.get("customer") or "",
         "max_gpus": max_gpus,
         "expires_at": exp_str,
-        "features": list(claims.get("features") or []),
-        "require_idle_sharing": bool(claims.get("require_idle_sharing", False)),
+        "features": list(raw_features or []),
+        "require_idle_sharing": raw_idle,
     }
 
 
@@ -211,15 +270,41 @@ def activate_enterprise_license(
     now_unix: float | None = None,
     pubkey_hex: str = NODUS_ENTERPRISE_ROOT_PUBKEY_HEX,
 ) -> dict[str, Any]:
-    """Verify and atomically persist an offline Nodus Fabric Enterprise license key."""
+    """Verify and atomically persist a 0600 offline Nodus Fabric Enterprise license key."""
     verified = verify_enterprise_license(token, now_unix=now_unix, pubkey_hex=pubkey_hex)
-    dest = Path(dest_path) if dest_path is not None else (state_dir / "enterprise-license.key")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".tmp")
-    tmp.write_text(token.strip() + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, dest)
+    dest = Path(dest_path) if dest_path is not None else (Path(state_dir) / "enterprise-license.key")
+    atomic_write_0600(
+        dest,
+        (token.strip() + "\n").encode("utf-8"),
+        secure_parent=(dest_path is None),
+        error_code="insecure_license_file",
+    )
     return {**verified, "license_file": str(dest)}
+
+
+def _read_owned_regular_text(path: Path, max_bytes: int = 65536) -> str | None:
+    try:
+        if path.is_symlink():
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        if exc.errno in {errno.ENOENT, errno.ELOOP}:
+            return None
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        if info.st_uid not in {0, os.geteuid()}:
+            return None
+        if stat.S_IMODE(info.st_mode) & 0o022:
+            return None
+        return os.read(fd, max_bytes).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        os.close(fd)
 
 
 def resolve_entitlement(
@@ -234,13 +319,15 @@ def resolve_entitlement(
 
     Never crashes running workloads: an expired or absent Fabric entitlement degrades cleanly to `open_vgpu_core`.
     """
-    candidates = [state_dir / "enterprise-license.key", system_license_path]
+    st_dir = Path(state_dir)
+    candidates = [st_dir / "enterprise-license.key", Path(system_license_path)]
     license_warning = None
     for cand in candidates:
-        if cand.is_file():
+        lic_text = _read_owned_regular_text(cand)
+        if lic_text is not None:
             try:
                 ver = verify_enterprise_license(
-                    cand.read_text(encoding="utf-8"),
+                    lic_text,
                     now_unix=now_unix,
                     gpu_count=gpu_count,
                     pubkey_hex=pubkey_hex,
@@ -255,18 +342,26 @@ def resolve_entitlement(
             except Error as exc:
                 license_warning = f"{exc.code}: {exc}"
 
-    share_file = state_dir / "share-state.json"
-    connect_file = state_dir / "connect.json"
-    if share_file.is_file() and connect_file.is_file():
+    share_raw = _read_owned_regular_text(st_dir / "share-state.json")
+    connect_raw = _read_owned_regular_text(st_dir / "connect.json")
+    if share_raw is not None and connect_raw is not None:
         try:
-            sh = json.loads(share_file.read_text(encoding="utf-8"))
-            if sh.get("sharing_enabled") is True:
-                return {
+            sh = json.loads(share_raw)
+            conn = json.loads(connect_raw)
+            if isinstance(sh, dict) and isinstance(conn, dict) and sh.get("sharing_enabled") is True:
+                from .extension import probe_extension
+                ext = probe_extension()
+                runtime_verified = bool(ext.get("installed") and ext.get("healthy"))
+                result: dict[str, Any] = {
                     "tier": "nodus_fabric_free_sharing",
                     "fabric_unlocked": True,
+                    "fabric_runtime_verified": runtime_verified,
                     "idle_sharing_required": True,
                     "features": ["green_contexts", "vmm_balloon", "zero_lateral_security", "idle_payouts"],
                 }
+                if not runtime_verified:
+                    result["runtime_note"] = "local share configuration present, Nodus Fabric socket not currently active"
+                return result
         except Exception:
             pass
 

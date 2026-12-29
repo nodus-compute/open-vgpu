@@ -36,6 +36,7 @@ from typing import Any
 from . import __version__
 from . import license as _license
 from .errors import Error
+from .net_client import build_hardened_opener, validate_endpoint_url
 
 TELEMETRY_SCHEMA = "open_vgpu.telemetry.v1"
 DEFAULT_TELEMETRY_URL = "https://vgpu.nodus-compute.ai/api/v1/telemetry/ping"
@@ -396,15 +397,12 @@ def maybe_send_telemetry_ping(
         if not enabled:
             return False
 
+        target_url = validate_endpoint_url(get_telemetry_endpoint(endpoint), allow_loopback_http=True)
+
         with _PING_LOCK:
             if _PINGED_ONCE:
                 return False
             _PINGED_ONCE = True
-
-        target_url = get_telemetry_endpoint(endpoint)
-        parsed = urllib.parse.urlparse(target_url)
-        if parsed.scheme not in {"https", "http"} or not parsed.netloc:
-            return False
 
         def _send_worker() -> None:
             try:
@@ -427,12 +425,7 @@ def maybe_send_telemetry_ping(
                     },
                     method="POST",
                 )
-                if opener is not None:
-                    http_opener = opener
-                elif parsed.hostname in {"127.0.0.1", "localhost", "::1"}:
-                    http_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-                else:
-                    http_opener = urllib.request.build_opener(_NoRedirect())
+                http_opener = opener if opener is not None else build_hardened_opener(allow_env_proxy=False)
                 with http_opener.open(req, timeout=1.2) as resp:
                     resp.read(1024)
             except (OSError, urllib.error.URLError, TimeoutError, ValueError, Exception):
