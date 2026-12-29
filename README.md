@@ -13,6 +13,8 @@
 </h3>
 
 <p align="center">
+  <a href="https://github.com/nodus-compute/open-vgpu/stargazers"><img alt="Star on GitHub" src="https://img.shields.io/github/stars/nodus-compute/open-vgpu?style=flat&logo=github&label=%E2%98%85%20Star%20on%20GitHub&color=f59e0b&labelColor=111722" /></a>
+  <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a>
   <a href="https://github.com/nodus-compute/open-vgpu/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/nodus-compute/open-vgpu/ci.yml?branch=main&label=CI&color=10b981&logo=githubactions&logoColor=white" /></a>
   <a href="https://github.com/nodus-compute/open-vgpu/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nodus-compute/open-vgpu?color=06b6d4&label=release&logo=github" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-6366f1" /></a>
@@ -21,15 +23,20 @@
 </p>
 
 <p align="center">
+  <b>If <code>open-vgpu</code> saves your team a GPU OOM or cloud bill, please <a href="https://github.com/nodus-compute/open-vgpu">★ Star this repository</a> to support open-source Apache-2.0 GPU virtualization!</b>
+</p>
+
+<p align="center">
   <a href="#quickstart"><b>Quickstart</b></a> ·
+  <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb"><b>Free Colab GPU Demo</b></a> ·
   <a href="#local-ui--live-fleet-sync"><b>Local UI &amp; Fleet Sync</b></a> ·
   <a href="#kubernetes--helm"><b>Kubernetes &amp; DRA</b></a> ·
   <a href="#benchmarks"><b>Benchmarks</b></a> ·
   <a href="#drop-in-hami-migration"><b>HAMi Migration</b></a> ·
   <a href="docs/migrate/README.md"><b>Migration Guides</b></a> ·
+  <a href="#contribute-in-15-minutes"><b>Contribute</b></a> ·
   <a href="#open-vgpu-vs-nodus-fabric"><b>Nodus Fabric</b></a> ·
-  <a href="https://vgpu.nodus-compute.ai"><b>Fleet Hub</b></a> ·
-  <a href="https://research.nodus-compute.ai"><b>Research</b></a>
+  <a href="https://vgpu.nodus-compute.ai"><b>Fleet Hub</b></a>
 </p>
 
 <img src="docs/assets/readme/cli-demo.svg" alt="open-vgpu CLI slice run, Helm install, and Nodus Fabric unlock" width="880" />
@@ -208,9 +215,15 @@ Apples-to-apples run on the same **NVIDIA H100 80GB HBM3** serving live `vLLM` (
 - **Security & Governance**: [Multi-tenant security architecture](SECURITY_ARCHITECTURE.md) · [Threat model](docs/threat-model.md) · `open-vgpu security-audit` · [Licensing (Model A)](LICENSING.md) · [Governance](GOVERNANCE.md) · [CLA](CLA.md)
 - **For Agents**: [`llms.txt`](llms.txt) · [`llms-full.txt`](https://vgpu.nodus-compute.ai/llms-full.txt) · [`AGENTS.md`](AGENTS.md) · [REST & Unix-socket API](docs/api.md)
 
-## Contributing & Security
+## Contribute in 15 Minutes
 
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md). Report security vulnerabilities via [SECURITY.md](SECURITY.md).
+We review community pull requests daily and keep the core stack tiny (~600 LOC C11, zero-dependency Python 3.10+, Go K8s plugin, pure-`std` Rust) so you can build and test everything in seconds:
+
+1. **★ Star the repository** at [github.com/nodus-compute/open-vgpu](https://github.com/nodus-compute/open-vgpu) so more AI & Kubernetes engineers discover Apache-2.0 sub-GPU slicing.
+2. **Add your GPU to the Community Silicon Matrix ([Issue #50](https://github.com/nodus-compute/open-vgpu/issues/50)):** Run `PYTHONPATH=src python3 benchmarks/workload_grid.py --out receipt.json` on any NVIDIA card (RTX 30/40/50-series, L4, L40S, A10, A100, H100, H200, B200, Jetson, or WSL2) or run the [1-Click Free Google Colab GPU Notebook](https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb) and post your JSON receipt to earn credit in the Hardware Matrix.
+3. **Pick a scoped [`good first issue`](https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue) or [`help wanted`](https://github.com/nodus-compute/open-vgpu/labels/help%20wanted) ticket:** Framework packing examples (`vLLM`, `SGLang`, `Ollama`, `ComfyUI`, `Triton`), Kubernetes/DRA recipes, Prometheus/Grafana alerts, and AMD ROCm/HIP exploration ([Issue #52](https://github.com/nodus-compute/open-vgpu/issues/52)).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md) for local test commands. Report security vulnerabilities via [SECURITY.md](SECURITY.md).
 
 ## License
 

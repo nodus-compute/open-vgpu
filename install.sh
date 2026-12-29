@@ -52,6 +52,7 @@ $SUDO ln -sf "$PREFIX/current/bin/vgpu" "$BIN_DIR/vgpu"
 
 echo ""
 echo "Installed open-vgpu -> $BIN_DIR/open-vgpu (alias: vgpu)"
+echo "★ Star open-vgpu on GitHub: https://github.com/nodus-compute/open-vgpu"
 echo "Run: open-vgpu quickstart"
 echo "Local UI: open-vgpu ui  |  Live Fleet Hub (https://vgpu.nodus-compute.ai): open-vgpu link"
 echo "Anonymous usage ping opt-out: OPEN_VGPU_NO_ANALYTICS=1 or open-vgpu telemetry disable"

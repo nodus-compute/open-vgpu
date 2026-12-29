@@ -158,11 +158,23 @@ code, pre { font-family: var(--mono); }
   box-shadow: 0 0 8px var(--emerald);
 }
 .nav-link.gh-btn {
-  color: var(--ink);
-  border: 1px solid var(--line);
-  background: rgba(13, 17, 24, 0.7);
+  color: #fef3c7;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.2) 0%, rgba(13, 17, 24, 0.88) 100%);
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.nav-link.gh-btn:hover { border-color: var(--line-bright); background: var(--bg-elev); }
+.nav-link.gh-btn:hover { border-color: var(--amber); background: rgba(245, 158, 11, 0.28); color: #ffffff; }
+.btn-star {
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  border-color: #fbbf24;
+  color: #140c00;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.24);
+}
+.btn-star:hover { filter: brightness(1.07); border-color: #fde68a; color: #140c00; background: linear-gradient(180deg, #fcd34d 0%, #d97706 100%); }
 
 /* Hero */
 .hero { padding: 56px 0 36px; }
@@ -853,7 +865,7 @@ footer.site-footer {
       <a class="nav-link" href="/guides">Migration Guides</a>
       <a class="nav-link hide-md" href="/telemetry">Telemetry</a>
       <a class="nav-link fleet-cta" href="/fleet"><span class="pulse-dot" aria-hidden="true"></span>Live Fleet Console</a>
-      <a class="nav-link gh-btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <a class="nav-link gh-btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
     </nav>
   </div>
 </header>
@@ -888,9 +900,10 @@ footer.site-footer {
     </div>
 
     <div class="hero-actions">
+      <a class="btn btn-star" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star nodus-compute/open-vgpu on GitHub</a>
       <a class="btn btn-primary" href="/fleet">Open Live Fleet Console (/fleet) →</a>
-      <a class="btn" href="#slicer">Try Interactive Silicon Slicer</a>
-      <a class="btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">Star nodus-compute/open-vgpu</a>
+      <a class="btn" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Free Colab GPU Demo</a>
+      <a class="btn" href="/guides">Migration Guides (/guides)</a>
     </div>
 
     <div class="proof-strip" aria-label="Verified silicon metrics">

@@ -1567,8 +1567,8 @@ function renderHeaderNav() {
       <a class="nav-link active" href="/guides">Migration Guides</a>
       <a class="nav-link hide-sm" href="/llms-full.txt">llms-full.txt</a>
       <a class="nav-link hide-sm" href="/telemetry">Telemetry</a>
-      <a class="nav-link fleet-cta" href="/fleet"><span class="pulse-dot" aria-hidden="true"></span>Live Fleet Console</a>
-      <a class="nav-link hide-sm" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <a class="nav-link fleet-cta hide-sm" href="/fleet"><span class="pulse-dot" aria-hidden="true"></span>Live Fleet Console</a>
+      <a class="nav-link" style="color:#fef3c7;border:1px solid rgba(245,158,11,0.55);background:rgba(245,158,11,0.18);font-weight:650" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
     </nav>
   </div>
 </header>`;
@@ -2028,6 +2028,16 @@ sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --syste
     </article>
 
     <aside class="sidebar" aria-label="Guide navigation and agent resources">
+      <div class="side-card" style="border-color:rgba(245,158,11,0.45);background:linear-gradient(180deg,rgba(245,158,11,0.1) 0%,var(--bg-elev) 100%)">
+        <div class="side-title" style="color:#fbbf24">★ Support Apache-2.0 Core</div>
+        <p style="margin:6px 0 10px;font-size:12.5px;color:var(--ink-dim)">Star <strong>open-vgpu</strong> on GitHub to track releases, try the 60s free Colab GPU stress demo, or pick a 15-minute good first issue.</p>
+        <div class="side-links">
+          <a style="color:#fef3c7;font-weight:650" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star nodus-compute/open-vgpu ↗</a>
+          <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Open Free Colab GPU Demo ↗</a>
+          <a href="https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue" target="_blank" rel="noreferrer">Pick a Good First Issue ↗</a>
+        </div>
+      </div>
+
       <div class="side-card">
         <div class="side-title">On This Page</div>
         <nav class="side-links" aria-label="Table of contents">

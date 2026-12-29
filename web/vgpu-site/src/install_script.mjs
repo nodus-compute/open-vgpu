@@ -71,7 +71,9 @@ fi
 
 echo ""
 echo "Installed open-vgpu -> \$BIN_DIR/open-vgpu (alias: vgpu)"
+echo "★ Star on GitHub:   https://github.com/\$REPO"
 echo "Quickstart:         open-vgpu quickstart"
+echo "Migration Guides:   \$SITE_URL/guides"
 echo "Live Fleet Console: \$SITE_URL/fleet"
 echo "Docs & Privacy:     \$SITE_URL/telemetry"
 `;

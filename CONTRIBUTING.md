@@ -1,6 +1,12 @@
 # Contributing to open-vgpu
 
-Thank you for contributing to **`open-vgpu`** (open-source GPU virtualization and local orchestration by Nodus Compute).
+Thank you for contributing to **`open-vgpu`** (open-source GPU virtualization and local orchestration by Nodus Compute). If you find `open-vgpu` useful, please **[★ Star the repository on GitHub](https://github.com/nodus-compute/open-vgpu)** first so you receive release updates and help other engineers find the project.
+
+## Fastest Ways to Make Your First Contribution (15 Minutes)
+
+- **Share a GPU Silicon Receipt ([Issue #50](https://github.com/nodus-compute/open-vgpu/issues/50)):** Run `PYTHONPATH=src python3 benchmarks/workload_grid.py --out receipt.json` on your local/cloud NVIDIA GPU (or open our [Free Google Colab GPU Stress Notebook](examples/colab/open_vgpu_quickstart_and_stress.ipynb)) and paste the JSON receipt into Issue #50.
+- **Claim a [`good first issue`](https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue) or [`help wanted`](https://github.com/nodus-compute/open-vgpu/labels/help%20wanted) ticket:** Multi-model packing recipes (`vLLM`, `SGLang`, `JupyterHub`, `Ray`, `Ollama`), Helm/DRA improvements, C11 shim edge-case tests, and AMD ROCm (`libhipvgpu.so`) experiments.
+- **Improve an AEO / Agent Migration Playbook (`docs/migrate/`):** Add tested before/after configs or `open-vgpu security-audit --manifest` checks for real cluster stacks.
 
 ## Local Development
 
