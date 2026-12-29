@@ -1,9 +1,11 @@
 [package]
 name = "open-vgpu-rs"
-version = "0.3.3"
+version = "0.4.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Instant (<2ms startup), zero-Python-dependency native Rust CLI & VRAM slice ledger for open-vgpu."
+
+[dependencies]
 
 [[bin]]
 name = "open-vgpu-rs"

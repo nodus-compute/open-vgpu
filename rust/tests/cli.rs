@@ -42,7 +42,21 @@ fn valid_commands_still_work_and_each_exec_gets_its_own_cap() {
     assert_eq!(code, 0);
     assert!(out.contains("VGPU_MEM_LIMIT_MB=11776") && out.contains("/dev/nvidia1"), "{out}");
     // /bin/sh stands in for the shim: ld.so ignores it, and the child just prints its environment.
-    let exec = || run(&["exec", "--mem", "4096", "--gpu", "1", "--shim", "/bin/sh", "--", "printenv", "VGPU_MEM_LIMIT_MB", "CUDA_VISIBLE_DEVICES", "VGPU_SHARED"]);
+    let exec = || {
+        run(&[
+            "exec",
+            "--mem",
+            "4096",
+            "--gpu",
+            "1",
+            "--shim",
+            "/bin/sh",
+            "--",
+            "/bin/sh",
+            "-c",
+            "printf '%s\\n%s\\n%s\\n' \"$VGPU_MEM_LIMIT_MB\" \"$CUDA_VISIBLE_DEVICES\" \"$VGPU_SHARED\"",
+        ])
+    };
     let ((code, first, _), (_, second, _)) = (exec(), exec());
     assert_eq!(code, 0);
     assert!(first.starts_with("4096\n1\n/dev/shm/open-vgpu-slice-0-"), "{first}");

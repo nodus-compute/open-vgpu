@@ -1,11 +1,13 @@
 use open_vgpu_rs::ledger::{SliceLedger, SliceRecord, BYTES_PER_MIB};
-use open_vgpu_rs::metrics::{MetricsServer, PROMETHEUS_CONTENT_TYPE};
+use open_vgpu_rs::metrics::{
+    MetricsServer, MAX_CONCURRENT_CONNS, MAX_REQUEST_BYTES, PROMETHEUS_CONTENT_TYPE,
+};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, RwLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn send_raw_http(addr: SocketAddr, request: &[u8]) -> (String, HashMap<String, String>, String) {
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
@@ -226,4 +228,117 @@ fn concurrent_scrapes_and_clean_shutdown() {
 
     // After shutdown, new connections should be refused
     assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err());
+}
+
+#[test]
+fn rejects_oversized_request_headers_with_431_instead_of_truncating_to_200() {
+    let server = MetricsServer::start("127.0.0.1:0", populated_ledger()).unwrap();
+    let addr = server.local_addr();
+
+    // Exactly MAX_REQUEST_BYTES (8192) without header terminator must return 431.
+    let mut exact_limit = b"GET /metrics HTTP/1.1\r\nX-Pad: ".to_vec();
+    exact_limit.resize(MAX_REQUEST_BYTES, b'A');
+    let (status_exact, _, _) = send_raw_http(addr, &exact_limit);
+    assert_eq!(status_exact, "HTTP/1.1 431 Request Header Fields Too Large");
+
+    // Larger than MAX_REQUEST_BYTES with \r\n\r\n past 8192 must also return 431, never 200 OK.
+    let mut huge_req = b"GET /metrics HTTP/1.1\r\nX-Pad: ".to_vec();
+    huge_req.resize(MAX_REQUEST_BYTES * 2, b'B');
+    huge_req.extend_from_slice(b"\r\n\r\n");
+    let (status_huge, _, _) = send_raw_http(addr, &huge_req);
+    assert_eq!(status_huge, "HTTP/1.1 431 Request Header Fields Too Large");
+
+    // Normal request well within MAX_REQUEST_BYTES continues to succeed.
+    let mut valid_padded = b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nX-Pad: ".to_vec();
+    valid_padded.resize(2048, b'C');
+    valid_padded.extend_from_slice(b"\r\n\r\n");
+    let (status_ok, _, body_ok) = send_raw_http(addr, &valid_padded);
+    assert_eq!(status_ok, "HTTP/1.1 200 OK");
+    assert!(body_ok.contains("open_vgpu_oom_denied_total 1\n"));
+
+    server.shutdown();
+}
+
+#[test]
+fn enforces_total_wall_clock_deadline_against_slowloris_trickle() {
+    let server = MetricsServer::start_with_timeout(
+        "127.0.0.1:0",
+        populated_ledger(),
+        Duration::from_millis(200),
+    )
+    .unwrap();
+    let addr = server.local_addr();
+
+    let mut slow = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).unwrap();
+    slow.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let started = Instant::now();
+
+    // Trickle bytes every 60ms (< 200ms per-read gap) past the 200ms total wall-clock deadline.
+    for &byte in b"GET /metrics HTTP/1.1\r\nX-" {
+        if slow.write_all(&[byte]).is_err() {
+            break;
+        }
+        let _ = slow.flush();
+        if started.elapsed() > Duration::from_millis(320) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
+    let _ = slow.write_all(b" Late: 1\r\n\r\n");
+    let _ = slow.flush();
+
+    let mut resp = Vec::new();
+    let _ = slow.read_to_end(&mut resp);
+    let resp_text = String::from_utf8_lossy(&resp);
+    assert!(
+        !resp_text.contains("200 OK"),
+        "slowloris trickle past deadline must not receive 200 OK: {resp_text:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    // Server remains healthy for normal fast clients.
+    let (ok_status, _, ok_body) =
+        send_raw_http(addr, b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert_eq!(ok_status, "HTTP/1.1 200 OK");
+    assert_eq!(ok_body, "ok\n");
+
+    server.shutdown();
+}
+
+#[test]
+fn caps_concurrent_connections_with_503_and_recovers_when_released() {
+    let server = MetricsServer::start("127.0.0.1:0", populated_ledger()).unwrap();
+    let addr = server.local_addr();
+
+    let mut held_streams = Vec::with_capacity(MAX_CONCURRENT_CONNS);
+    for _ in 0..MAX_CONCURRENT_CONNS {
+        let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).unwrap();
+        s.write_all(b"GET /metrics HTTP/1.1\r\nX-Hold: open")
+            .unwrap();
+        s.flush().unwrap();
+        held_streams.push(s);
+    }
+
+    // Give accept_loop a brief moment to accept all 32 held connections.
+    thread::sleep(Duration::from_millis(60));
+
+    let (over_status, over_headers, over_body) =
+        send_raw_http(addr, b"GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert_eq!(over_status, "HTTP/1.1 503 Service Unavailable");
+    assert_eq!(
+        over_headers.get("content-length").map(String::as_str),
+        Some("0")
+    );
+    assert!(over_body.is_empty());
+
+    // Release all held connections and verify RAII permit guard restores availability.
+    drop(held_streams);
+    thread::sleep(Duration::from_millis(60));
+
+    let (recovered_status, _, recovered_body) =
+        send_raw_http(addr, b"GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert_eq!(recovered_status, "HTTP/1.1 200 OK");
+    assert!(recovered_body.contains("open_vgpu_oom_denied_total 1\n"));
+
+    server.shutdown();
 }
