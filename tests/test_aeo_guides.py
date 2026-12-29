@@ -50,20 +50,21 @@ EXPECTED_GUIDE_SLUGS = (
 )
 
 NODUS_BRAND_TOKENS = (
-    "--bg: #07090e",
-    "--bg-elev: #0d1118",
-    "--bg-well: #111722",
-    "--line: #1b2230",
-    "--line-bright: #2a354a",
-    "--ink: #eef2f8",
-    "--ink-dim: #cbd5e1",
-    "--muted: #8492a6",
-    "--cyan: #38bdf8",
-    "--blue: #3b82f6",
-    "--violet: #8b5cf6",
-    "--emerald: #10b981",
-    "--amber: #f59e0b",
-    "--rose: #ef4444",
+    "color-scheme: light",
+    "--bg: #fbfbf8",
+    "--paper: #ffffff",
+    "--bg-elev: #ffffff",
+    "--bg-well: #f2f4ef",
+    "--line: #dfe3da",
+    "--line-bright: #91998a",
+    "--ink: #161916",
+    "--ink-dim: #2f352e",
+    "--muted: #555c52",
+    "--accent: #2f6e18",
+    "--accent-soft: #eff8e9",
+    "--emerald: #1f6b41",
+    "--amber: #945300",
+    "--rose: #b42318",
 )
 
 HTML_ENTITY_RE = re.compile(r"&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
@@ -419,6 +420,12 @@ class TestAEOMigrationGuides(unittest.TestCase):
             self.assertIn(route, worker_src, f"worker.mjs missing route check {route}")
 
         landing_src = (ROOT / "web/vgpu-site/src/ui_landing.mjs").read_text(encoding="utf-8")
+        fleet_src = (ROOT / "web/vgpu-site/src/ui_fleet.mjs").read_text(encoding="utf-8")
+        for token in NODUS_BRAND_TOKENS:
+            self.assertIn(token, landing_src, f"ui_landing.mjs missing Nodus light brand token {token!r}")
+            self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus light brand token {token!r}")
+        self.assertNotIn('content="dark"', landing_src)
+        self.assertNotIn('content="dark"', fleet_src)
         self.assertGreaterEqual(
             landing_src.count('href="/guides">Migration Guides</a>'),
             2,

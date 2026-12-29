@@ -22,96 +22,102 @@ export function renderFleetHTML(nonce = "") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <meta name="description" content="open-vgpu Live Fractional-GPU Fleet Console — Real-time HBM slice topology, packing density, stranded VRAM advisor, and 1-click K8s/CLI slice launcher.">
 <title>Live GPU Fleet Console · open-vgpu | Nodus Compute</title>
 <style>
 :root {
-  color-scheme: dark;
-  --bg: #07090e;
-  --bg-elev: #0d1118;
-  --bg-well: #111722;
-  --bg-hover: #172030;
-  --line: #1b2230;
-  --line-bright: #2a354a;
-  --ink: #eef2f8;
-  --ink-dim: #cbd5e1;
-  --muted: #8492a6;
-  --cyan: #38bdf8;
-  --blue: #3b82f6;
-  --violet: #8b5cf6;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --rose: #ef4444;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
+  --bg: #fbfbf8;
+  --paper: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-well: #f2f4ef;
+  --bg-hover: #e8ece3;
+  --line: #dfe3da;
+  --line-bright: #91998a;
+  --rule-ink: #161916;
+  --ink: #161916;
+  --ink-dim: #2f352e;
+  --muted: #555c52;
+  --accent: #2f6e18;
+  --accent-bright: #79c94e;
+  --accent-soft: #eff8e9;
+  --cyan: #2f6e18;
+  --blue: #235784;
+  --violet: #583e9e;
+  --emerald: #1f6b41;
+  --amber: #945300;
+  --rose: #b42318;
+  --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13.5px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+::selection { background: #dff6cc; color: var(--ink); }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13.5px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
 body {
-  background: radial-gradient(60rem 28rem at 50% -8rem, rgba(56, 189, 248, 0.08), transparent) no-repeat, var(--bg);
+  background: var(--bg);
   min-height: 100vh;
 }
+h1, h2, h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--ink);
+  text-wrap: balance;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code, pre { font-family: var(--mono); }
 [hidden] { display: none !important; }
-.container { max-width: 1280px; margin: 0 auto; padding: 0 22px; }
+.container { max-width: 1260px; margin: 0 auto; padding: 0 24px; }
 
 /* Topbar */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  background: rgba(7, 9, 14, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  background: rgba(251, 251, 248, 0.92);
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
-  max-width: 1280px;
+  max-width: 1260px;
   margin: 0 auto;
-  padding: 0 20px;
-  min-height: 58px;
+  padding: 0 24px;
+  min-height: 60px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
-.brand-group { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.brand-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-weight: 700;
-  font-size: 15.5px;
-  letter-spacing: -0.4px;
 }
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: linear-gradient(145deg, #121926, #0a0e16);
-  border: 1px solid var(--line-bright);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.brand-wordmark {
+  font: 400 22px/1 var(--serif);
+  letter-spacing: -0.04em;
+  color: var(--ink);
 }
 .mode-badge {
-  font: 650 10.5px/1 var(--mono);
-  padding: 4px 8px;
+  font: 500 10.5px/1 var(--mono);
+  padding: 5px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.12);
-  color: #fcd34d;
+  border: 1px solid #d9b98b;
+  background: #fcf6ec;
+  color: var(--amber);
   white-space: nowrap;
 }
 .mode-badge.live {
-  border-color: rgba(16, 185, 129, 0.5);
-  background: rgba(16, 185, 129, 0.13);
-  color: #6ee7b7;
+  border-color: #aed69a;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .top-controls {
   display: flex;
@@ -120,7 +126,7 @@ code, pre { font-family: var(--mono); }
   flex-wrap: wrap;
 }
 .freshness-txt {
-  font: 500 12px/1 var(--mono);
+  font: 500 11.5px/1 var(--mono);
   color: var(--muted);
   margin-right: 4px;
 }
@@ -128,51 +134,53 @@ code, pre { font-family: var(--mono); }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 6px 11px;
+  border-radius: 6px;
   border: 1px solid var(--line-bright);
-  background: var(--bg-elev);
+  background: var(--paper);
   color: var(--ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   transition: all 0.15s;
   white-space: nowrap;
 }
-.btn:hover { border-color: var(--cyan); background: var(--bg-well); }
+.btn:hover { border-color: var(--ink); background: var(--bg-well); }
 .btn-primary {
-  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-  border-color: #38bdf8;
-  color: #041019;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
-.btn-primary:hover { filter: brightness(1.08); color: #041019; }
+.btn-primary:hover { background: #245811; border-color: #245811; color: #ffffff; }
 
 /* Fleet Header */
 .fleet-header {
-  padding: 24px 0 16px;
+  padding: 26px 0 18px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule-ink);
+  margin-bottom: 20px;
 }
 .fleet-header h1 {
   margin: 0;
-  font-size: clamp(22px, 3vw, 29px);
-  letter-spacing: -0.8px;
+  font-size: clamp(25px, 3.2vw, 34px);
+  letter-spacing: -0.03em;
 }
 .fleet-sub {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .alert-banner {
   margin-bottom: 16px;
   padding: 12px 15px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fecaca;
+  border-radius: 6px;
+  background: #fef3f2;
+  border: 1px solid #e3a29c;
+  color: var(--rose);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -188,38 +196,36 @@ code, pre { font-family: var(--mono); }
   margin-bottom: 18px;
 }
 .metric-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-radius: 6px;
   padding: 15px 16px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
 }
 .metric-lbl {
-  font-size: 11.5px;
-  font-weight: 600;
+  font: 500 11px/1.2 var(--mono);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.05em;
 }
 .metric-val {
-  font: 700 26px/1.2 var(--mono);
-  margin: 6px 0 4px;
-  letter-spacing: -0.8px;
+  font: 500 26px/1.2 var(--mono);
+  margin: 8px 0 4px;
+  letter-spacing: -0.03em;
   color: var(--ink);
 }
-.metric-val.cyan { color: var(--cyan); }
+.metric-val.cyan { color: var(--accent); }
 .metric-val.emerald { color: var(--emerald); }
 .metric-val.amber { color: var(--amber); }
-.metric-val.violet { color: #c4b5fd; }
+.metric-val.violet { color: var(--violet); }
 .metric-sub { font-size: 11.5px; color: var(--muted); }
 
 /* Nodus Fabric Stranded-VRAM Advisor Banner */
 .advisor-banner {
-  margin-bottom: 20px;
-  padding: 14px 18px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(139, 92, 246, 0.14) 0%, rgba(56, 189, 248, 0.08) 100%);
-  border: 1px solid rgba(139, 92, 246, 0.45);
+  margin-bottom: 22px;
+  padding: 15px 18px;
+  border-radius: 6px;
+  background: #f6f4fc;
+  border: 1px solid #c8bee6;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -227,13 +233,14 @@ code, pre { font-family: var(--mono); }
   flex-wrap: wrap;
 }
 .advisor-title {
-  font-weight: 700;
-  font-size: 13.5px;
-  color: #ddd6fe;
-  margin-bottom: 3px;
+  font: 600 12px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--violet);
+  margin-bottom: 4px;
 }
 .advisor-desc {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-dim);
 }
 
@@ -243,13 +250,13 @@ code, pre { font-family: var(--mono); }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 18px 0 14px;
+  margin: 22px 0 14px;
   flex-wrap: wrap;
 }
 .filter-bar h2 {
   margin: 0;
-  font-size: 17px;
-  letter-spacing: -0.3px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
 }
 .filter-inputs {
   display: flex;
@@ -258,18 +265,18 @@ code, pre { font-family: var(--mono); }
   flex-wrap: wrap;
 }
 .input-ctrl {
-  background: var(--bg-elev);
+  background: var(--paper);
   border: 1px solid var(--line-bright);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 7px 11px;
   font-size: 12.5px;
   color: var(--ink);
   min-width: 210px;
 }
 .select-ctrl {
-  background: var(--bg-elev);
+  background: var(--paper);
   border: 1px solid var(--line-bright);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 7px 10px;
   font-size: 12.5px;
   color: var(--ink);
@@ -280,13 +287,14 @@ code, pre { font-family: var(--mono); }
   display: flex;
   flex-direction: column;
   gap: 18px;
-  margin-bottom: 30px;
+  margin-bottom: 32px;
 }
 .node-block {
-  background: rgba(13, 17, 24, 0.72);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
-  padding: 16px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-top: 2px solid var(--rule-ink);
+  border-radius: 6px;
+  padding: 18px;
 }
 .node-head {
   display: flex;
@@ -305,37 +313,35 @@ code, pre { font-family: var(--mono); }
   flex-wrap: wrap;
 }
 .status-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
+  background: var(--accent);
 }
 .status-dot.offline {
   background: var(--muted);
-  box-shadow: none;
 }
 .node-hostname {
-  font: 700 14.5px/1.2 var(--mono);
+  font: 600 14px/1.2 var(--mono);
   color: var(--ink);
 }
 .chip {
-  font: 600 11px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg-well);
-  border: 1px solid var(--line-bright);
+  border: 1px solid var(--line);
   color: var(--ink-dim);
 }
 .chip.fabric {
-  border-color: rgba(139, 92, 246, 0.5);
-  background: rgba(139, 92, 246, 0.15);
-  color: #ddd6fe;
+  border-color: #c8bee6;
+  background: #f6f4fc;
+  color: var(--violet);
 }
 .chip.denials {
-  border-color: rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.1);
-  color: #6ee7b7;
+  border-color: #b5d8a1;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .gpu-grid {
@@ -344,9 +350,9 @@ code, pre { font-family: var(--mono); }
   gap: 14px;
 }
 .gpu-card {
-  background: var(--bg-elev);
+  background: #fafbf8;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 15px;
   display: flex;
   flex-direction: column;
@@ -359,78 +365,78 @@ code, pre { font-family: var(--mono); }
   gap: 10px;
 }
 .gpu-name {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13.5px;
   color: var(--ink);
 }
 .gpu-meta {
-  font: 500 11px/1.4 var(--mono);
+  font: 400 11px/1.4 var(--mono);
   color: var(--muted);
   margin-top: 2px;
 }
 .health-badge {
-  font: 700 10px/1 var(--mono);
+  font: 600 10px/1 var(--mono);
   padding: 4px 7px;
-  border-radius: 5px;
-  background: rgba(16, 185, 129, 0.13);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: var(--emerald);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  border: 1px solid #b5d8a1;
+  color: var(--accent);
   white-space: nowrap;
 }
 .health-badge.quarantined {
-  background: rgba(239, 68, 68, 0.14);
-  border-color: rgba(239, 68, 68, 0.5);
-  color: #fca5a5;
+  background: #fef3f2;
+  border-color: #e3a29c;
+  color: var(--rose);
 }
 
 .bar-label-row {
   display: flex;
   justify-content: space-between;
-  font: 600 11.5px/1 var(--mono);
+  font: 500 11.5px/1 var(--mono);
   color: var(--ink-dim);
 }
 .seg-bar {
   height: 28px;
-  border-radius: 7px;
-  background: #080b11;
+  border-radius: 5px;
+  background: #edf0e9;
   border: 1px solid var(--line-bright);
   display: flex;
   overflow: hidden;
 }
 .seg-item {
   height: 100%;
-  border-right: 1px solid rgba(7, 9, 14, 0.7);
+  border-right: 1px solid rgba(255, 255, 255, 0.8);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font: 700 10px/1 var(--mono);
-  color: #041019;
+  font: 600 10px/1 var(--mono);
+  color: #ffffff;
   overflow: hidden;
   white-space: nowrap;
   transition: filter 0.15s;
 }
 .seg-item:hover, .seg-item.selected {
-  filter: brightness(1.2);
-  box-shadow: inset 0 0 0 2px #ffffff;
+  filter: brightness(1.08);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 .sm-mini-bar {
-  height: 8px;
+  height: 7px;
   border-radius: 999px;
-  background: #080b11;
+  background: #edf0e9;
   border: 1px solid var(--line);
   overflow: hidden;
   position: relative;
 }
 .sm-mini-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--cyan), var(--violet));
+  background: linear-gradient(90deg, var(--accent), var(--blue));
 }
 
 .slice-inspector {
-  background: #080b11;
-  border: 1px solid var(--line-bright);
-  border-radius: 8px;
+  background: #f2f4ef;
+  border: 1px solid #cfd5c9;
+  border-radius: 5px;
   padding: 9px 11px;
   font-size: 11.5px;
   display: flex;
@@ -442,8 +448,8 @@ code, pre { font-family: var(--mono); }
   justify-content: space-between;
   gap: 8px;
   font-family: var(--mono);
-  font-weight: 650;
-  color: var(--cyan);
+  font-weight: 600;
+  color: var(--accent);
 }
 .inspector-meta {
   color: var(--muted);
@@ -467,27 +473,27 @@ code, pre { font-family: var(--mono); }
   flex-wrap: wrap;
 }
 .btn-new-slice {
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: var(--cyan);
-  border-radius: 7px;
+  background: var(--accent-soft);
+  border: 1px solid #aed69a;
+  color: var(--accent);
+  border-radius: 5px;
   padding: 5px 10px;
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 550;
 }
 .btn-new-slice:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: var(--cyan);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 /* Active Slices Table */
 .table-shell {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
+  background: var(--paper);
+  border-top: 1px solid var(--rule-ink);
+  border-bottom: 1px solid var(--line-bright);
   overflow-x: auto;
-  margin-bottom: 44px;
+  margin-bottom: 48px;
 }
 table.slices-tbl {
   width: 100%;
@@ -501,13 +507,13 @@ table.slices-tbl {
   border-bottom: 1px solid var(--line);
 }
 .slices-tbl thead th {
-  background: rgba(7, 9, 14, 0.8);
-  font: 650 11px/1 var(--mono);
+  background: #f4f6f1;
+  font: 600 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.05em;
   color: var(--muted);
 }
-.slices-tbl tbody tr:hover { background: rgba(255,255,255,0.02); }
+.slices-tbl tbody tr:hover { background: #f8f9f6; }
 .slices-tbl tbody tr:last-child td { border-bottom: none; }
 
 /* Modals / Drawers */
@@ -515,8 +521,8 @@ table.slices-tbl {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(3, 5, 9, 0.78);
-  backdrop-filter: blur(6px);
+  background: rgba(22, 25, 22, 0.42);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -525,11 +531,12 @@ table.slices-tbl {
 .modal-card {
   width: 100%;
   max-width: 620px;
-  background: var(--bg-elev);
+  background: var(--paper);
   border: 1px solid var(--line-bright);
-  border-radius: 16px;
-  padding: 22px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7);
+  border-top: 2px solid var(--rule-ink);
+  border-radius: 8px;
+  padding: 24px;
+  box-shadow: 0 24px 64px rgba(22, 25, 22, 0.16);
   max-height: 92vh;
   overflow-y: auto;
 }
@@ -540,24 +547,24 @@ table.slices-tbl {
   gap: 12px;
   margin-bottom: 14px;
 }
-.modal-head h3 { margin: 0; font-size: 18px; }
+.modal-head h3 { margin: 0; font-size: 22px; }
 .close-btn {
   background: var(--bg-well);
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  border: 1px solid var(--line-bright);
+  border-radius: 5px;
   width: 30px;
   height: 30px;
   font-size: 16px;
   color: var(--muted);
 }
-.close-btn:hover { color: var(--ink); border-color: var(--line-bright); }
+.close-btn:hover { color: var(--ink); border-color: var(--ink); }
 .code-well {
-  background: #080b11;
-  border: 1px solid var(--line-bright);
-  border-radius: 10px;
+  background: #f5f6f2;
+  border: 1px solid #cdd3c7;
+  border-radius: 6px;
   padding: 12px 14px;
   font: 12px/1.55 var(--mono);
-  color: #dbe6f5;
+  color: var(--ink);
   overflow-x: auto;
   white-space: pre;
   margin: 8px 0 14px;
@@ -584,14 +591,12 @@ table.slices-tbl {
   <div class="topbar-inner">
     <div class="brand-group">
       <a href="/" class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 100 100" fill="none">
-            <path d="M14 50H86" stroke="#eef2f8" stroke-width="8" stroke-linecap="round"/>
-            <circle cx="50" cy="50" r="15" fill="#0d1118" stroke="#38bdf8" stroke-width="8"/>
-          </svg>
-        </span>
-        <span>open-vgpu</span>
-        <span style="color:var(--muted);font-weight:500">/ fleet</span>
+        <svg width="26" height="16" viewBox="6 30 88 40" fill="none" aria-hidden="true">
+          <path d="M12 50H88" stroke="#161916" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="50" cy="50" r="12" fill="#fbfbf8" stroke="#2f6e18" stroke-width="5.5"/>
+        </svg>
+        <span class="brand-wordmark">open-vgpu</span>
+        <span style="color:var(--muted);font:500 12px/1 var(--mono)">/ fleet</span>
       </a>
       <span class="mode-badge" id="cluster-mode-badge">DEMO CLUSTER · 3 Nodes · 8 GPUs · 23 Fractional Slices</span>
     </div>
@@ -662,7 +667,7 @@ table.slices-tbl {
       <div class="advisor-title" id="advisor-title">Nodus Fabric Stranded-VRAM &amp; SM Elasticity Advisor</div>
       <div class="advisor-desc" id="advisor-desc"></div>
     </div>
-    <button type="button" class="btn" id="advisor-action-btn" style="border-color:rgba(139,92,246,0.6);color:#ddd6fe">Unlock Nodus Fabric (open-vgpu share on)</button>
+    <button type="button" class="btn" id="advisor-action-btn" style="border-color:#b7a8e0;color:var(--violet)">Unlock Nodus Fabric (open-vgpu share on)</button>
   </section>
 
   <!-- Node & GPU Cards Section -->
@@ -765,7 +770,7 @@ table.slices-tbl {
 
 <script${nonceAttr}>
 (function () {
-  var PALETTE = ['#38bdf8', '#8b5cf6', '#10b981', '#f59e0b', '#f472b6', '#60a5fa', '#34d399', '#fb923c'];
+  var PALETTE = ['#2f6e18', '#235784', '#945300', '#583e9e', '#0f6a63', '#9e3330', '#3d5a73', '#6b4f2a'];
 
   function makeDemoState() {
     var nowSec = Math.floor(Date.now() / 1000);
@@ -1695,45 +1700,66 @@ export function renderTelemetryDocsHTML(publicStats = {}, nonce = "") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <meta name="description" content="open-vgpu Anonymous Telemetry & Zero-PII Privacy Specification — No IP storage, CI isolation, and 1-variable opt-out.">
 <title>Telemetry &amp; Zero-PII Privacy · open-vgpu | Nodus Compute</title>
 <style>
 :root {
-  color-scheme: dark;
-  --bg: #07090e;
-  --bg-elev: #0d1118;
-  --bg-well: #111722;
-  --line: #1b2230;
-  --line-bright: #2a354a;
-  --ink: #eef2f8;
-  --ink-dim: #cbd5e1;
-  --muted: #8492a6;
-  --cyan: #38bdf8;
-  --emerald: #10b981;
-  --rose: #ef4444;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+  --bg: #fbfbf8;
+  --paper: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-well: #f2f4ef;
+  --line: #dfe3da;
+  --line-bright: #91998a;
+  --rule-ink: #161916;
+  --ink: #161916;
+  --ink-dim: #2f352e;
+  --muted: #555c52;
+  --accent: #2f6e18;
+  --accent-soft: #eff8e9;
+  --cyan: #2f6e18;
+  --emerald: #1f6b41;
+  --rose: #b42318;
+  --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
+::selection { background: #dff6cc; color: var(--ink); }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.6 var(--sans);
+  font: 14.5px/1.64 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
+h1, h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--ink);
+  text-wrap: balance;
+}
+p, li { text-wrap: pretty; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
 code, pre { font-family: var(--mono); }
-.container { max-width: 1080px; margin: 0 auto; padding: 0 22px 56px; }
+p code, li code {
+  font-size: 0.88em;
+  background: var(--bg-well);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.container { max-width: 1040px; margin: 0 auto; padding: 0 24px 56px; }
 .topbar {
   border-bottom: 1px solid var(--line);
-  background: rgba(7, 9, 14, 0.9);
+  background: rgba(251, 251, 248, 0.92);
 }
 .topbar-inner {
-  max-width: 1080px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 0 22px;
+  padding: 0 24px;
   min-height: 62px;
   display: flex;
   align-items: center;
@@ -1745,37 +1771,30 @@ code, pre { font-family: var(--mono); }
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-weight: 700;
-  font-size: 15.5px;
 }
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: #101622;
-  border: 1px solid var(--line-bright);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.brand-wordmark {
+  font: 400 22px/1 var(--serif);
+  letter-spacing: -0.04em;
+  color: var(--ink);
 }
-.nav-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
-.nav-row a:hover { color: var(--ink); }
-.hero { padding: 40px 0 24px; }
-.hero h1 { margin: 0 0 10px; font-size: clamp(26px, 4vw, 38px); letter-spacing: -1px; }
-.hero p { margin: 0; color: var(--muted); max-width: 740px; font-size: 15px; }
+.nav-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+.nav-row a:hover { color: var(--accent); }
+.hero { padding: 42px 0 26px; border-bottom: 1px solid var(--rule-ink); }
+.hero h1 { margin: 0 0 12px; font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.03em; }
+.hero p { margin: 0; color: var(--ink-dim); max-width: 74ch; font-size: 15.5px; }
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-  margin: 24px 0 30px;
+  margin: 26px 0 30px;
 }
 .stat-box {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-radius: 6px;
   padding: 15px 16px;
 }
-.stat-num { font: 700 24px/1.2 var(--mono); color: var(--cyan); }
+.stat-num { font: 500 24px/1.2 var(--mono); color: var(--accent); }
 .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .two-col {
   display: grid;
@@ -1784,23 +1803,24 @@ code, pre { font-family: var(--mono); }
   margin-bottom: 22px;
 }
 .card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 14px;
-  padding: 20px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-top: 2px solid var(--rule-ink);
+  border-radius: 6px;
+  padding: 22px;
 }
-.card h2 { margin: 0 0 10px; font-size: 17px; letter-spacing: -0.3px; }
-.card ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-dim); font-size: 13.5px; }
-.card li { margin-bottom: 7px; }
+.card h2 { margin: 0 0 10px; font-size: 22px; letter-spacing: -0.02em; }
+.card ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-dim); font-size: 14px; }
+.card li { margin-bottom: 8px; }
 pre.schema {
-  background: #080b11;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  background: #f5f6f2;
+  border: 1px solid #cdd3c7;
+  border-radius: 6px;
   padding: 14px;
   font: 12px/1.55 var(--mono);
   overflow-x: auto;
   margin: 10px 0 0;
-  color: #d8e2f0;
+  color: var(--ink);
 }
 @media (max-width: 820px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1812,19 +1832,19 @@ pre.schema {
 <header class="topbar">
   <div class="topbar-inner">
     <a href="/" class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 100 100" fill="none">
-          <path d="M14 50H86" stroke="#eef2f8" stroke-width="8" stroke-linecap="round"/>
-          <circle cx="50" cy="50" r="15" fill="#0d1118" stroke="#38bdf8" stroke-width="8"/>
-        </svg>
-      </span>
-      <span>open-vgpu</span>
-      <span style="color:var(--muted);font-weight:500">/ telemetry</span>
+      <svg width="26" height="16" viewBox="6 30 88 40" fill="none" aria-hidden="true">
+        <path d="M12 50H88" stroke="#161916" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="50" cy="50" r="12" fill="#fbfbf8" stroke="#2f6e18" stroke-width="5.5"/>
+      </svg>
+      <span class="brand-wordmark">open-vgpu</span>
+      <span style="color:var(--muted);font:500 12px/1 var(--mono)">/ telemetry</span>
     </a>
     <nav class="nav-row">
-      <a href="/">Portal &amp; Slicer</a>
-      <a href="/fleet" style="color:var(--cyan)">Live Fleet Console (/fleet)</a>
+      <a href="/">Home &amp; Slicer</a>
+      <a href="/guides">Migration Guides</a>
+      <a href="/fleet" style="color:var(--accent);font-weight:500">Live Fleet Demo</a>
       <a href="/api/v1/telemetry/public">Public JSON API</a>
+      <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Compute ↗</a>
       <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub ↗</a>
     </nav>
   </div>
@@ -1879,7 +1899,7 @@ pre.schema {
     </section>
 
     <section class="card">
-      <h2 style="color:#fca5a5">What is NEVER collected or stored</h2>
+      <h2 style="color:var(--rose)">What is NEVER collected or stored</h2>
       <ul>
         <li><strong>Zero Client IP Addresses:</strong> Raw client IPs (<code>CF-Connecting-IP</code> / <code>X-Forwarded-For</code>) are discarded at the Worker edge and never written to SQLite.</li>
         <li><strong>Zero Hostnames or Paths:</strong> Telemetry pings never transmit hostnames, usernames, container names, CLI arguments, or file paths.</li>

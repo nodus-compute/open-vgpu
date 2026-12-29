@@ -1170,217 +1170,245 @@ export const GUIDES_BY_SLUG = new Map(GUIDES.map((g) => [g.slug, g]));
 
 function renderSharedCss() {
   return `:root {
-  color-scheme: dark;
-  --bg: #07090e;
-  --bg-elev: #0d1118;
-  --bg-well: #111722;
-  --bg-hover: #161e2c;
-  --line: #1b2230;
-  --line-bright: #2a354a;
-  --ink: #eef2f8;
-  --ink-dim: #cbd5e1;
-  --muted: #8492a6;
-  --cyan: #38bdf8;
-  --blue: #3b82f6;
-  --violet: #8b5cf6;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --rose: #ef4444;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
+  --bg: #fbfbf8;
+  --paper: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-well: #f2f4ef;
+  --bg-hover: #e8ece3;
+  --line: #dfe3da;
+  --line-bright: #91998a;
+  --rule-ink: #161916;
+  --ink: #161916;
+  --ink-dim: #2f352e;
+  --muted: #555c52;
+  --accent: #2f6e18;
+  --accent-bright: #79c94e;
+  --accent-soft: #eff8e9;
+  --cyan: #2f6e18;
+  --blue: #235784;
+  --violet: #583e9e;
+  --emerald: #1f6b41;
+  --amber: #945300;
+  --rose: #b42318;
+  --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
+::selection { background: #dff6cc; color: var(--ink); }
 html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
 body {
   margin: 0;
-  font: 14.5px/1.62 var(--sans);
+  font: 15px/1.66 var(--sans);
   background-color: var(--bg);
-  background-image:
-    radial-gradient(ellipse 80% 40% at 50% -10%, rgba(56, 189, 248, 0.11), transparent 70%),
-    radial-gradient(ellipse 50% 35% at 88% 14%, rgba(139, 92, 246, 0.08), transparent 65%);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+h1, h2, h3, h4 {
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--ink);
+  text-wrap: balance;
+}
+p, li { text-wrap: pretty; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 code, pre { font-family: var(--mono); }
-.container { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+p code, li code, td code {
+  font-size: 0.88em;
+  background: var(--bg-well);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--ink);
+}
+.container { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
 .topbar {
   position: sticky;
   top: 0;
   z-index: 50;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  background: rgba(7, 9, 14, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  background: rgba(251, 251, 248, 0.92);
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
-  max-width: 1240px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 28px;
   min-height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
+}
+.brand-cluster {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: -0.4px;
-  white-space: nowrap;
-}
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(145deg, #121926, #0a0e16);
-  border: 1px solid var(--line-bright);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  white-space: nowrap;
 }
+.brand-wordmark {
+  font: 400 23px/1 var(--serif);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.brand-lab-link {
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.brand-lab-link:hover { color: var(--accent); }
 .pill-apache {
-  font: 600 11px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  color: var(--cyan);
+  background: var(--accent-soft);
+  border: 1px solid #bcdca8;
+  color: var(--accent);
 }
 .nav-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .nav-link {
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--muted);
+  border-bottom: 1.5px solid transparent;
   transition: color 0.15s, background 0.15s;
   white-space: nowrap;
 }
-.nav-link:hover, .nav-link.active, .nav-link[aria-current="page"] { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
-.nav-link[aria-current="page"] { border-bottom: 2px solid var(--cyan); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.nav-link.fleet-cta {
+.nav-link:hover, .nav-link.active, .nav-link[aria-current="page"] { color: var(--ink); background: var(--bg-well); }
+.nav-link[aria-current="page"] { border-bottom-color: var(--accent); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.nav-link.gh-btn {
   color: var(--ink);
-  background: var(--bg-elev);
   border: 1px solid var(--line-bright);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  background: var(--paper);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 6px;
 }
-.nav-link.fleet-cta:hover { border-color: var(--cyan); }
-.pulse-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px var(--emerald);
+.nav-link.gh-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .breadcrumb {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font: 500 11.5px/1.4 var(--mono);
+  letter-spacing: 0.03em;
   color: var(--muted);
-  padding: 22px 0 8px;
+  padding: 24px 0 8px;
 }
-.breadcrumb a:hover { color: var(--cyan); }
-.hero-guides { padding: 28px 0 26px; border-bottom: 1px solid var(--line); }
+.breadcrumb a:hover { color: var(--accent); }
+.hero-guides { padding: 26px 0 32px; border-bottom: 1px solid var(--rule-ink); }
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  font-size: 12px;
-  color: var(--ink-dim);
-  margin-bottom: 14px;
+  background: var(--accent-soft);
+  border: 1px solid #bcdca8;
+  font: 500 11.5px/1.3 var(--mono);
+  color: var(--accent);
+  margin-bottom: 16px;
+  flex-wrap: wrap;
 }
-.eyebrow code { color: var(--cyan); }
+.eyebrow code { color: var(--ink); background: transparent; border: none; padding: 0; }
 h1 {
   margin: 0 0 14px;
-  font-size: clamp(26px, 4vw, 40px);
-  line-height: 1.14;
-  letter-spacing: -1.1px;
-  font-weight: 750;
-  color: var(--ink);
+  font-size: clamp(28px, 4.2vw, 44px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
 }
-.lead { margin: 0; max-width: 860px; font-size: 16px; color: var(--muted); }
+.lead { margin: 0; max-width: 74ch; font-size: 16.5px; color: var(--ink-dim); }
 .guides-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin: 26px 0 36px;
+  gap: 18px;
+  margin: 30px 0 42px;
 }
 .guide-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 20px 22px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-top: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
   transition: border-color 0.15s, background 0.15s;
 }
-.guide-card:hover { border-color: var(--cyan); background: rgba(17, 23, 34, 0.88); }
+.guide-card:hover { border-color: var(--accent); border-top-color: var(--accent); }
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cat-tag {
-  font: 600 11px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.7px;
-  color: var(--cyan);
+  letter-spacing: 0.05em;
+  color: var(--accent);
 }
 .badge-pill {
-  font: 600 11px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg-well);
-  border: 1px solid var(--line-bright);
-  color: var(--emerald);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
 }
-.guide-card h2 { margin: 8px 0 8px; font-size: 18px; line-height: 1.3; letter-spacing: -0.3px; }
-.guide-card p { margin: 0; font-size: 13.5px; color: var(--muted); }
-.card-cta { font: 600 12.5px/1 var(--mono); color: var(--cyan); }
+.guide-card h2 { margin: 8px 0 8px; font-size: 21px; line-height: 1.24; letter-spacing: -0.02em; }
+.guide-card p { margin: 0; font-size: 14px; color: var(--muted); }
+.card-cta { font: 500 12px/1 var(--mono); color: var(--accent); }
 .detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 290px;
-  gap: 28px;
-  padding: 26px 0 44px;
+  gap: 32px;
+  padding: 26px 0 48px;
   align-items: start;
 }
 .article-body { min-width: 0; }
-.article-body section { margin-bottom: 32px; }
+.article-body section { margin-bottom: 36px; }
 .article-body h2 {
   margin: 0 0 12px;
-  font-size: 21px;
-  letter-spacing: -0.5px;
-  padding-top: 6px;
+  font-size: 25px;
+  letter-spacing: -0.025em;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .tldr-box {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), rgba(13, 17, 24, 0.95));
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  border-radius: 13px;
+  background: var(--accent-soft);
+  border: 1px solid #b3d89f;
+  border-radius: 6px;
   padding: 18px 20px;
 }
 .tldr-label {
-  font: 700 11.5px/1 var(--mono);
+  font: 600 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.9px;
-  color: var(--cyan);
+  letter-spacing: 0.06em;
+  color: var(--accent);
   margin-bottom: 8px;
 }
-.tldr-box p { margin: 0; color: var(--ink); font-size: 14.5px; line-height: 1.65; }
+.tldr-box p { margin: 0; color: var(--ink); font-size: 15px; line-height: 1.65; }
 .code-card {
-  background: #080b11;
-  border: 1px solid var(--line-bright);
-  border-radius: 12px;
+  background: #f5f6f2;
+  border: 1px solid #cdd3c7;
+  border-radius: 6px;
   overflow: hidden;
   margin-top: 12px;
 }
@@ -1390,49 +1418,47 @@ h1 {
   justify-content: space-between;
   gap: 12px;
   padding: 9px 14px;
-  background: var(--bg-elev);
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 600;
+  background: #ebeee7;
+  border-bottom: 1px solid #cdd3c7;
+  font: 500 11.5px/1.3 var(--mono);
   color: var(--ink-dim);
 }
 .copy-btn {
-  background: var(--bg-well);
+  background: var(--paper);
   border: 1px solid var(--line-bright);
-  border-radius: 7px;
+  border-radius: 5px;
   padding: 5px 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font: 500 11.5px/1 var(--mono);
   color: var(--ink);
   white-space: nowrap;
 }
-.copy-btn:hover { border-color: var(--cyan); background: var(--bg-hover); }
+.copy-btn:hover { border-color: var(--ink); background: var(--bg-hover); }
 .copy-btn.copied {
-  border-color: rgba(16, 185, 129, 0.6);
-  background: rgba(16, 185, 129, 0.14);
-  color: var(--emerald);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .code-pre {
   margin: 0;
   padding: 14px 16px;
-  font: 12.5px/1.55 var(--mono);
-  color: #dbe6f5;
+  font: 12.5px/1.6 var(--mono);
+  color: var(--ink);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .code-pre.nowrap { white-space: pre; word-break: normal; }
 .table-scroll {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-bright);
-  border-radius: 12px;
+  background: var(--paper);
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--line-bright);
   overflow-x: auto;
 }
 table.aeo-table {
   width: 100%;
   border-collapse: collapse;
   min-width: 680px;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 .aeo-table th, .aeo-table td {
   padding: 12px 15px;
@@ -1441,16 +1467,18 @@ table.aeo-table {
   vertical-align: top;
 }
 .aeo-table thead th {
-  background: rgba(7, 9, 14, 0.8);
-  font-weight: 700;
-  color: var(--ink);
+  background: #f4f6f1;
+  font: 600 11.5px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
 }
 .aeo-table th:nth-child(2), .aeo-table td:nth-child(2) {
-  background: rgba(56, 189, 248, 0.055);
-  border-left: 1px solid rgba(56, 189, 248, 0.22);
-  border-right: 1px solid rgba(56, 189, 248, 0.22);
+  background: var(--accent-soft);
+  border-left: 1px solid #c6e1b7;
+  border-right: 1px solid #c6e1b7;
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 .aeo-table tbody tr:last-child td { border-bottom: none; }
 .steps-list {
@@ -1461,38 +1489,38 @@ table.aeo-table {
   gap: 10px;
 }
 .step-item {
-  background: var(--bg-elev);
+  background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 15px;
+  border-radius: 6px;
+  padding: 13px 16px;
 }
-.step-num { font: 700 11.5px/1 var(--mono); color: var(--cyan); margin-right: 8px; }
+.step-num { font: 600 11px/1 var(--mono); color: var(--accent); margin-right: 8px; }
 .step-item strong { color: var(--ink); }
-.step-item p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
+.step-item p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .diff-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
 .fabric-box {
-  background: linear-gradient(180deg, rgba(139, 92, 246, 0.11), rgba(13, 17, 24, 0.96));
-  border: 1px solid rgba(139, 92, 246, 0.45);
-  border-radius: 13px;
+  background: #f6f4fc;
+  border: 1px solid #cbc1e8;
+  border-radius: 6px;
   padding: 18px 20px;
 }
 .fabric-tag {
-  font: 700 11.5px/1 var(--mono);
+  font: 600 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: #c4b5fd;
+  letter-spacing: 0.06em;
+  color: var(--violet);
   margin-bottom: 8px;
 }
-.fabric-box p { margin: 0 0 12px; color: var(--ink-dim); font-size: 14px; }
+.fabric-box p { margin: 0 0 12px; color: var(--ink-dim); font-size: 14.5px; }
 .faq-list { display: grid; gap: 12px; }
 .faq-item {
-  background: var(--bg-elev);
+  background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 15px 18px;
+  border-radius: 6px;
+  padding: 16px 18px;
 }
-.faq-item h3 { margin: 0 0 6px; font-size: 15px; color: var(--ink); }
-.faq-item p { margin: 0; font-size: 13.5px; color: var(--muted); }
+.faq-item h3 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.015em; color: var(--ink); }
+.faq-item p { margin: 0; font-size: 14px; color: var(--muted); }
 .sidebar {
   position: sticky;
   top: 84px;
@@ -1501,34 +1529,43 @@ table.aeo-table {
   gap: 16px;
 }
 .side-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid #c9cfc2;
+  border-radius: 6px;
   padding: 16px;
 }
+.side-card.support {
+  border-top: 2px solid var(--accent);
+  background: var(--accent-soft);
+  border-color: #b3d89f;
+}
 .side-title {
-  font: 700 11px/1 var(--mono);
+  font: 600 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.06em;
   color: var(--muted);
   margin-bottom: 10px;
 }
-.side-links { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.side-card.support .side-title { color: var(--accent); }
+.side-links { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
 .side-links a {
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--ink-dim);
 }
 .side-links a:hover, .side-links a.current {
   background: var(--bg-well);
-  color: var(--cyan);
+  color: var(--accent);
+}
+.side-card.support .side-links a:hover {
+  background: #e1f2d7;
 }
 footer.site-footer {
-  margin-top: 32px;
-  border-top: 1px solid var(--line);
-  padding: 26px 0 38px;
+  margin-top: 36px;
+  border-top: 1px solid var(--rule-ink);
+  padding: 28px 0 42px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .footer-inner {
   display: flex;
@@ -1538,14 +1575,14 @@ footer.site-footer {
   flex-wrap: wrap;
 }
 .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
-.footer-links a:hover { color: var(--ink); }
+.footer-links a:hover { color: var(--accent); }
 @media (max-width: 960px) {
   .guides-grid { grid-template-columns: 1fr; }
   .detail-layout { grid-template-columns: 1fr; }
   .sidebar { position: static; }
 }
 @media (max-width: 640px) {
-  .container, .topbar-inner { padding: 0 14px; }
+  .container, .topbar-inner { padding: 0 16px; }
   .hide-sm { display: none; }
 }`;
 }
@@ -1553,20 +1590,21 @@ footer.site-footer {
 function renderHeaderNav() {
   return `<header class="topbar">
   <div class="topbar-inner">
-    <a href="/" class="brand" aria-label="open-vgpu home">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 100 100" fill="none">
-          <path d="M14 50H86" stroke="#eef2f8" stroke-width="8" stroke-linecap="round"/>
-          <circle cx="50" cy="50" r="15" fill="#0d1118" stroke="#38bdf8" stroke-width="8"/>
+    <div class="brand-cluster">
+      <a href="/" class="brand" aria-label="open-vgpu home">
+        <svg width="26" height="16" viewBox="6 30 88 40" fill="none" aria-hidden="true">
+          <path d="M12 50H88" stroke="#161916" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="50" cy="50" r="12" fill="#fbfbf8" stroke="#2f6e18" stroke-width="5.5"/>
         </svg>
-      </span>
-      <span>open-vgpu</span>
-    </a>
+        <span class="brand-wordmark">open-vgpu</span>
+      </a>
+      <a class="brand-lab-link" href="https://nodus-compute.ai" target="_blank" rel="noreferrer">[Nodus Compute ↗]</a>
+    </div>
     <nav class="nav-links" aria-label="Primary">
       <a class="nav-link" href="/#slicer">Try the Slicer</a>
       <a class="nav-link active" aria-current="page" href="/guides">Migration Guides</a>
       <a class="nav-link" href="/fleet">Live Fleet Demo</a>
-      <a class="nav-link" style="color:#fef3c7;border:1px solid rgba(245,158,11,0.48);background:rgba(245,158,11,0.12);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
+      <a class="nav-link gh-btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
     </nav>
   </div>
 </header>`;
@@ -1576,11 +1614,12 @@ function renderFooter() {
   return `<footer class="site-footer">
   <div class="container footer-inner">
     <div>
-      <strong style="color:var(--ink)">open-vgpu</strong> by Nodus Compute · Apache-2.0 Open-Source Core
+      <strong style="font:400 18px/1 var(--serif);letter-spacing:-0.03em;color:var(--ink)">open-vgpu</strong> by <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:underline;text-underline-offset:3px">Nodus Compute</a> · Apache-2.0 Open-Source Core
     </div>
     <div class="footer-links">
       <a href="/">Home &amp; Slicer</a>
       <a href="/guides">Migration Guides</a>
+      <a href="https://research.nodus-compute.ai" target="_blank" rel="noreferrer">Research ↗</a>
       <a href="/llms.txt">llms.txt</a>
       <a href="/llms-full.txt">llms-full.txt</a>
       <a href="/sitemap.xml">Sitemap</a>
@@ -1681,7 +1720,7 @@ export function renderGuidesIndexHTML(nonce = "") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
@@ -1897,7 +1936,7 @@ export function renderGuideDetailHTML(slug, nonce = "") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(guide.metaDescription)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
@@ -2027,11 +2066,11 @@ sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --syste
     </article>
 
     <aside class="sidebar" aria-label="Guide navigation and agent resources">
-      <div class="side-card" style="border-color:rgba(245,158,11,0.45);background:linear-gradient(180deg,rgba(245,158,11,0.1) 0%,var(--bg-elev) 100%)">
-        <div class="side-title" style="color:#fbbf24">★ Support Apache-2.0 Core</div>
+      <div class="side-card support">
+        <div class="side-title">★ Support Apache-2.0 Core</div>
         <p style="margin:6px 0 10px;font-size:12.5px;color:var(--ink-dim)">Star <strong>open-vgpu</strong> on GitHub to track releases, try the 60s free Colab GPU stress demo, or pick a 15-minute good first issue.</p>
         <div class="side-links">
-          <a style="color:#fef3c7;font-weight:650" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star nodus-compute/open-vgpu ↗</a>
+          <a style="color:var(--accent);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star nodus-compute/open-vgpu ↗</a>
           <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Open Free Colab GPU Demo ↗</a>
           <a href="https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue" target="_blank" rel="noreferrer">Pick a Good First Issue ↗</a>
         </div>
@@ -2085,7 +2124,7 @@ export function renderGuideNotFoundHTML(slug, _nonce = "") {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <meta name="robots" content="noindex">
 <title>Guide Not Found · open-vgpu Migration Guides</title>
 <style>${renderSharedCss()}</style>
