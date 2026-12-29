@@ -49,11 +49,7 @@ export function renderFleetHTML(nonce = "") {
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13.5px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 body {
-  background-image:
-    radial-gradient(ellipse 75% 40% at 50% -12%, rgba(56, 189, 248, 0.1), transparent 70%),
-    linear-gradient(to right, rgba(27, 34, 48, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(27, 34, 48, 0.28) 1px, transparent 1px);
-  background-size: 100% 100%, 44px 44px, 44px 44px;
+  background: radial-gradient(60rem 28rem at 50% -8rem, rgba(56, 189, 248, 0.08), transparent) no-repeat, var(--bg);
   min-height: 100vh;
 }
 a { color: inherit; text-decoration: none; }
@@ -601,6 +597,8 @@ table.slices-tbl {
     </div>
 
     <div class="top-controls">
+      <a class="btn" href="/#slicer">Try the Slicer</a>
+      <a class="btn" href="/guides">Migration Guides</a>
       <span class="freshness-txt" id="freshness-indicator">Demo preview</span>
       <button type="button" class="btn" id="toggle-poll-btn" hidden>Pause (5s)</button>
       <button type="button" class="btn" id="refresh-now-btn">Refresh</button>

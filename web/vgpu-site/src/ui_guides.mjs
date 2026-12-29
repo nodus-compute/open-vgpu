@@ -1261,7 +1261,8 @@ code, pre { font-family: var(--mono); }
   transition: color 0.15s, background 0.15s;
   white-space: nowrap;
 }
-.nav-link:hover, .nav-link.active { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.nav-link:hover, .nav-link.active, .nav-link[aria-current="page"] { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.nav-link[aria-current="page"] { border-bottom: 2px solid var(--cyan); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .nav-link.fleet-cta {
   color: var(--ink);
   background: var(--bg-elev);
@@ -1560,15 +1561,12 @@ function renderHeaderNav() {
         </svg>
       </span>
       <span>open-vgpu</span>
-      <span class="pill-apache">Apache-2.0</span>
     </a>
     <nav class="nav-links" aria-label="Primary">
-      <a class="nav-link hide-sm" href="/#slicer">Slicer</a>
-      <a class="nav-link active" href="/guides">Migration Guides</a>
-      <a class="nav-link hide-sm" href="/llms-full.txt">llms-full.txt</a>
-      <a class="nav-link hide-sm" href="/telemetry">Telemetry</a>
-      <a class="nav-link fleet-cta hide-sm" href="/fleet"><span class="pulse-dot" aria-hidden="true"></span>Live Fleet Console</a>
-      <a class="nav-link" style="color:#fef3c7;border:1px solid rgba(245,158,11,0.55);background:rgba(245,158,11,0.18);font-weight:650" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
+      <a class="nav-link" href="/#slicer">Try the Slicer</a>
+      <a class="nav-link active" aria-current="page" href="/guides">Migration Guides</a>
+      <a class="nav-link" href="/fleet">Live Fleet Demo</a>
+      <a class="nav-link" style="color:#fef3c7;border:1px solid rgba(245,158,11,0.48);background:rgba(245,158,11,0.12);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
     </nav>
   </div>
 </header>`;

@@ -138,12 +138,12 @@ test("2. GET / renders landing portal with self-contained CSP, no-referrer, slic
   assert.match(csp, /frame-ancestors 'none'/);
 
   const html = await res.text();
-  assert.match(html, /Slice every GPU\. Pack 4–8× more AI workloads/);
+  assert.match(html, /Run several AI jobs on one NVIDIA GPU/);
   assert.match(html, /vLLM Qwen3-32B/);
   assert.match(html, /GRPO RL Rollout/);
   assert.match(html, /Whisper-v3 Voice/);
   assert.match(html, /PyTorch Dev Sandbox/);
-  assert.match(html, /Simulate Rogue OOM Spike/);
+  assert.match(html, /Simulate out-of-memory error/);
   assert.match(html, /SkyPilot/);
   assert.match(html, /dstack/);
   assert.match(html, /HAMi/);
