@@ -22,6 +22,14 @@ const MAX_FLEET_SYNC_BYTES = 256 * 1024;
 const MAX_REGISTER_BYTES = 16 * 1024;
 const MAX_NODES_PER_FLEET = 256;
 const NODE_ONLINE_WINDOW_SEC = 180;
+const STALE_RETENTION_SEC = 90 * 86400;
+const MODEL_SAMPLE_LIMIT = 10000;
+const DEFAULT_MAX_INSTALLS_ROWS = 200000;
+const DEFAULT_MAX_FLEETS_ROWS = 50000;
+const DEFAULT_PING_RATE_PER_MIN = 120;
+const DEFAULT_REGISTER_RATE_PER_MIN = 30;
+const RATE_WINDOW_SEC = 60;
+const VIEW_KEY_HMAC_DOMAIN = "open-vgpu.view-key.v1";
 
 const ALLOWED_SURFACES = new Set(["cli", "k8s_plugin", "daemon", "ui", "fleet_link"]);
 const ALLOWED_TIERS = new Set(["oss", "fabric_shared", "fabric_enterprise"]);
@@ -30,22 +38,17 @@ const INSTALL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/;
 const BOT_OR_CI_UA_RE =
   /bot|spider|crawler|slurp|bingpreview|facebookexternalhit|uptimerobot|pingdom|statuscake|datadog|prometheus|kube-probe|healthcheck|github-actions|gitlab-ci|circleci|buildkite|jenkins|travis/i;
 
-const HTML_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self' https://vgpu.nodus-compute.ai https://cloudflareinsights.com",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join("; ");
+const PUBLIC_CORS_PATHS = new Set([
+  "/api/v1/telemetry/public",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/install.sh",
+]);
 
-const CORS_HEADERS = {
+const PUBLIC_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -53,10 +56,52 @@ const BASE_SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function isPublicCorsPath(pathname) {
+  return PUBLIC_CORS_PATHS.has(pathname);
+}
+
+function generateCspNonce() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function buildHtmlCsp(nonce) {
+  const nonceDirective = nonce ? ` 'nonce-${nonce}'` : "";
+  return [
+    "default-src 'self'",
+    `script-src 'self'${nonceDirective} https://static.cloudflareinsights.com`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self' https://vgpu.nodus-compute.ai https://cloudflareinsights.com",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+}
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -64,18 +109,17 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       ...BASE_SECURITY_HEADERS,
-      ...CORS_HEADERS,
       ...extraHeaders,
     },
   });
 }
 
-function htmlResponse(html, status = 200, extraHeaders = {}) {
+function htmlResponse(html, status = 200, extraHeaders = {}, nonce = "") {
   return new Response(html, {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": HTML_CSP,
+      "Content-Security-Policy": buildHtmlCsp(nonce),
       ...BASE_SECURITY_HEADERS,
       ...extraHeaders,
     },
@@ -92,6 +136,79 @@ function randomHex(byteLength) {
   return out;
 }
 
+function sha256HexSync(input) {
+  const msg = encoder.encode(String(input));
+  const bitLen = msg.length * 8;
+  const paddedLen = ((msg.length + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(msg);
+  buf[msg.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((v) => (v >>> 0).toString(16).padStart(8, "0"))
+    .join("");
+}
+
 async function sha256Hex(input) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(String(input)));
   const bytes = new Uint8Array(digest);
@@ -102,30 +219,62 @@ async function sha256Hex(input) {
   return out;
 }
 
+async function hmacSha256Hex(secretKey, message) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(String(secretKey)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(String(message)));
+  const bytes = new Uint8Array(sig);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+async function deriveViewKey(writeToken) {
+  const macHex = await hmacSha256Hex(writeToken, VIEW_KEY_HMAC_DOMAIN);
+  return "ovgpu_vk_" + macHex.slice(0, 48);
+}
+
+function timingSafeEqualBytes(a, b) {
+  if (a.byteLength !== b.byteLength) {
+    return false;
+  }
+  if (typeof crypto?.subtle?.timingSafeEqual === "function") {
+    return crypto.subtle.timingSafeEqual(a, b);
+  }
+  let diff = 0;
+  for (let i = 0; i < a.byteLength; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
 async function constantTimeBearerMatch(authHeader, expectedSecret) {
   if (typeof expectedSecret !== "string" || expectedSecret.length === 0) {
     return false;
   }
-  if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+  if (
+    typeof authHeader !== "string" ||
+    authHeader.length > 512 ||
+    !authHeader.startsWith("Bearer ")
+  ) {
     return false;
   }
   const candidate = authHeader.slice(7).trim();
   if (candidate.length === 0) {
     return false;
   }
-  const candBytes = encoder.encode(candidate);
-  const expBytes = encoder.encode(expectedSecret);
   const [candHashBuf, expHashBuf] = await Promise.all([
-    crypto.subtle.digest("SHA-256", candBytes),
-    crypto.subtle.digest("SHA-256", expBytes),
+    crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expectedSecret)),
   ]);
-  const candHash = new Uint8Array(candHashBuf);
-  const expHash = new Uint8Array(expHashBuf);
-  let diff = candBytes.byteLength ^ expBytes.byteLength;
-  for (let i = 0; i < 32; i++) {
-    diff |= candHash[i] ^ expHash[i];
-  }
-  return diff === 0;
+  return timingSafeEqualBytes(new Uint8Array(candHashBuf), new Uint8Array(expHashBuf));
 }
 
 function extractBearerToken(request) {
@@ -251,7 +400,7 @@ function isAutomatedOrCiInstallerRequest(request, url) {
 
 function validateTelemetryPayload(body) {
   if (body.schema !== undefined && body.schema !== TELEMETRY_SCHEMA) {
-    return { ok: false, error: `Unsupported telemetry schema; expected ${TELEMETRY_SCHEMA}` };
+    return { ok: false, error: `Unsupported telemetry schema, expected ${TELEMETRY_SCHEMA}` };
   }
   if (typeof body.install_id !== "string" || !INSTALL_ID_RE.test(body.install_id.trim())) {
     return { ok: false, error: "install_id must be an 8..128 character alphanumeric/hex identifier" };
@@ -384,7 +533,7 @@ function parseObservedEpochSec(rawObservedAt, nowSec) {
 
 function validateFleetSyncPayload(body, nowSec) {
   if (body.schema !== undefined && body.schema !== FLEET_NODE_SCHEMA) {
-    return { ok: false, error: `Unsupported fleet sync schema; expected ${FLEET_NODE_SCHEMA}` };
+    return { ok: false, error: `Unsupported fleet sync schema, expected ${FLEET_NODE_SCHEMA}` };
   }
   if (typeof body.node_id !== "string" || body.node_id.trim().length === 0 || body.node_id.trim().length > 128) {
     return { ok: false, error: "node_id must be a non-empty string up to 128 chars" };
@@ -397,7 +546,7 @@ function validateFleetSyncPayload(body, nowSec) {
   const hostname = cleanString(body.hostname, 256, node_id) || node_id;
 
   const surface = ALLOWED_SURFACES.has(body.surface) ? body.surface : cleanString(body.surface, 32, "daemon") || "daemon";
-  const version = cleanString(body.version, 32, "0.3.3") || "0.3.3";
+  const version = cleanString(body.version, 32, "0.4.0") || "0.4.0";
   const tier = ALLOWED_TIERS.has(body.tier) ? body.tier : cleanString(body.tier, 32, "oss") || "oss";
 
   const observedSec = parseObservedEpochSec(body.observed_at, nowSec);
@@ -560,99 +709,170 @@ export class OpenVGPUHub {
     this.ctx = ctx;
     this.env = env || {};
     this._schemaReady = false;
+    this._rateWindows = new Map();
+    this._rateSalt = randomHex(16);
   }
 
   ensureSchema() {
-    if (this._schemaReady) return;
     const sql = this.ctx.storage.sql;
+    if (!this._schemaReady) {
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS installs (
+          install_id TEXT PRIMARY KEY,
+          first_seen INTEGER NOT NULL,
+          last_seen INTEGER NOT NULL,
+          ping_count INTEGER NOT NULL DEFAULT 1,
+          version TEXT NOT NULL,
+          surface TEXT NOT NULL,
+          last_command TEXT NOT NULL,
+          os TEXT NOT NULL,
+          arch TEXT NOT NULL,
+          gpu_count INTEGER NOT NULL,
+          gpu_models_json TEXT NOT NULL,
+          total_vram_mib INTEGER NOT NULL,
+          active_slices INTEGER NOT NULL,
+          tier TEXT NOT NULL,
+          is_ci INTEGER NOT NULL,
+          country TEXT NOT NULL,
+          asn_org TEXT NOT NULL
+        )
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS installs (
-        install_id TEXT PRIMARY KEY,
-        first_seen INTEGER NOT NULL,
-        last_seen INTEGER NOT NULL,
-        ping_count INTEGER NOT NULL DEFAULT 1,
-        version TEXT NOT NULL,
-        surface TEXT NOT NULL,
-        last_command TEXT NOT NULL,
-        os TEXT NOT NULL,
-        arch TEXT NOT NULL,
-        gpu_count INTEGER NOT NULL,
-        gpu_models_json TEXT NOT NULL,
-        total_vram_mib INTEGER NOT NULL,
-        active_slices INTEGER NOT NULL,
-        tier TEXT NOT NULL,
-        is_ci INTEGER NOT NULL,
-        country TEXT NOT NULL,
-        asn_org TEXT NOT NULL
-      )
-    `);
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_installs_ci_last_seen
+        ON installs (is_ci, last_seen DESC)
+      `);
 
-    sql.exec(`
-      CREATE INDEX IF NOT EXISTS idx_installs_ci_last_seen
-      ON installs (is_ci, last_seen DESC)
-    `);
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS daily_rollups (
+          day TEXT NOT NULL,
+          is_ci INTEGER NOT NULL,
+          pings INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (day, is_ci)
+        )
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS daily_rollups (
-        day TEXT NOT NULL,
-        is_ci INTEGER NOT NULL,
-        pings INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (day, is_ci)
-      )
-    `);
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS daily_active_installs (
+          day TEXT NOT NULL,
+          install_id TEXT NOT NULL,
+          is_ci INTEGER NOT NULL,
+          gpu_count INTEGER NOT NULL,
+          active_slices INTEGER NOT NULL,
+          PRIMARY KEY (day, install_id)
+        )
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS daily_active_installs (
-        day TEXT NOT NULL,
-        install_id TEXT NOT NULL,
-        is_ci INTEGER NOT NULL,
-        gpu_count INTEGER NOT NULL,
-        active_slices INTEGER NOT NULL,
-        PRIMARY KEY (day, install_id)
-      )
-    `);
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS installer_downloads_daily (
+          day TEXT PRIMARY KEY,
+          downloads INTEGER NOT NULL DEFAULT 0
+        )
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS installer_downloads_daily (
-        day TEXT PRIMARY KEY,
-        downloads INTEGER NOT NULL DEFAULT 0
-      )
-    `);
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS fleets (
+          fleet_id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          write_token_sha256 TEXT NOT NULL UNIQUE,
+          view_key_sha256 TEXT NOT NULL UNIQUE,
+          view_key TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS fleets (
-        fleet_id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        write_token_sha256 TEXT NOT NULL UNIQUE,
-        view_key_sha256 TEXT NOT NULL UNIQUE,
-        view_key TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )
-    `);
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_fleets_legacy_plaintext
+        ON fleets (fleet_id)
+        WHERE view_key != ''
+      `);
 
-    sql.exec(`
-      CREATE TABLE IF NOT EXISTS fleet_nodes (
-        fleet_id TEXT NOT NULL,
-        node_id TEXT NOT NULL,
-        hostname TEXT NOT NULL,
-        surface TEXT NOT NULL,
-        version TEXT NOT NULL,
-        tier TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        denials INTEGER NOT NULL DEFAULT 0,
-        gpus_json TEXT NOT NULL,
-        PRIMARY KEY (fleet_id, node_id)
-      )
-    `);
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS fleet_nodes (
+          fleet_id TEXT NOT NULL,
+          node_id TEXT NOT NULL,
+          hostname TEXT NOT NULL,
+          surface TEXT NOT NULL,
+          version TEXT NOT NULL,
+          tier TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          denials INTEGER NOT NULL DEFAULT 0,
+          gpus_json TEXT NOT NULL,
+          PRIMARY KEY (fleet_id, node_id)
+        )
+      `);
 
-    sql.exec(`
-      CREATE INDEX IF NOT EXISTS idx_fleet_nodes_updated
-      ON fleet_nodes (fleet_id, updated_at DESC)
-    `);
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_fleet_nodes_updated
+        ON fleet_nodes (fleet_id, updated_at DESC)
+      `);
 
-    this._schemaReady = true;
+      this._schemaReady = true;
+    }
+
+    // Scrub any pre-existing non-empty plaintext view_key rows after ensuring view_key_sha256 is populated
+    const legacyRows = sql
+      .exec("SELECT fleet_id, view_key, view_key_sha256 FROM fleets WHERE view_key != ''")
+      .toArray();
+    for (const row of legacyRows) {
+      const existingHash = String(row.view_key_sha256 || "").trim();
+      const populatedHash = existingHash || sha256HexSync(String(row.view_key));
+      sql.exec(
+        "UPDATE fleets SET view_key_sha256 = ?, view_key = '' WHERE fleet_id = ?",
+        populatedHash,
+        row.fleet_id
+      );
+    }
+  }
+
+  consumeRateLimit(scope, request, maxPerWindow, nowSec) {
+    const limit = Number(maxPerWindow);
+    if (!Number.isFinite(limit) || limit <= 0) {
+      return false;
+    }
+    const rawBucket = request.headers.get("x-internal-rate-bucket") || "local";
+    const bucket = sha256HexSync(`${this._rateSalt}:${scope}:${rawBucket}`).slice(0, 16);
+    const windowId = Math.floor(nowSec / RATE_WINDOW_SEC);
+
+    if (this._rateWindows.size > 2048) {
+      for (const [k, entry] of this._rateWindows.entries()) {
+        if (entry.windowId < windowId) {
+          this._rateWindows.delete(k);
+        }
+      }
+    }
+
+    const key = `${scope}:${bucket}`;
+    const cur = this._rateWindows.get(key);
+    if (!cur || cur.windowId !== windowId) {
+      this._rateWindows.set(key, { windowId, count: 1 });
+      return true;
+    }
+    if (cur.count >= limit) {
+      return false;
+    }
+    cur.count += 1;
+    return true;
+  }
+
+  pruneStaleInstalls(nowSec) {
+    const sql = this.ctx.storage.sql;
+    const staleCutoff = nowSec - STALE_RETENTION_SEC;
+    const minDay = utcDayString(staleCutoff);
+    sql.exec("DELETE FROM installs WHERE last_seen < ?", staleCutoff);
+    sql.exec("DELETE FROM daily_active_installs WHERE day < ?", minDay);
+    sql.exec("DELETE FROM daily_rollups WHERE day < ?", minDay);
+  }
+
+  pruneStaleFleets(nowSec) {
+    const sql = this.ctx.storage.sql;
+    const staleCutoff = nowSec - STALE_RETENTION_SEC;
+    sql.exec(
+      "DELETE FROM fleet_nodes WHERE fleet_id IN (SELECT fleet_id FROM fleets WHERE updated_at < ?)",
+      staleCutoff
+    );
+    sql.exec("DELETE FROM fleets WHERE updated_at < ?", staleCutoff);
   }
 
   aggregateTopGpuModels(rows, limit = 12) {
@@ -718,7 +938,10 @@ export class OpenVGPUHub {
     }
 
     const modelRows = sql
-      .exec("SELECT gpu_count, gpu_models_json FROM installs WHERE is_ci = 0")
+      .exec(
+        "SELECT gpu_count, gpu_models_json FROM installs WHERE is_ci = 0 ORDER BY last_seen DESC LIMIT ?",
+        MODEL_SAMPLE_LIMIT
+      )
       .toArray();
     const top_gpu_models = this.aggregateTopGpuModels(modelRows, 10);
 
@@ -822,7 +1045,10 @@ export class OpenVGPUHub {
     }
 
     const modelRows = sql
-      .exec("SELECT gpu_count, gpu_models_json FROM installs WHERE is_ci = 0")
+      .exec(
+        "SELECT gpu_count, gpu_models_json FROM installs WHERE is_ci = 0 ORDER BY last_seen DESC LIMIT ?",
+        MODEL_SAMPLE_LIMIT
+      )
       .toArray();
     const top_gpu_models = this.aggregateTopGpuModels(modelRows, 16);
 
@@ -961,6 +1187,15 @@ export class OpenVGPUHub {
   }
 
   async handleTelemetryPing(request, nowSec) {
+    const pingRateMax = Number(this.env?.RATE_LIMIT_PING_PER_MIN ?? DEFAULT_PING_RATE_PER_MIN);
+    if (!this.consumeRateLimit("telemetry_ping", request, pingRateMax, nowSec)) {
+      return jsonResponse(
+        { ok: false, error: "Rate limit exceeded on /api/v1/telemetry/ping" },
+        429,
+        { "Cache-Control": "no-store", "Retry-After": "60" }
+      );
+    }
+
     const bodyRes = await readBoundedJson(request, MAX_TELEMETRY_BYTES, false);
     if (!bodyRes.ok) {
       return jsonResponse({ ok: false, error: bodyRes.error }, bodyRes.status);
@@ -988,7 +1223,32 @@ export class OpenVGPUHub {
     const gpuModelsJson = JSON.stringify(rec.gpu_models);
 
     this.ensureSchema();
+    this.pruneStaleInstalls(nowSec);
     const sql = this.ctx.storage.sql;
+
+    const maxInstalls = Math.max(
+      1,
+      Number(this.env?.MAX_INSTALLS_ROWS ?? DEFAULT_MAX_INSTALLS_ROWS)
+    );
+    const existingInstall = sql
+      .exec("SELECT 1 AS found FROM installs WHERE install_id = ?", rec.install_id)
+      .toArray();
+    if (existingInstall.length === 0) {
+      const countRow = sql.exec("SELECT COUNT(*) AS cnt FROM installs").toArray()[0];
+      const currentCount = Number(countRow?.cnt || 0);
+      if (currentCount >= maxInstalls) {
+        const excess = currentCount - maxInstalls + 1;
+        sql.exec(
+          `DELETE FROM installs
+           WHERE install_id IN (
+             SELECT install_id FROM installs
+             ORDER BY last_seen ASC, install_id ASC
+             LIMIT ?
+           )`,
+          excess
+        );
+      }
+    }
 
     sql.exec(
       `INSERT INTO installs (
@@ -1057,6 +1317,17 @@ export class OpenVGPUHub {
   }
 
   async handleFleetRegister(request, origin, nowSec) {
+    const regRateMax = Number(
+      this.env?.RATE_LIMIT_REGISTER_PER_MIN ?? DEFAULT_REGISTER_RATE_PER_MIN
+    );
+    if (!this.consumeRateLimit("fleet_register", request, regRateMax, nowSec)) {
+      return jsonResponse(
+        { ok: false, error: "Rate limit exceeded on /api/v1/fleet/register" },
+        429,
+        { "Cache-Control": "no-store", "Retry-After": "60" }
+      );
+    }
+
     const bodyRes = await readBoundedJson(request, MAX_REGISTER_BYTES, true);
     if (!bodyRes.ok) {
       return jsonResponse({ ok: false, error: bodyRes.error }, bodyRes.status);
@@ -1066,25 +1337,38 @@ export class OpenVGPUHub {
     }
     const name = cleanString(bodyRes.data.name, 80, "My GPU Fleet") || "My GPU Fleet";
 
+    this.ensureSchema();
+    this.pruneStaleFleets(nowSec);
+
+    const maxFleets = Math.max(1, Number(this.env?.MAX_FLEETS_ROWS ?? DEFAULT_MAX_FLEETS_ROWS));
+    const fleetsCountRow = this.ctx.storage.sql
+      .exec("SELECT COUNT(*) AS cnt FROM fleets")
+      .toArray()[0];
+    if (Number(fleetsCountRow?.cnt || 0) >= maxFleets) {
+      return jsonResponse(
+        { ok: false, error: "Fleet registration capacity limit reached" },
+        429,
+        { "Cache-Control": "no-store", "Retry-After": "60" }
+      );
+    }
+
     const fleet_id = "flt_" + randomHex(8);
     const write_token = "ovgpu_wt_" + randomHex(24);
-    const view_key = "ovgpu_vk_" + randomHex(24);
+    const view_key = await deriveViewKey(write_token);
 
     const [write_token_sha256, view_key_sha256] = await Promise.all([
       sha256Hex(write_token),
       sha256Hex(view_key),
     ]);
 
-    this.ensureSchema();
     this.ctx.storage.sql.exec(
       `INSERT INTO fleets (
          fleet_id, name, write_token_sha256, view_key_sha256, view_key, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, '', ?, ?)`,
       fleet_id,
       name,
       write_token_sha256,
       view_key_sha256,
-      view_key,
       nowSec,
       nowSec
     );
@@ -1110,11 +1394,16 @@ export class OpenVGPUHub {
     this.ensureSchema();
     const rows = this.ctx.storage.sql
       .exec(
-        "SELECT fleet_id, name, view_key, updated_at FROM fleets WHERE write_token_sha256 = ?",
+        "SELECT fleet_id, name, view_key_sha256, updated_at FROM fleets WHERE write_token_sha256 = ?",
         tokenSha
       )
       .toArray();
-    return rows[0] || null;
+    if (!rows[0]) return null;
+    const derivedViewKey = await deriveViewKey(token);
+    return {
+      ...rows[0],
+      derived_view_key: derivedViewKey,
+    };
   }
 
   async lookupFleetByViewOrWriteToken(request) {
@@ -1124,7 +1413,7 @@ export class OpenVGPUHub {
     this.ensureSchema();
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT fleet_id, name, view_key, updated_at, write_token_sha256, view_key_sha256
+        `SELECT fleet_id, name, updated_at, write_token_sha256, view_key_sha256
          FROM fleets
          WHERE view_key_sha256 = ? OR write_token_sha256 = ?`,
         tokenSha,
@@ -1145,13 +1434,21 @@ export class OpenVGPUHub {
         "Cache-Control": "no-store",
       });
     }
+    const derivedSha = await sha256Hex(fleet.derived_view_key);
+    if (fleet.view_key_sha256 !== derivedSha) {
+      this.ctx.storage.sql.exec(
+        "UPDATE fleets SET view_key_sha256 = ?, view_key = '' WHERE fleet_id = ?",
+        derivedSha,
+        fleet.fleet_id
+      );
+    }
     return jsonResponse(
       {
         ok: true,
         fleet_id: String(fleet.fleet_id),
         name: String(fleet.name),
-        view_key: String(fleet.view_key),
-        dashboard_url: `${origin}/fleet#key=${fleet.view_key}`,
+        view_key: String(fleet.derived_view_key),
+        dashboard_url: `${origin}/fleet#key=${fleet.derived_view_key}`,
       },
       200,
       { "Cache-Control": "no-store" }
@@ -1240,7 +1537,7 @@ export class OpenVGPUHub {
         ok: true,
         fleet_id: String(fleet.fleet_id),
         nodes_active: Number(activeRow?.cnt || 0),
-        dashboard_url: `${origin}/fleet#key=${fleet.view_key}`,
+        dashboard_url: `${origin}/fleet#key=${fleet.derived_view_key}`,
       },
       200,
       { "Cache-Control": "no-store" }
@@ -1248,11 +1545,36 @@ export class OpenVGPUHub {
   }
 
   async handleFleetState(request, nowSec) {
+    const rawToken = extractBearerToken(request);
+    const hasBrowserOrigin = Boolean((request.headers.get("origin") || "").trim());
+    if (hasBrowserOrigin && rawToken && rawToken.startsWith("ovgpu_wt_")) {
+      return jsonResponse(
+        {
+          ok: false,
+          error:
+            "Forbidden: write_token cannot be used from a browser Origin, use read-only ovgpu_vk_ view_key",
+        },
+        403,
+        { "Cache-Control": "no-store" }
+      );
+    }
+
     const auth = await this.lookupFleetByViewOrWriteToken(request);
     if (!auth) {
       return jsonResponse({ ok: false, error: "Invalid or missing fleet token" }, 401, {
         "Cache-Control": "no-store",
       });
+    }
+    if (hasBrowserOrigin && auth.role === "write") {
+      return jsonResponse(
+        {
+          ok: false,
+          error:
+            "Forbidden: write_token cannot be used from a browser Origin, use read-only ovgpu_vk_ view_key",
+        },
+        403,
+        { "Cache-Control": "no-store" }
+      );
     }
 
     const { fleet } = auth;
@@ -1452,7 +1774,7 @@ export class OpenVGPUHub {
     }
 
     if (method === "GET" && pathname === "/api/v1/telemetry/public") {
-      return jsonResponse(this.queryPublicStats(nowSec), 200);
+      return jsonResponse(this.queryPublicStats(nowSec), 200, PUBLIC_CORS_HEADERS);
     }
 
     if (method === "GET" && pathname === "/api/v1/telemetry/admin") {
@@ -1498,8 +1820,18 @@ function buildSanitizedHubRequest(request) {
   if (contentLength) headers.set("content-length", contentLength);
   const auth = request.headers.get("authorization");
   if (auth) headers.set("authorization", auth);
+  const reqOrigin = request.headers.get("origin");
+  if (reqOrigin) headers.set("origin", reqOrigin.slice(0, 256));
 
-  // Forward ONLY non-PII Cloudflare edge metadata (country & ASN org); strip all IP headers
+  // Ephemeral non-stored rate-limit bucket derived from client IP without ever forwarding or storing raw IP
+  const rawIp =
+    request.headers.get("cf-connecting-ip") ||
+    (request.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  if (rawIp) {
+    headers.set("x-internal-rate-bucket", sha256HexSync(`rate-bucket:${rawIp}`).slice(0, 16));
+  }
+
+  // Forward ONLY non-PII Cloudflare edge metadata (country & ASN org) while stripping all IP headers
   const cf = request.cf;
   if (cf && typeof cf === "object") {
     if (typeof cf.country === "string" && cf.country.trim()) {
@@ -1533,17 +1865,18 @@ async function fetchPublicStatsFromHub(env, origin) {
 }
 
 export default {
-  async fetch(request, env = {}, _ctx = {}) {
+  async fetch(request, env = {}, ctx = {}) {
     const url = new URL(request.url);
     const { pathname, origin } = url;
     const method = request.method.toUpperCase();
 
     if (method === "OPTIONS") {
+      const corsHeaders = isPublicCorsPath(pathname) ? PUBLIC_CORS_HEADERS : {};
       return new Response(null, {
         status: 204,
         headers: {
           ...BASE_SECURITY_HEADERS,
-          ...CORS_HEADERS,
+          ...corsHeaders,
         },
       });
     }
@@ -1555,35 +1888,60 @@ export default {
     }
 
     if ((method === "GET" || method === "HEAD") && pathname === "/") {
+      const nonce = generateCspNonce();
       const publicStats = await fetchPublicStatsFromHub(env, origin);
-      return htmlResponse(renderLandingHTML(publicStats), 200, {
-        "Cache-Control": "public, max-age=60",
-      });
+      return htmlResponse(
+        renderLandingHTML(publicStats, nonce),
+        200,
+        {
+          "Cache-Control": "public, max-age=60",
+        },
+        nonce
+      );
     }
 
     if ((method === "GET" || method === "HEAD") && (pathname === "/fleet" || pathname === "/fleet/")) {
-      return htmlResponse(renderFleetHTML(), 200, {
-        "Cache-Control": "no-store",
-      });
+      const nonce = generateCspNonce();
+      return htmlResponse(
+        renderFleetHTML(nonce),
+        200,
+        {
+          "Cache-Control": "no-store",
+        },
+        nonce
+      );
     }
 
     if (
       (method === "GET" || method === "HEAD") &&
       (pathname === "/telemetry" || pathname === "/telemetry/")
     ) {
+      const nonce = generateCspNonce();
       const publicStats = await fetchPublicStatsFromHub(env, origin);
-      return htmlResponse(renderTelemetryDocsHTML(publicStats), 200, {
-        "Cache-Control": "public, max-age=60",
-      });
+      return htmlResponse(
+        renderTelemetryDocsHTML(publicStats, nonce),
+        200,
+        {
+          "Cache-Control": "public, max-age=60",
+        },
+        nonce
+      );
     }
 
     if ((method === "GET" || method === "HEAD") && (pathname === "/guides" || pathname === "/guides/")) {
-      return htmlResponse(method === "HEAD" ? null : renderGuidesIndexHTML(), 200, {
-        "Cache-Control": "public, max-age=300",
-      });
+      const nonce = generateCspNonce();
+      return htmlResponse(
+        method === "HEAD" ? null : renderGuidesIndexHTML(nonce),
+        200,
+        {
+          "Cache-Control": "public, max-age=300",
+        },
+        nonce
+      );
     }
 
     if ((method === "GET" || method === "HEAD") && pathname.startsWith("/guides/")) {
+      const nonce = generateCspNonce();
       const rawSlug = pathname.slice("/guides/".length).replace(/\/+$/, "");
       let slug = rawSlug;
       try {
@@ -1591,11 +1949,16 @@ export default {
       } catch {
         slug = rawSlug;
       }
-      const guideHtml = slug && !slug.includes("/") ? renderGuideDetailHTML(slug) : null;
+      const guideHtml = slug && !slug.includes("/") ? renderGuideDetailHTML(slug, nonce) : null;
       if (guideHtml) {
-        return htmlResponse(method === "HEAD" ? null : guideHtml, 200, {
-          "Cache-Control": "public, max-age=300",
-        });
+        return htmlResponse(
+          method === "HEAD" ? null : guideHtml,
+          200,
+          {
+            "Cache-Control": "public, max-age=300",
+          },
+          nonce
+        );
       }
       const accept = (request.headers.get("accept") || "").toLowerCase();
       if (accept.includes("application/json")) {
@@ -1603,9 +1966,14 @@ export default {
           "Cache-Control": "no-store",
         });
       }
-      return htmlResponse(method === "HEAD" ? null : renderGuideNotFoundHTML(slug), 404, {
-        "Cache-Control": "no-store",
-      });
+      return htmlResponse(
+        method === "HEAD" ? null : renderGuideNotFoundHTML(slug, nonce),
+        404,
+        {
+          "Cache-Control": "no-store",
+        },
+        nonce
+      );
     }
 
     if ((method === "GET" || method === "HEAD") && pathname === "/robots.txt") {
@@ -1637,7 +2005,7 @@ export default {
           "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "public, max-age=300",
           ...BASE_SECURITY_HEADERS,
-          ...CORS_HEADERS,
+          ...PUBLIC_CORS_HEADERS,
         },
       });
     }
@@ -1649,7 +2017,7 @@ export default {
           "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "public, max-age=300",
           ...BASE_SECURITY_HEADERS,
-          ...CORS_HEADERS,
+          ...PUBLIC_CORS_HEADERS,
         },
       });
     }
@@ -1658,12 +2026,17 @@ export default {
       if (method === "GET" && !isAutomatedOrCiInstallerRequest(request, url)) {
         const stub = getHubStub(env);
         if (stub) {
-          try {
-            await stub.fetch(
-              new Request(`${origin}/internal/install-download`, { method: "POST" })
-            );
-          } catch {
-            // Never fail serving install.sh if telemetry DO is degraded
+          const recordDownload = Promise.resolve()
+            .then(() =>
+              stub.fetch(new Request(`${origin}/internal/install-download`, { method: "POST" }))
+            )
+            .catch(() => {
+              // Never fail serving install.sh if telemetry DO is degraded
+            });
+          if (ctx && typeof ctx.waitUntil === "function") {
+            ctx.waitUntil(recordDownload);
+          } else {
+            await recordDownload;
           }
         }
       }
@@ -1673,7 +2046,7 @@ export default {
           "Content-Type": "text/x-shellscript; charset=utf-8",
           "Cache-Control": "public, max-age=300",
           ...BASE_SECURITY_HEADERS,
-          ...CORS_HEADERS,
+          ...PUBLIC_CORS_HEADERS,
         },
       });
     }

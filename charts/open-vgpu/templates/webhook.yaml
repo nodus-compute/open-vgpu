@@ -34,13 +34,20 @@ webhooks:
         operations: ["CREATE"]
         resources: ["pods"]
         scope: "Namespaced"
-    # Quota keys read by ParsePodGPURequest and hardened pods. Pods with only open-vgpu.ai/gpu are served by the device plugin.
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+        scope: "Namespaced"
+    # Route pods requesting open-vgpu.ai/gpu, webhook GPU quotas, hardened enforcement, or ephemeralcontainers updates.
     matchConditions:
-      - name: requests-gpu-quota
+      - name: requests-gpu-or-hardened
         expression: >-
-          (has(object.metadata.annotations) && 'open-vgpu.nodus.ai/hardened' in object.metadata.annotations)
+          request.subResource == 'ephemeralcontainers'
+          || (has(object.metadata.annotations) && 'open-vgpu.nodus.ai/hardened' in object.metadata.annotations)
           || (has(object.metadata.annotations) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores'].exists(k, k in object.metadata.annotations))
-          || object.spec.containers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits))
+          || object.spec.containers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpu','open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits))
+          || (has(object.spec.initContainers) && object.spec.initContainers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpu','open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits)))
     clientConfig:
       {{- if .Values.webhook.caBundle }}
       caBundle: {{ .Values.webhook.caBundle | quote }}

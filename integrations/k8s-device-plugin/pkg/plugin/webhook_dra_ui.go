@@ -29,9 +29,12 @@ type AdmissionReviewV1 struct {
 }
 
 type AdmissionRequestV1 struct {
-	UID    string          `json:"uid"`
-	Object json.RawMessage `json:"object"`
-	DryRun bool            `json:"dryRun,omitempty"`
+	UID         string          `json:"uid"`
+	Operation   string          `json:"operation,omitempty"`
+	SubResource string          `json:"subResource,omitempty"`
+	Object      json.RawMessage `json:"object"`
+	OldObject   json.RawMessage `json:"oldObject,omitempty"`
+	DryRun      bool            `json:"dryRun,omitempty"`
 }
 
 type AdmissionRespV1 struct {
@@ -47,15 +50,19 @@ type AdmissionError struct {
 	Message string `json:"message"`
 }
 
+type partialEnvVar struct {
+	Name      string `json:"name"`
+	Value     string `json:"value"`
+	ValueFrom any    `json:"valueFrom"`
+}
+
 type partialContainer struct {
-	Name            string         `json:"name"`
-	SecurityContext map[string]any `json:"securityContext"`
-	Env             []struct {
-		Name  string `json:"name"`
-		Value string `json:"value"`
-	} `json:"env"`
-	VolumeMounts []map[string]any `json:"volumeMounts"`
-	Resources    struct {
+	Name            string           `json:"name"`
+	SecurityContext map[string]any   `json:"securityContext"`
+	Env             []partialEnvVar  `json:"env"`
+	EnvFrom         []any            `json:"envFrom"`
+	VolumeMounts    []map[string]any `json:"volumeMounts"`
+	Resources       struct {
 		Limits   map[string]string `json:"limits"`
 		Requests map[string]string `json:"requests"`
 	} `json:"resources"`
@@ -69,10 +76,26 @@ type partialPod struct {
 		Annotations  map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
-		Volumes        []map[string]any   `json:"volumes"`
-		Containers     []partialContainer `json:"containers"`
-		InitContainers []partialContainer `json:"initContainers"`
+		NodeName            string             `json:"nodeName"`
+		HostPID             bool               `json:"hostPID"`
+		HostNetwork         bool               `json:"hostNetwork"`
+		HostIPC             bool               `json:"hostIPC"`
+		SecurityContext     map[string]any     `json:"securityContext"`
+		Volumes             []map[string]any   `json:"volumes"`
+		Containers          []partialContainer `json:"containers"`
+		InitContainers      []partialContainer `json:"initContainers"`
+		EphemeralContainers []partialContainer `json:"ephemeralContainers"`
 	} `json:"spec"`
+}
+
+var webhookGPUAnnotationKeys = [...]string{
+	"open-vgpu.ai/gpumem",
+	"open-vgpu.ai/gpumem-percentage",
+	"open-vgpu.ai/gpucores",
+	"nvidia.com/gpumem",
+	"nvidia.com/gpumem-percentage",
+	"nvidia.com/gpucores",
+	"open-vgpu.ai/assigned-gpus",
 }
 
 // webhookResources are the resource names only the webhook acts on. No node advertises them, so a
@@ -91,24 +114,129 @@ func asksWebhook(limits map[string]string) bool {
 	return false
 }
 
-// shimControlEnv reports whether a variable decides what the shim enforces. One set in the pod spec
-// wins over the one the kubelet or the webhook sets, so a pod could lift its own limit with it.
-func shimControlEnv(name string) bool {
-	switch name {
-	case "LD_PRELOAD", "LD_AUDIT", "CUDA_INJECTION64_PATH", "NV_COMPUTE_SANITIZER_LOCAL_CONNECTION_OVERRIDE",
-		"CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "CUDA_DEVICE_SM_LIMIT":
-		return true
+func podHasGPUAnnotation(annotations map[string]string) bool {
+	for _, k := range webhookGPUAnnotationKeys {
+		if strings.TrimSpace(annotations[k]) != "" {
+			return true
+		}
 	}
-	return strings.HasPrefix(name, "VGPU_") || strings.HasPrefix(name, "CUDA_DEVICE_MEMORY_LIMIT")
+	return false
 }
 
-// dropShimControlEnv removes the shim's variables from a container's own env, last entry first so
-// the indices stay valid.
-func dropShimControlEnv(c partialContainer, path string) []jsonPatchOp {
+func containerRequestsAnyGPU(c partialContainer, podAnnotatedGPU bool) bool {
+	if podAnnotatedGPU {
+		return true
+	}
+	if strings.TrimSpace(c.Resources.Limits[ResourceName]) != "" || asksWebhook(c.Resources.Limits) {
+		return true
+	}
+	if strings.TrimSpace(c.Resources.Requests[ResourceName]) != "" || asksWebhook(c.Resources.Requests) {
+		return true
+	}
+	return false
+}
+
+func podRequestsAnyGPU(pod *partialPod) bool {
+	if podHasGPUAnnotation(pod.Metadata.Annotations) {
+		return true
+	}
+	for _, c := range pod.Spec.Containers {
+		if containerRequestsAnyGPU(c, false) {
+			return true
+		}
+	}
+	for _, c := range pod.Spec.InitContainers {
+		if containerRequestsAnyGPU(c, false) {
+			return true
+		}
+	}
+	for _, c := range pod.Spec.EphemeralContainers {
+		if containerRequestsAnyGPU(c, false) {
+			return true
+		}
+	}
+	return false
+}
+
+// shimControlEnv reports whether a variable decides what the shim or CUDA loader enforces.
+func shimControlEnv(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	switch trimmed {
+	case "LD_PRELOAD", "LD_AUDIT",
+		"CUDA_INJECTION64_PATH", "CUDA_INJECTION32_PATH",
+		"NV_COMPUTE_SANITIZER_LOCAL_CONNECTION_OVERRIDE",
+		"CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "CUDA_DEVICE_SM_LIMIT",
+		"CUDA_MPS_PIPE_DIRECTORY", "CUDA_MPS_LOG_DIRECTORY",
+		"CUDA_MPS_ACTIVE_THREAD_PERCENTAGE", "CUDA_MPS_PINNED_DEVICE_MEM_LIMIT":
+		return true
+	}
+	return strings.HasPrefix(trimmed, "VGPU_") ||
+		strings.HasPrefix(trimmed, "CUDA_DEVICE_MEMORY_LIMIT") ||
+		strings.HasPrefix(trimmed, "CU_HOOK_")
+}
+
+func isUnsafeLDLibraryPathSegment(seg string) bool {
+	s := strings.TrimSpace(seg)
+	if s == "" || s == "." || !strings.HasPrefix(s, "/") {
+		return true
+	}
+	cleaned := path.Clean(s)
+	for _, prefix := range []string{"/tmp", "/var/tmp", "/dev/shm"} {
+		if cleaned == prefix || strings.HasPrefix(cleaned, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeLDLibraryPath(raw string) (cleaned string, changed bool, empty bool) {
+	parts := strings.Split(raw, ":")
+	safe := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if isUnsafeLDLibraryPathSegment(p) {
+			changed = true
+			continue
+		}
+		safe = append(safe, strings.TrimSpace(p))
+	}
+	if len(safe) == 0 {
+		return "", true, true
+	}
+	return strings.Join(safe, ":"), changed, false
+}
+
+func sanitizeContainerEnvEntry(entry partialEnvVar, entryPath string, overridden map[string]string) (jsonPatchOp, bool) {
+	name := strings.TrimSpace(entry.Name)
+	if overridden != nil {
+		if _, ok := overridden[name]; ok {
+			return jsonPatchOp{Op: "remove", Path: entryPath}, true
+		}
+	}
+	if shimControlEnv(name) {
+		return jsonPatchOp{Op: "remove", Path: entryPath}, true
+	}
+	if name == "LD_LIBRARY_PATH" {
+		if entry.ValueFrom != nil {
+			return jsonPatchOp{Op: "remove", Path: entryPath}, true
+		}
+		cleaned, changed, empty := sanitizeLDLibraryPath(entry.Value)
+		if changed && empty {
+			return jsonPatchOp{Op: "remove", Path: entryPath}, true
+		}
+		if changed {
+			return jsonPatchOp{Op: "replace", Path: entryPath + "/value", Value: cleaned}, true
+		}
+	}
+	return jsonPatchOp{}, false
+}
+
+// dropShimControlEnv removes or sanitizes loader control variables from a container's own env,
+// walking backwards so array removal indices stay valid.
+func dropShimControlEnv(c partialContainer, basePath string) []jsonPatchOp {
 	var ops []jsonPatchOp
 	for i := len(c.Env) - 1; i >= 0; i-- {
-		if shimControlEnv(c.Env[i].Name) {
-			ops = append(ops, jsonPatchOp{Op: "remove", Path: fmt.Sprintf("%s/env/%d", path, i)})
+		if op, ok := sanitizeContainerEnvEntry(c.Env[i], fmt.Sprintf("%s/env/%d", basePath, i), nil); ok {
+			ops = append(ops, op)
 		}
 	}
 	return ops
@@ -135,6 +263,104 @@ var forbiddenHardenedHostPaths = [...]string{
 	"/dev/mem",
 	"/dev/kmem",
 	"/root",
+	"/etc",
+	"/opt/open-vgpu",
+	"/etc/cdi",
+	"/var/lib/kubelet",
+	"/proc",
+	"/sys",
+	"/dev",
+	"/tmp/nvidia-mps",
+	"/tmp/vgpu",
+	"/tmp/vgpulock",
+	"/etc/nodus",
+	"/var/lib/nodus",
+}
+
+var dangerousHardenedCapabilities = map[string]bool{
+	"ALL":             true,
+	"SYS_ADMIN":       true,
+	"SYS_PTRACE":      true,
+	"SYS_MODULE":      true,
+	"NET_ADMIN":       true,
+	"NET_RAW":         true,
+	"DAC_READ_SEARCH": true,
+	"DAC_OVERRIDE":    true,
+}
+
+func isZeroUID(v any) bool {
+	if v == nil {
+		return false
+	}
+	switch n := v.(type) {
+	case float64:
+		return n == 0
+	case int:
+		return n == 0
+	case int64:
+		return n == 0
+	case json.Number:
+		parsed, err := n.Int64()
+		return err == nil && parsed == 0
+	}
+	return false
+}
+
+func indexPodVolumes(volumes []map[string]any) map[string]map[string]any {
+	out := make(map[string]map[string]any, len(volumes))
+	for _, v := range volumes {
+		if name, _ := v["name"].(string); strings.TrimSpace(name) != "" {
+			out[strings.TrimSpace(name)] = v
+		}
+	}
+	return out
+}
+
+func validateContainerShadowMounts(c partialContainer, podVolumes map[string]map[string]any, trustedHostShimPath string) error {
+	cleanTrusted := path.Clean("/" + strings.TrimLeft(strings.TrimSpace(trustedHostShimPath), "/"))
+	if cleanTrusted == "/" {
+		cleanTrusted = DefaultContainerShimPath
+	}
+	for _, vm := range c.VolumeMounts {
+		rawMount, _ := vm["mountPath"].(string)
+		trimmed := strings.TrimSpace(rawMount)
+		if trimmed == "" {
+			continue
+		}
+		cleaned := path.Clean("/" + strings.TrimLeft(trimmed, "/"))
+		if cleaned == "/etc" ||
+			cleaned == "/etc/ld.so.preload" || strings.HasPrefix(cleaned, "/etc/ld.so.preload/") ||
+			cleaned == "/etc/ld.so.cache" || strings.HasPrefix(cleaned, "/etc/ld.so.cache/") {
+			return fmt.Errorf("container %q mounts forbidden dynamic-linker path %q", c.Name, rawMount)
+		}
+		if cleaned == "/opt/open-vgpu" || strings.HasPrefix(cleaned, "/opt/open-vgpu/") {
+			ro, _ := vm["readOnly"].(bool)
+			if cleaned != DefaultContainerShimPath || !ro {
+				return fmt.Errorf("container %q mounts forbidden shim path %q (only read-only %s is permitted)", c.Name, rawMount, DefaultContainerShimPath)
+			}
+			volName, _ := vm["name"].(string)
+			if vol, exists := podVolumes[strings.TrimSpace(volName)]; exists {
+				hpRaw, hasHP := vol["hostPath"]
+				hpMap, ok := hpRaw.(map[string]any)
+				if !hasHP || !ok {
+					return fmt.Errorf("container %q mounts non-hostPath volume %q over %s", c.Name, volName, DefaultContainerShimPath)
+				}
+				hpPath, _ := hpMap["path"].(string)
+				cleanHP := path.Clean("/" + strings.TrimLeft(strings.TrimSpace(hpPath), "/"))
+				if cleanHP != cleanTrusted && cleanHP != DefaultContainerShimPath {
+					return fmt.Errorf("container %q mounts untrusted hostPath %q over %s", c.Name, hpPath, DefaultContainerShimPath)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func validateContainerEnvFromAndMounts(c partialContainer, podVolumes map[string]map[string]any, trustedHostShimPath string) error {
+	if len(c.EnvFrom) > 0 {
+		return fmt.Errorf("container %q uses envFrom which can override open-vgpu loader limits, reference individual keys with env[].valueFrom instead", c.Name)
+	}
+	return validateContainerShadowMounts(c, podVolumes, trustedHostShimPath)
 }
 
 func checkForbiddenHardenedHostPath(rawPath string) (bool, string) {
@@ -154,41 +380,129 @@ func checkForbiddenHardenedHostPath(rawPath string) (bool, string) {
 	return false, ""
 }
 
-func buildHardenedSecurityContextOps(pod *partialPod) ([]jsonPatchOp, error) {
-	var ops []jsonPatchOp
-	for idx, c := range pod.Spec.Containers {
-		if c.SecurityContext == nil {
-			ops = append(ops, jsonPatchOp{
-				Op:   "add",
-				Path: fmt.Sprintf("/spec/containers/%d/securityContext", idx),
-				Value: map[string]any{
-					"allowPrivilegeEscalation": false,
-					"seccompProfile": map[string]any{
-						"type": "RuntimeDefault",
-					},
+func buildContainerHardenedSecurityContextOps(c partialContainer, basePath string) ([]jsonPatchOp, error) {
+	if c.SecurityContext == nil {
+		return []jsonPatchOp{{
+			Op:   "add",
+			Path: basePath + "/securityContext",
+			Value: map[string]any{
+				"allowPrivilegeEscalation": false,
+				"runAsNonRoot":             true,
+				"capabilities": map[string]any{
+					"drop": []string{"ALL"},
 				},
-			})
-			continue
-		}
-		if priv, ok := c.SecurityContext["privileged"].(bool); ok && priv {
-			return nil, fmt.Errorf("privileged container %q rejected on hardened pod", c.Name)
-		}
-		if _, hasAPE := c.SecurityContext["allowPrivilegeEscalation"]; !hasAPE {
-			ops = append(ops, jsonPatchOp{
-				Op:    "add",
-				Path:  fmt.Sprintf("/spec/containers/%d/securityContext/allowPrivilegeEscalation", idx),
-				Value: false,
-			})
-		}
-		if _, hasSeccomp := c.SecurityContext["seccompProfile"]; !hasSeccomp {
-			ops = append(ops, jsonPatchOp{
-				Op:   "add",
-				Path: fmt.Sprintf("/spec/containers/%d/securityContext/seccompProfile", idx),
-				Value: map[string]any{
+				"seccompProfile": map[string]any{
 					"type": "RuntimeDefault",
 				},
-			})
+			},
+		}}, nil
+	}
+	if priv, ok := c.SecurityContext["privileged"].(bool); ok && priv {
+		return nil, fmt.Errorf("privileged container %q rejected on hardened pod", c.Name)
+	}
+	if isZeroUID(c.SecurityContext["runAsUser"]) {
+		return nil, fmt.Errorf("container %q with runAsUser 0 rejected on hardened pod", c.Name)
+	}
+	if capsRaw, hasCaps := c.SecurityContext["capabilities"]; hasCaps && capsRaw != nil {
+		if capsMap, ok := capsRaw.(map[string]any); ok {
+			if addRaw, hasAdd := capsMap["add"]; hasAdd && addRaw != nil {
+				if addSlice, ok := addRaw.([]any); ok {
+					for _, item := range addSlice {
+						capStr, _ := item.(string)
+						norm := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(capStr)), "CAP_")
+						if dangerousHardenedCapabilities[norm] {
+							return nil, fmt.Errorf("container %q capability %q rejected on hardened pod", c.Name, capStr)
+						}
+					}
+				}
+			}
 		}
+	}
+
+	var ops []jsonPatchOp
+	scPath := basePath + "/securityContext"
+
+	if _, hasAPE := c.SecurityContext["allowPrivilegeEscalation"]; hasAPE {
+		ops = append(ops, jsonPatchOp{Op: "replace", Path: scPath + "/allowPrivilegeEscalation", Value: false})
+	} else {
+		ops = append(ops, jsonPatchOp{Op: "add", Path: scPath + "/allowPrivilegeEscalation", Value: false})
+	}
+
+	if _, hasNonRoot := c.SecurityContext["runAsNonRoot"]; hasNonRoot {
+		ops = append(ops, jsonPatchOp{Op: "replace", Path: scPath + "/runAsNonRoot", Value: true})
+	} else {
+		ops = append(ops, jsonPatchOp{Op: "add", Path: scPath + "/runAsNonRoot", Value: true})
+	}
+
+	if capsRaw, hasCaps := c.SecurityContext["capabilities"]; hasCaps && capsRaw != nil {
+		if capsMap, ok := capsRaw.(map[string]any); ok {
+			if _, hasDrop := capsMap["drop"]; hasDrop {
+				ops = append(ops, jsonPatchOp{Op: "replace", Path: scPath + "/capabilities/drop", Value: []string{"ALL"}})
+			} else {
+				ops = append(ops, jsonPatchOp{Op: "add", Path: scPath + "/capabilities/drop", Value: []string{"ALL"}})
+			}
+		} else {
+			ops = append(ops, jsonPatchOp{Op: "replace", Path: scPath + "/capabilities", Value: map[string]any{"drop": []string{"ALL"}}})
+		}
+	} else {
+		ops = append(ops, jsonPatchOp{Op: "add", Path: scPath + "/capabilities", Value: map[string]any{"drop": []string{"ALL"}}})
+	}
+
+	spRaw, hasSeccomp := c.SecurityContext["seccompProfile"]
+	spType := ""
+	if spMap, ok := spRaw.(map[string]any); ok && spMap != nil {
+		spType, _ = spMap["type"].(string)
+	}
+	if spType != "RuntimeDefault" && spType != "Localhost" {
+		opKind := "add"
+		if hasSeccomp {
+			opKind = "replace"
+		}
+		ops = append(ops, jsonPatchOp{
+			Op:   opKind,
+			Path: scPath + "/seccompProfile",
+			Value: map[string]any{
+				"type": "RuntimeDefault",
+			},
+		})
+	}
+	return ops, nil
+}
+
+func buildHardenedSecurityContextOps(pod *partialPod) ([]jsonPatchOp, error) {
+	if pod.Spec.HostPID {
+		return nil, errors.New("spec.hostPID is forbidden on hardened pod")
+	}
+	if pod.Spec.HostNetwork {
+		return nil, errors.New("spec.hostNetwork is forbidden on hardened pod")
+	}
+	if pod.Spec.HostIPC {
+		return nil, errors.New("spec.hostIPC is forbidden on hardened pod")
+	}
+	if pod.Spec.SecurityContext != nil && isZeroUID(pod.Spec.SecurityContext["runAsUser"]) {
+		return nil, errors.New("pod securityContext runAsUser 0 is forbidden on hardened pod")
+	}
+	var ops []jsonPatchOp
+	for idx, c := range pod.Spec.Containers {
+		cOps, err := buildContainerHardenedSecurityContextOps(c, fmt.Sprintf("/spec/containers/%d", idx))
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, cOps...)
+	}
+	for idx, c := range pod.Spec.InitContainers {
+		cOps, err := buildContainerHardenedSecurityContextOps(c, fmt.Sprintf("/spec/initContainers/%d", idx))
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, cOps...)
+	}
+	for idx, c := range pod.Spec.EphemeralContainers {
+		cOps, err := buildContainerHardenedSecurityContextOps(c, fmt.Sprintf("/spec/ephemeralContainers/%d", idx))
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, cOps...)
 	}
 	return ops, nil
 }
@@ -227,13 +541,87 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 	}
 
+	if strings.EqualFold(review.Request.Operation, "DELETE") {
+		rawObj := review.Request.OldObject
+		if len(rawObj) == 0 {
+			rawObj = review.Request.Object
+		}
+		var deletedPod partialPod
+		_ = json.Unmarshal(rawObj, &deletedPod)
+		delUID := strings.TrimSpace(deletedPod.Metadata.UID)
+		if delUID == "" {
+			delUID = review.Request.UID
+		}
+		if delUID != "" && !review.Request.DryRun && s.sched != nil {
+			s.sched.ReleasePod(delUID)
+		}
+		reply(AdmissionRespV1{Allowed: true})
+		return
+	}
+
 	var pod partialPod
-	if err := json.Unmarshal(review.Request.Object, &pod); err != nil || len(pod.Spec.Containers) == 0 {
+	if err := json.Unmarshal(review.Request.Object, &pod); err != nil ||
+		(len(pod.Spec.Containers) == 0 && len(pod.Spec.EphemeralContainers) == 0) {
 		reply(AdmissionRespV1{Allowed: true})
 		return
 	}
 
 	hardened := strings.TrimSpace(pod.Metadata.Annotations[HardenedPodAnnotation]) == "true"
+	podVolumes := indexPodVolumes(pod.Spec.Volumes)
+	trustedShimPath := DefaultHostShimPath
+	if s.alloc != nil && strings.TrimSpace(s.alloc.Config().HostShimPath) != "" {
+		trustedShimPath = s.alloc.Config().HostShimPath
+	}
+
+	denyForbidden := func(msg string) {
+		s.bumpDenials()
+		reply(AdmissionRespV1{
+			Allowed: false,
+			Status:  &AdmissionError{Code: http.StatusForbidden, Message: msg},
+		})
+	}
+
+	// Subresource updates on pods/ephemeralcontainers may only mutate /spec/ephemeralContainers.
+	if review.Request.SubResource == "ephemeralcontainers" {
+		isGPUPod := podRequestsAnyGPU(&pod)
+		var ephOps []jsonPatchOp
+		for idx, ec := range pod.Spec.EphemeralContainers {
+			basePath := fmt.Sprintf("/spec/ephemeralContainers/%d", idx)
+			scoped := hardened || isGPUPod || containerRequestsAnyGPU(ec, false)
+			if scoped {
+				if err := validateContainerEnvFromAndMounts(ec, podVolumes, trustedShimPath); err != nil {
+					denyForbidden(err.Error())
+					return
+				}
+				ephOps = append(ephOps, dropShimControlEnv(ec, basePath)...)
+			}
+			if hardened {
+				secOps, err := buildContainerHardenedSecurityContextOps(ec, basePath)
+				if err != nil {
+					denyForbidden(err.Error())
+					return
+				}
+				ephOps = append(ephOps, secOps...)
+			}
+		}
+		if len(ephOps) == 0 {
+			reply(AdmissionRespV1{Allowed: true})
+			return
+		}
+		patchBytes, err := json.Marshal(ephOps)
+		if err != nil {
+			http.Error(w, "failed to marshal JSONPatch", http.StatusInternalServerError)
+			return
+		}
+		reply(AdmissionRespV1{Allowed: true, PatchType: "JSONPatch", Patch: patchBytes})
+		return
+	}
+
+	if len(pod.Spec.Containers) == 0 {
+		reply(AdmissionRespV1{Allowed: true})
+		return
+	}
+
 	var hardenedSecOps []jsonPatchOp
 	if hardened {
 		for _, vol := range pod.Spec.Volumes {
@@ -247,23 +635,42 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 			}
 			pStr, _ := hpMap["path"].(string)
 			if bad, reason := checkForbiddenHardenedHostPath(pStr); bad {
-				s.bumpDenials()
-				reply(AdmissionRespV1{
-					Allowed: false,
-					Status:  &AdmissionError{Code: http.StatusForbidden, Message: reason},
-				})
+				denyForbidden(reason)
 				return
 			}
 		}
 		var secErr error
 		hardenedSecOps, secErr = buildHardenedSecurityContextOps(&pod)
 		if secErr != nil {
-			s.bumpDenials()
-			reply(AdmissionRespV1{
-				Allowed: false,
-				Status:  &AdmissionError{Code: http.StatusForbidden, Message: secErr.Error()},
-			})
+			denyForbidden(secErr.Error())
 			return
+		}
+	}
+
+	podAnnotatedGPU := podHasGPUAnnotation(pod.Metadata.Annotations)
+	isGPUPod := podRequestsAnyGPU(&pod)
+	for _, c := range pod.Spec.Containers {
+		if hardened || containerRequestsAnyGPU(c, podAnnotatedGPU) {
+			if err := validateContainerEnvFromAndMounts(c, podVolumes, trustedShimPath); err != nil {
+				denyForbidden(err.Error())
+				return
+			}
+		}
+	}
+	for _, c := range pod.Spec.InitContainers {
+		if hardened || containerRequestsAnyGPU(c, podAnnotatedGPU) {
+			if err := validateContainerEnvFromAndMounts(c, podVolumes, trustedShimPath); err != nil {
+				denyForbidden(err.Error())
+				return
+			}
+		}
+	}
+	for _, c := range pod.Spec.EphemeralContainers {
+		if hardened || isGPUPod || containerRequestsAnyGPU(c, false) {
+			if err := validateContainerEnvFromAndMounts(c, podVolumes, trustedShimPath); err != nil {
+				denyForbidden(err.Error())
+				return
+			}
 		}
 	}
 
@@ -308,13 +715,18 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 	// to do for them is to keep the pod's own env from overriding it.
 	var ops []jsonPatchOp
 	for idx, c := range pod.Spec.Containers {
-		if (c.Resources.Limits[ResourceName] != "" || hardened) && !(matched && idx == targetIdx) {
+		if (containerRequestsAnyGPU(c, podAnnotatedGPU) || hardened) && !(matched && idx == targetIdx) {
 			ops = append(ops, dropShimControlEnv(c, fmt.Sprintf("/spec/containers/%d", idx))...)
 		}
 	}
 	for idx, c := range pod.Spec.InitContainers {
-		if c.Resources.Limits[ResourceName] != "" || hardened {
+		if containerRequestsAnyGPU(c, podAnnotatedGPU) || hardened {
 			ops = append(ops, dropShimControlEnv(c, fmt.Sprintf("/spec/initContainers/%d", idx))...)
+		}
+	}
+	for idx, c := range pod.Spec.EphemeralContainers {
+		if containerRequestsAnyGPU(c, false) || isGPUPod || hardened {
+			ops = append(ops, dropShimControlEnv(c, fmt.Sprintf("/spec/ephemeralContainers/%d", idx))...)
 		}
 	}
 	replyPatched := func() {
@@ -335,8 +747,10 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if review.Request.DryRun {
-		// Nothing is created, so nothing may stay reserved. The key keeps a real pod's reservation safe.
+	localNode := strings.TrimSpace(os.Getenv("NODE_NAME"))
+	foreignBoundNode := strings.TrimSpace(pod.Spec.NodeName) != "" && localNode != "" && strings.TrimSpace(pod.Spec.NodeName) != localNode
+	if review.Request.DryRun || foreignBoundNode {
+		// Nothing is created on this node, so nothing may stay reserved locally.
 		gpuReq.PodUID = "dry-run/" + review.Request.UID
 		defer s.sched.ReleasePod(gpuReq.PodUID)
 	}
@@ -399,9 +813,8 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		ops = append(ops, jsonPatchOp{Op: "add", Path: envPath, Value: added})
 	} else {
 		for i := len(c.Env) - 1; i >= 0; i-- { // from the end, so the indices stay valid
-			name := c.Env[i].Name
-			if _, overridden := dec.Spec.Env[name]; overridden || shimControlEnv(name) {
-				ops = append(ops, jsonPatchOp{Op: "remove", Path: fmt.Sprintf("%s/%d", envPath, i)})
+			if op, ok := sanitizeContainerEnvEntry(c.Env[i], fmt.Sprintf("%s/%d", envPath, i), dec.Spec.Env); ok {
+				ops = append(ops, op)
 			}
 		}
 		for _, e := range added {
@@ -557,6 +970,11 @@ func estimateGPUHourlyUSD(modelName string) float64 {
 // RenderDashboardHTML renders a zero-dependency, single-binary segmented-silicon operator WebUI
 // replacing HAMi-WebUI's 3-pod Vue+NestJS+Prometheus stack with 0 extra pods.
 func (s *Server) RenderDashboardHTML() string {
+	return s.RenderDashboardHTMLWithNonce("")
+}
+
+// RenderDashboardHTMLWithNonce renders the operator WebUI attaching an optional per-request CSP nonce to its script block.
+func (s *Server) RenderDashboardHTMLWithNonce(nonce string) string {
 	gpus, pods := s.schedulerSummarySafe()
 	s.mu.RLock()
 	denials := s.denials
@@ -806,7 +1224,13 @@ func (s *Server) RenderDashboardHTML() string {
 		gpuSub = fmt.Sprintf("%d GPU(s) quarantined · siblings unaffected", len(gpus)-healthyGPUs)
 	}
 
+	nonceAttr := ""
+	if trimmedNonce := strings.TrimSpace(nonce); trimmedNonce != "" {
+		nonceAttr = fmt.Sprintf(` nonce="%s"`, html.EscapeString(trimmedNonce))
+	}
+
 	repl := strings.NewReplacer(
+		"{{CSP_NONCE_ATTR}}", nonceAttr,
 		"{{NODE_NAME}}", html.EscapeString(nodeName),
 		"{{VERSION}}", html.EscapeString(PluginVersion),
 		"{{DRA_DRIVER}}", html.EscapeString(DRADriverName),
@@ -1079,10 +1503,10 @@ pre.snippet {
       <span class="tag mono">v{{VERSION}}</span>
     </div>
     <div class="controls">
-      <button type="button" class="btn btn-active" id="autorefresh-btn" aria-pressed="true" onclick="toggleAutoRefresh()">
+      <button type="button" class="btn btn-active" id="autorefresh-btn" aria-pressed="true">
         <span class="mono" id="autorefresh-label">Auto-Refresh: 5s ON</span>
       </button>
-      <button type="button" class="btn" onclick="refreshSnapshotNow()">Sync Now</button>
+      <button type="button" class="btn" id="sync-now-btn">Sync Now</button>
       <a class="btn btn-primary" href="#quickstart-drawer" style="text-decoration:none">Pod YAML &amp; Fleet Link</a>
     </div>
   </header>
@@ -1146,7 +1570,7 @@ pre.snippet {
     <div class="drawer-card">
       <div class="drawer-head">
         <span class="drawer-title">1. Schedule a Fractional GPU Pod</span>
-        <button type="button" class="btn mono" onclick="copyCode('pod-yaml-snippet', this)">Copy YAML</button>
+        <button type="button" class="btn mono" data-copy-target="pod-yaml-snippet">Copy YAML</button>
       </div>
       <div class="drawer-desc">Request exact MiB &amp; SM compute % per container via <span class="mono">open-vgpu.ai/gpu</span> + <span class="mono">open-vgpu.ai/gpumem</span>:</div>
       <pre class="snippet" id="pod-yaml-snippet">apiVersion: v1
@@ -1169,7 +1593,7 @@ spec:
     <div class="drawer-card">
       <div class="drawer-head">
         <span class="drawer-title">2. Link Cluster to Multi-Node Fleet Control Plane</span>
-        <button type="button" class="btn mono" onclick="copyCode('fleet-helm-snippet', this)">Copy Helm Cmd</button>
+        <button type="button" class="btn mono" data-copy-target="fleet-helm-snippet">Copy Helm Cmd</button>
       </div>
       <div class="drawer-desc">Stream live <span class="mono">open_vgpu.fleet.node.v1</span> topology across clusters to <a href="https://vgpu.nodus-compute.ai/fleet" target="_blank" rel="noopener noreferrer">https://vgpu.nodus-compute.ai/fleet</a>:</div>
       <pre class="snippet" id="fleet-helm-snippet">helm upgrade --install open-vgpu ./charts/open-vgpu \
@@ -1188,7 +1612,7 @@ spec:
   </div>
 </div>
 
-<script>
+<script{{CSP_NONCE_ATTR}}>
 (function() {
   var PALETTE = ["#6366f1","#06b6d4","#10b981","#a855f7","#f59e0b","#ec4899","#38bdf8","#84cc16"];
   var autoRefresh = true;
@@ -1429,6 +1853,16 @@ spec:
       setTimeout(function() { btn.textContent = prev; }, 1600);
     });
   };
+
+  var autoBtn = document.getElementById("autorefresh-btn");
+  if (autoBtn) autoBtn.addEventListener("click", window.toggleAutoRefresh);
+  var syncBtn = document.getElementById("sync-now-btn");
+  if (syncBtn) syncBtn.addEventListener("click", window.refreshSnapshotNow);
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy-target]"), function(btn) {
+    btn.addEventListener("click", function() {
+      window.copyCode(btn.getAttribute("data-copy-target"), btn);
+    });
+  });
 
   scheduleLoop();
 })();

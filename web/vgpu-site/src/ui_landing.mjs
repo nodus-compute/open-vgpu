@@ -1,5 +1,5 @@
 // GET / — Production landing portal & Interactive Live Silicon Slicer for https://vgpu.nodus-compute.ai
-// Pure zero-dependency ESM; zero external CDN assets for strict self-contained CSP.
+// Pure zero-dependency ESM with zero external CDN assets for strict self-contained CSP.
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -15,7 +15,8 @@ function safeInt(value, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : fallback;
 }
 
-export function renderLandingHTML(publicStats = {}) {
+export function renderLandingHTML(publicStats = {}, nonce = "") {
+  const nonceAttr = nonce ? ` nonce="${escapeHtml(nonce)}"` : "";
   const stats = {
     human_installs_total: safeInt(publicStats.human_installs_total, 0),
     active_installs_7d: safeInt(publicStats.active_installs_7d, 0),
@@ -909,7 +910,7 @@ footer.site-footer {
     <div class="proof-strip" aria-label="Verified silicon metrics">
       <div class="proof-card">
         <div class="proof-val accent-cyan">+0.08%</div>
-        <div class="proof-lbl">Kernel launch p50 overhead (2.380 µs vs 2.378 µs native; 32× faster lookup than HAMi)</div>
+        <div class="proof-lbl">Kernel launch p50 overhead (2.380 µs vs 2.378 µs native, 32× faster lookup than HAMi)</div>
       </div>
       <div class="proof-card">
         <div class="proof-val accent-emerald">24 / 24</div>
@@ -1074,10 +1075,10 @@ footer.site-footer {
           </tr>
           <tr>
             <td><strong>Sub-GPU Hard VRAM Fence</strong></td>
-            <td class="col-nodus"><span class="tag-yes">Yes · 24/24 CUDA doors</span><br><span class="muted" style="color:var(--muted)">Exact virtualized <code>cuMemGetInfo</code> &amp; NVML; ~600 LOC zero-header C11</span></td>
+            <td class="col-nodus"><span class="tag-yes">Yes · 24/24 CUDA doors</span><br><span class="muted" style="color:var(--muted)">Exact virtualized <code>cuMemGetInfo</code> &amp; NVML · ~600 LOC zero-header C11</span></td>
             <td><span class="tag-no">No sub-GPU VRAM fence</span><br><span style="color:var(--muted)">Relies on whole-GPU, MIG, or unmanaged MPS</span></td>
             <td><span class="tag-no">No sub-GPU VRAM fence</span><br><span style="color:var(--muted)">Whole-GPU or unmanaged container sharing</span></td>
-            <td><span class="tag-warn">Partial (~22.7k LOC + CUDA SDK)</span><br><span style="color:var(--muted)">Leaks physical host VRAM in <code>cuMemGetInfo</code>; premature OOM on array doors</span></td>
+            <td><span class="tag-warn">Partial (~22.7k LOC + CUDA SDK)</span><br><span style="color:var(--muted)">Leaks physical host VRAM in <code>cuMemGetInfo</code> and hits premature OOM on array doors</span></td>
           </tr>
           <tr>
             <td><strong>Kernel &amp; Symbol Overhead</strong></td>
@@ -1190,7 +1191,7 @@ footer.site-footer {
   </div>
 </footer>
 
-<script>
+<script${nonceAttr}>
 (function () {
   var INITIAL_STATS = ${embeddedStatsJson};
 
@@ -1201,11 +1202,11 @@ footer.site-footer {
     },
     pypi: {
       cmd: 'uv tool install open-vgpu && open-vgpu quickstart',
-      note: 'Zero external Python dependencies (Python 3.10+); or run: pip install -U open-vgpu'
+      note: 'Zero external Python dependencies (Python 3.10+), or run: pip install -U open-vgpu'
     },
     helm: {
-      cmd: 'helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true',
-      note: 'Stages libopenvgpu.so automatically onto GPU nodes via initContainer; exposes open-vgpu.ai/gpu.'
+      cmd: 'helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true',
+      note: 'Stages libopenvgpu.so automatically onto GPU nodes via initContainer and exposes open-vgpu.ai/gpu.'
     },
     cdi: {
       cmd: 'open-vgpu cdi generate --output /etc/cdi/open-vgpu.yaml && docker run --rm --device open-vgpu.ai/gpu=0:12g pytorch/pytorch:latest nvidia-smi',

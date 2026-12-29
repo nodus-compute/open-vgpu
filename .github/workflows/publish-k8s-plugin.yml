@@ -2,9 +2,10 @@ name: Publish K8s Device Plugin Container & OCI Helm Chart
 
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [main]
-    tags: ["v*"]
     paths:
       - "integrations/k8s-device-plugin/**"
       - "charts/open-vgpu/**"

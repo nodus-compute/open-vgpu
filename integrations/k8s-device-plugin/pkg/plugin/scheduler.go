@@ -7,7 +7,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
+
+// DefaultAdmissionTTL bounds how long an unconfirmed webhook reservation can hold GPU capacity
+// before automatic eviction reclaims stale or unscheduled pod entries.
+const DefaultAdmissionTTL = 30 * time.Minute
 
 // PlacementPolicy selects how fractional pods are placed across GPUs on a node.
 type PlacementPolicy string
@@ -60,11 +65,14 @@ type gpuReservationState struct {
 // Scheduler performs arbitrary-MB / Compute-% card selection (binpack, spread, NVLink/NUMA topology)
 // and atomic all-or-nothing gang scheduling for Volcano PodGroups and Kueue Workloads.
 type Scheduler struct {
-	mu           sync.RWMutex
-	gpus         map[int]*gpuReservationState
-	orderedIdxs  []int
-	hostShimPath string
-	pods         map[string]PodScheduleDecision
+	mu             sync.RWMutex
+	gpus           map[int]*gpuReservationState
+	orderedIdxs    []int
+	hostShimPath   string
+	pods           map[string]PodScheduleDecision
+	reservedAt     map[string]time.Time
+	reservationTTL time.Duration
+	nowFn          func() time.Time
 }
 
 // NewScheduler initializes a node/cluster GPU scheduler from discovered physical GPUs.
@@ -76,9 +84,12 @@ func NewScheduler(gpus []PhysicalGPU, reserveHeadroomMB uint64, hostShimPath str
 		hostShimPath = DefaultHostShimPath
 	}
 	s := &Scheduler{
-		gpus:         make(map[int]*gpuReservationState, len(gpus)),
-		hostShimPath: hostShimPath,
-		pods:         map[string]PodScheduleDecision{},
+		gpus:           make(map[int]*gpuReservationState, len(gpus)),
+		hostShimPath:   hostShimPath,
+		pods:           map[string]PodScheduleDecision{},
+		reservedAt:     map[string]time.Time{},
+		reservationTTL: DefaultAdmissionTTL,
+		nowFn:          time.Now,
 	}
 	for _, g := range gpus {
 		if g.TotalMemoryMB <= reserveHeadroomMB {
@@ -102,6 +113,64 @@ func (s *Scheduler) SetGPUHealth(gpuIndex int, healthy bool) {
 	if st, ok := s.gpus[gpuIndex]; ok {
 		st.healthy = healthy
 	}
+}
+
+// SetReservationTTL configures how long webhook reservations persist before automatic eviction (0 disables TTL pruning).
+func (s *Scheduler) SetReservationTTL(ttl time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reservationTTL = ttl
+}
+
+// SetClock overrides the scheduler clock for deterministic reservation TTL tests.
+func (s *Scheduler) SetClock(nowFn func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if nowFn == nil {
+		s.nowFn = time.Now
+		return
+	}
+	s.nowFn = nowFn
+}
+
+func (s *Scheduler) nowLocked() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+func (s *Scheduler) pruneExpiredLocked() int {
+	if s.reservationTTL <= 0 || len(s.reservedAt) == 0 {
+		return 0
+	}
+	cutoff := s.nowLocked().Add(-s.reservationTTL)
+	var expired []string
+	for uid, ts := range s.reservedAt {
+		if !ts.After(cutoff) {
+			expired = append(expired, uid)
+		}
+	}
+	for _, uid := range expired {
+		s.releasePodLocked(uid)
+	}
+	return len(expired)
+}
+
+// ReconcileActivePods releases any reserved pod UIDs not present in activeUIDs and returns the count evicted.
+func (s *Scheduler) ReconcileActivePods(activeUIDs map[string]bool) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var stale []string
+	for uid := range s.pods {
+		if !activeUIDs[uid] {
+			stale = append(stale, uid)
+		}
+	}
+	for _, uid := range stale {
+		s.releasePodLocked(uid)
+	}
+	return len(stale)
 }
 
 // ParsePodGPURequest extracts native open-vgpu OR drop-in HAMi resource limits & annotations from a Pod.
@@ -297,6 +366,7 @@ func (s *Scheduler) releasePodLocked(podUID string) bool {
 		}
 	}
 	delete(s.pods, podUID)
+	delete(s.reservedAt, podUID)
 	return true
 }
 
@@ -304,7 +374,9 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 	if req.PodUID == "" {
 		return PodScheduleDecision{}, errors.New("pod_uid is required")
 	}
+	s.pruneExpiredLocked()
 	if existing, dup := s.pods[req.PodUID]; dup {
+		s.reservedAt[req.PodUID] = s.nowLocked()
 		return existing, nil
 	}
 	if req.Count < 1 {
@@ -366,7 +438,7 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 		return PodScheduleDecision{}, fmt.Errorf("insufficient GPU capacity: need %d GPU(s), only %d eligible", req.Count, len(cands))
 	}
 
-	// Sort single-GPU preference by policy (binpack = tightest remaining VRAM; spread = largest free VRAM).
+	// Sort single-GPU preference by policy (binpack = tightest remaining VRAM, spread = largest free VRAM).
 	sort.Slice(cands, func(i, j int) bool {
 		if req.Policy == PolicySpread {
 			if cands[i].freeNow != cands[j].freeNow {
@@ -493,6 +565,7 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 		},
 	}
 	s.pods[req.PodUID] = dec
+	s.reservedAt[req.PodUID] = s.nowLocked()
 	return dec, nil
 }
 
@@ -514,8 +587,9 @@ type GPUStatusSummary struct {
 
 // Summary returns a snapshot of all GPUs and active pod decisions.
 func (s *Scheduler) Summary() ([]GPUStatusSummary, []PodScheduleDecision) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneExpiredLocked()
 	gpus := make([]GPUStatusSummary, 0, len(s.orderedIdxs))
 	for _, idx := range s.orderedIdxs {
 		st := s.gpus[idx]

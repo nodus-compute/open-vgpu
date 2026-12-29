@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ import (
 
 const (
 	// PluginVersion is the open-vgpu Kubernetes Device Plugin release version reported in fleet & telemetry payloads.
-	PluginVersion = "0.3.3"
+	PluginVersion = "0.4.0"
 
 	// FleetNodeSchema is the cross-swarm node snapshot JSON schema identifier.
 	FleetNodeSchema = "open_vgpu.fleet.node.v1"
@@ -286,7 +287,74 @@ func (s *Server) BuildFleetNodeSnapshot(nodeName string) FleetNodeSnapshot {
 	}
 }
 
-func resolveFleetSyncEndpoint(endpointURL string) string {
+func denyRedirects(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func newHardenedHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: denyRedirects,
+		Transport: &http.Transport{
+			Proxy: nil,
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS13,
+			},
+		},
+	}
+}
+
+func withNoRedirectClient(client *http.Client, timeout time.Duration) *http.Client {
+	if client == nil {
+		return newHardenedHTTPClient(timeout)
+	}
+	if client.CheckRedirect != nil {
+		return client
+	}
+	cloned := *client
+	cloned.CheckRedirect = denyRedirects
+	return &cloned
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateOutboundEndpointURL(rawURL string) (string, error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "", errors.New("outbound endpoint URL is empty")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("invalid endpoint URL %q: %w", trimmed, err)
+	}
+	if parsed.User != nil {
+		return "", errors.New("endpoint URL must not embed credentials")
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return "", fmt.Errorf("endpoint URL %q is missing a host", trimmed)
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "https":
+		return parsed.String(), nil
+	case "http":
+		if isLoopbackHost(host) {
+			return parsed.String(), nil
+		}
+		return "", fmt.Errorf("refusing cleartext http:// endpoint for non-loopback host %q", host)
+	default:
+		return "", fmt.Errorf("unsupported endpoint URL scheme %q", parsed.Scheme)
+	}
+}
+
+func resolveFleetSyncEndpoint(endpointURL string) (string, error) {
 	raw := strings.TrimSpace(endpointURL)
 	if raw == "" {
 		raw = strings.TrimSpace(os.Getenv("OPEN_VGPU_HUB_URL"))
@@ -294,14 +362,18 @@ func resolveFleetSyncEndpoint(endpointURL string) string {
 	if raw == "" {
 		raw = DefaultHubURL
 	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme == "" {
-		return strings.TrimRight(raw, "/") + "/api/v1/fleet/sync"
+	validated, err := validateOutboundEndpointURL(raw)
+	if err != nil {
+		return "", err
+	}
+	parsed, err := url.Parse(validated)
+	if err != nil {
+		return "", err
 	}
 	if parsed.Path == "" || parsed.Path == "/" {
 		parsed.Path = "/api/v1/fleet/sync"
 	}
-	return parsed.String()
+	return parsed.String(), nil
 }
 
 // PushFleetSyncOnce posts a single open_vgpu.fleet.node.v1 snapshot to {hub}/api/v1/fleet/sync
@@ -311,10 +383,11 @@ func (s *Server) PushFleetSyncOnce(ctx context.Context, endpointURL, writeToken,
 	if tok == "" {
 		return errors.New("fleet sync write token is empty")
 	}
-	if client == nil {
-		client = &http.Client{Timeout: fleetSyncHTTPTimeout}
+	target, err := resolveFleetSyncEndpoint(endpointURL)
+	if err != nil {
+		return err
 	}
-	target := resolveFleetSyncEndpoint(endpointURL)
+	client = withNoRedirectClient(client, fleetSyncHTTPTimeout)
 	snap := s.BuildFleetNodeSnapshot(nodeName)
 	raw, err := json.Marshal(snap)
 	if err != nil {
@@ -356,9 +429,7 @@ func (s *Server) StartFleetSyncLoop(ctx context.Context, interval time.Duration,
 	if interval <= 0 {
 		interval = DefaultFleetSyncInterval
 	}
-	if client == nil {
-		client = &http.Client{Timeout: fleetSyncHTTPTimeout}
-	}
+	client = withNoRedirectClient(client, fleetSyncHTTPTimeout)
 	go func() {
 		defer close(done)
 		if err := s.PushFleetSyncOnce(ctx, endpointURL, tok, nodeName, client); err != nil && ctx.Err() == nil {
@@ -442,9 +513,12 @@ func (s *Server) SendTelemetryPingOnce(ctx context.Context, endpointURL string, 
 	if target == "" {
 		target = DefaultTelemetryURL
 	}
-	if client == nil {
-		client = &http.Client{Timeout: telemetryHTTPTimeout}
+	validatedTarget, err := validateOutboundEndpointURL(target)
+	if err != nil {
+		return false
 	}
+	target = validatedTarget
+	client = withNoRedirectClient(client, telemetryHTTPTimeout)
 
 	payload := s.BuildTelemetryPayload("", getenv)
 	raw, err := json.Marshal(payload)
@@ -484,9 +558,7 @@ func (s *Server) StartTelemetryLoop(ctx context.Context, interval time.Duration,
 	if interval <= 0 {
 		interval = DefaultTelemetryInterval
 	}
-	if client == nil {
-		client = &http.Client{Timeout: telemetryHTTPTimeout}
-	}
+	client = withNoRedirectClient(client, telemetryHTTPTimeout)
 	initialDelay := 2 * time.Second
 	if interval < initialDelay {
 		initialDelay = interval
