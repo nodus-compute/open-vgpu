@@ -11,7 +11,7 @@
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to migrate an existing HAMi cluster or repository to `open-vgpu` with zero manifest churn:
 
 ```text
-Migrate this HAMi / HAMi-core deployment to open-vgpu v0.3.3 (Apache-2.0) with zero downtime.
+Migrate this HAMi / HAMi-core deployment to open-vgpu v0.4.0 (Apache-2.0) with zero downtime.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-hami-core.md.
 
 1. Locate all workloads using LD_PRELOAD=.../libvgpu.so, CUDA_DEVICE_MEMORY_LIMIT*, nvidia.com/vgpu, nvidia.com/gpumem, nvidia.com/gpucores, or hami.io/node-scheduler-policy.
@@ -19,7 +19,7 @@ Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-hami
    open-vgpu security-audit --manifest <manifest.yaml>
    on every workload manifest to verify container securityContext hygiene and ensure no untrusted LD_AUDIT or CUDA_INJECTION64_PATH overrides exist.
 3. For bare-metal or Docker scripts, replace libvgpu.so with /opt/open-vgpu/lib/libopenvgpu.so (installed via curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh).
-4. For Kubernetes, generate a canary rollout plan labeling one GPU worker open-vgpu.ai/canary=true, disabling the HAMi DaemonSet on that node via nodeAffinity, and installing oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 with webhook.enabled=true.
+4. For Kubernetes, generate a canary rollout plan labeling one GPU worker open-vgpu.ai/canary=true, disabling the HAMi DaemonSet on that node via nodeAffinity, and installing oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 with webhook.enabled=true.
 5. Verify inside a canary vLLM or PyTorch pod that torch.cuda.mem_get_info() reports the exact slice limit (not physical 80 GiB host memory), and document the 1-command node-label rollback.
 ```
 
@@ -95,7 +95,7 @@ open-vgpu security-audit --manifest ./k8s/vllm-hami-pod.yaml
 
 # Install open-vgpu with MutatingAdmissionWebhook enabled
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
@@ -135,7 +135,7 @@ kubectl label node gpu-node-04 open-vgpu.ai/canary=true hami.io/disable=true
 
 # 2. Deploy open-vgpu scoped strictly to open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 -n kube-system \
+  --version 0.4.0 -n kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true \
   --set nodeSelector."open-vgpu\.ai/canary"="true"

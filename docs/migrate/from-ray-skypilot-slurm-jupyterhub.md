@@ -11,7 +11,7 @@ Orchestrators like **Ray** (`@ray.remote(num_gpus=0.25)`), **SkyPilot**, **dstac
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to add hard sub-GPU VRAM enforcement to Ray actors, SkyPilot/dstack task YAMLs, Slurm Prolog/job scripts, or JupyterHub spawners:
 
 ```text
-Integrate open-vgpu v0.3.3 (Apache-2.0) sub-GPU VRAM fencing into the Ray, SkyPilot, dstack, Slurm, or JupyterHub configs in this repository.
+Integrate open-vgpu v0.4.0 (Apache-2.0) sub-GPU VRAM fencing into the Ray, SkyPilot, dstack, Slurm, or JupyterHub configs in this repository.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-ray-skypilot-slurm-jupyterhub.md.
 
 1. Detect all Ray fractional GPU actors (@ray.remote(num_gpus=0.x) or Ray Serve deployments), SkyPilot task YAMLs (resources.accelerators), dstack fleet configs, Slurm sbatch/prolog scripts, and JupyterHub KubeSpawner / DockerSpawner profiles.

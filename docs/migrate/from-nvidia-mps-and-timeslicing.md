@@ -11,7 +11,7 @@
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to replace NVIDIA MPS daemons or GPU Operator time-slicing replicas with isolated `open-vgpu` slices:
 
 ```text
-Migrate this cluster/repo from NVIDIA MPS or GPU Operator time-slicing to open-vgpu v0.3.3 (Apache-2.0).
+Migrate this cluster/repo from NVIDIA MPS or GPU Operator time-slicing to open-vgpu v0.4.0 (Apache-2.0).
 Read https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-nvidia-mps-and-timeslicing.md first.
 
 1. Search the codebase and cluster manifests for GPU Operator time-slicing ConfigMaps (sharing.timeSlicing.resources), CUDA_MPS_PIPE_DIRECTORY, CUDA_MPS_LOG_DIRECTORY, CUDA_MPS_ACTIVE_THREAD_PERCENTAGE, or nvidia-cuda-mps-control scripts.
@@ -19,7 +19,7 @@ Read https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-nvidia-mp
    open-vgpu security-audit --manifest <manifest.yaml>
    and remove hostIPC: true or shared /tmp/nvidia-mps hostPath mounts that were previously required by MPS.
 3. Convert shared nvidia.com/gpu time-sliced pods to explicit VRAM budgets using open-vgpu.ai/gpu: "1" and open-vgpu.ai/gpumem: "<MiB>" (plus optional open-vgpu.ai/gpucores: "<1-100>").
-4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 on a canary node (open-vgpu.ai/canary=true) without disabling the GPU Operator driver/toolkit DaemonSets.
+4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 on a canary node (open-vgpu.ai/canary=true) without disabling the GPU Operator driver/toolkit DaemonSets.
 5. Verify fault containment by triggering an intentional over-cap allocation in a test slice and confirming neighbor slices on the same GPU sustain 0 errors, and include exact rollback steps.
 ```
 
@@ -106,7 +106,7 @@ spec:
 ```bash
 # Keep GPU Operator managing NVIDIA drivers/toolkit, and install open-vgpu for fractional scheduling:
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
@@ -152,7 +152,7 @@ kubectl label node gpu-node-02 nvidia.com/device-plugin.config- open-vgpu.ai/can
 
 # 3. Install open-vgpu targeted to the canary node
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 -n kube-system \
+  --version 0.4.0 -n kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true \
   --set nodeSelector."open-vgpu\.ai/canary"="true"

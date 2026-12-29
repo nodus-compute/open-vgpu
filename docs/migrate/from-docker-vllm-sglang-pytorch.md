@@ -11,7 +11,7 @@ Standard `docker run --gpus all` exposes 100% of physical GPU VRAM to every cont
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to convert `docker run --gpus` scripts and `docker-compose.yml` multi-model stacks to crash-free `open-vgpu` slices:
 
 ```text
-Migrate all Docker, Docker Compose, vLLM, SGLang, Triton, and PyTorch launch scripts in this repository to fractional open-vgpu v0.3.3 slices.
+Migrate all Docker, Docker Compose, vLLM, SGLang, Triton, and PyTorch launch scripts in this repository to fractional open-vgpu v0.4.0 slices.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-docker-vllm-sglang-pytorch.md.
 
 1. Find all docker run --gpus commands, docker-compose.yml deploy.resources.reservations.devices blocks, and vLLM / SGLang startup scripts.

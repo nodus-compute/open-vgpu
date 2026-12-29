@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = "open_vgpu"
-VERSION = "0.3.3"
+VERSION = "0.4.0"
 DIST = f"{NAME}-{VERSION}.dist-info"
 
 

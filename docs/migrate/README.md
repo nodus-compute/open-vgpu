@@ -28,7 +28,7 @@ Autonomous agent swarms migrating a repository or live GPU cluster should execut
 
 1. **Inventory & Stack Detection:** Scan the target repository and cluster for `nvidia.com/gpu`, `nvidia.com/vgpu`, `nvidia.com/gpumem`, `CUDA_DEVICE_MEMORY_LIMIT`, `CUDA_MPS_PIPE_DIRECTORY`, `runai/gpu-fraction`, Docker `--gpus`, SkyPilot YAML, or Ray actor decorators.
 2. **Manifest & Host Security Audit:** Run `open-vgpu security-audit` on GPU hosts and `open-vgpu security-audit --manifest <file.yaml>` across every candidate Kubernetes or Compose file to flag privileged containers, host network leaks, RDMA `/dev/infiniband` exposure, or unpinned loader variables (`LD_AUDIT`, `CUDA_INJECTION64_PATH`).
-3. **Canary Node Staging:** Label a single non-production or cordoned worker node (`open-vgpu.ai/canary=true`), deploy the `open-vgpu` v0.3.3 Helm chart scoped via `nodeSelector`, and confirm `/opt/open-vgpu/lib/libopenvgpu.so` is staged cleanly by the chart `initContainer`.
+3. **Canary Node Staging:** Label a single non-production or cordoned worker node (`open-vgpu.ai/canary=true`), deploy the `open-vgpu` v0.4.0 Helm chart scoped via `nodeSelector`, and confirm `/opt/open-vgpu/lib/libopenvgpu.so` is staged cleanly by the chart `initContainer`.
 4. **Slice Verification Receipt:** Schedule a canary test workload requesting a `4096 MiB` slice, assert inside the container that `torch.cuda.mem_get_info()[1]` equals `4294967296` bytes (`4096 MiB`) rather than full physical host VRAM, and assert that a deliberate `6 GiB` allocation raises `CUDA_ERROR_OUT_OF_MEMORY` cleanly without disturbing neighbor slices.
 5. **Progressive Cutover or Clean Rollback:** Expand the `nodeSelector` wave-by-wave across the fleet while monitoring `:9400/metrics` and `open-vgpu link` on https://vgpu.nodus-compute.ai/fleet, or revert cleanly in under 30 seconds by unlabeling the canary node and running `helm uninstall open-vgpu -n kube-system`.
 
@@ -39,7 +39,7 @@ Autonomous agent swarms migrating a repository or live GPU cluster should execut
 Paste this prompt directly into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to execute an end-to-end repository and cluster migration autonomously:
 
 ```text
-You are migrating this repository and GPU deployment to open-vgpu v0.3.3 (Apache-2.0).
+You are migrating this repository and GPU deployment to open-vgpu v0.4.0 (Apache-2.0).
 First fetch https://vgpu.nodus-compute.ai/llms-full.txt and inspect docs/migrate/README.md.
 
 Execute these steps deterministically without breaking existing production workloads:
@@ -47,7 +47,7 @@ Execute these steps deterministically without breaking existing production workl
 2. Install open-vgpu CLI locally (uv tool install open-vgpu) and run:
    open-vgpu security-audit --manifest <path>
    on every discovered Kubernetes manifest. Remediate any privileged flags, hostPID/hostNetwork leaks, or unsafe LD_AUDIT / CUDA_INJECTION64_PATH overrides.
-3. Prepare a canary Helm values override targeting nodeSelector open-vgpu.ai/canary: "true" using oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 with webhook.enabled=true.
+3. Prepare a canary Helm values override targeting nodeSelector open-vgpu.ai/canary: "true" using oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 with webhook.enabled=true.
 4. Generate minimal Before/After diffs converting whole-GPU or legacy fractional workloads to open-vgpu slices (or preserving drop-in HAMi nvidia.com/vgpu and CUDA_DEVICE_MEMORY_LIMIT keys unmodified).
 5. Output a verification script that asserts cuMemGetInfo reports the exact slice cap inside the container, plus a 1-command rollback script restoring the prior configuration.
 ```
@@ -109,7 +109,7 @@ spec:
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
@@ -156,7 +156,7 @@ open-vgpu security-audit --manifest bge-reranker.yaml
 # 2. Label one GPU worker for canary validation and scope Helm to that node
 kubectl label node gpu-worker-01 open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 -n kube-system \
+  --version 0.4.0 -n kube-system \
   --set webhook.enabled=true \
   --set nodeSelector."open-vgpu\.ai/canary"="true"
 

@@ -1,4 +1,4 @@
-# Hardware Support & Qualification Matrix (`open-vgpu` v0.3.3)
+# Hardware Support & Qualification Matrix (`open-vgpu` v0.4.0)
 
 `open-vgpu` compiles with zero CUDA SDK headers (`shim/openvgpu.c`, C11 `dlopen`/`dlsym`/`cuGetProcAddress/_v2`) and runs on Linux `x86_64` and `arm64` hosts with Python `3.10+` and NVIDIA drivers `535+` (CUDA `11.8` through `12.8+`).
 
@@ -23,7 +23,7 @@ Every architecture below has been verified on clean-room Linux hardware across o
 | :--- | :--- | :--- |
 | **`libopenvgpu.so` (C11 Shim)** | Linux `glibc 2.31+` (`Ubuntu 22.04/24.04`, `Debian 12`, `RHEL 9`) | Zero external libraries; compiles in `<0.5 s` with stock `gcc` or `clang`. Honors both `VGPU_MEM_LIMIT_MB` and HAMi `CUDA_DEVICE_MEMORY_LIMIT[_0..15]`. |
 | **`open-vgpu` Python CLI & Daemon** | Python `3.10`, `3.11`, `3.12`, `3.13` (`dependencies = []`) | Install via `uv tool install open-vgpu`, `pip install open-vgpu`, or `install.sh`. Durable SQLite generation-fenced leases + local dashboard (`127.0.0.1:7441`). |
-| **`open-vgpu-k8s-plugin` (Go)** | Kubernetes `1.26+` (Device Plugin + Webhook), `1.32+` (DRA `ResourceSlice`) | Install via `helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 -n kube-system`. Zero-touch `initContainer` stages `libopenvgpu.so` onto nodes automatically. |
+| **`open-vgpu-k8s-plugin` (Go)** | Kubernetes `1.26+` (Device Plugin + Webhook), `1.32+` (DRA `ResourceSlice`) | Install via `helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 -n kube-system`. Zero-touch `initContainer` stages `libopenvgpu.so` onto nodes automatically. |
 | **`open-vgpu-rs` (Rust CLI)** | Rust `1.63+` (`edition = "2021"`, zero external crates) | `<2 ms` container entrypoint wrapper, atomic slice ledger, CDI v0.6.0 generator, and Prometheus `/metrics` exporter. |
 | **Hardware NVIDIA MIG** | `A30`, `A100`, `H100`, `H200`, `B200` | Managed via `open-vgpu --allocation-authority standalone mig split` / `mig reset`. |
 | **Security & Multi-Tenancy** | Single-org (`open-vgpu` Apache-2.0) vs. Multi-tenant (`Nodus Fabric`) | `open-vgpu` provides crash-free VRAM fencing within a trusted cluster (`trusted_host`). Cross-org or hostile multi-tenant isolation requires `Nodus Fabric` (4-layer LAN/RDMA firewall + `runsc`/microVM + verified `nvgpu_scrub` HBM zeroization); see [threat-model.md](threat-model.md). |

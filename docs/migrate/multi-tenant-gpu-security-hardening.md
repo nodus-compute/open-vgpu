@@ -11,7 +11,7 @@
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to audit and harden every GPU workload manifest and host configuration in your cluster:
 
 ```text
-Perform a deterministic GPU security posture audit and hardening pass across this repository and cluster using open-vgpu v0.3.3.
+Perform a deterministic GPU security posture audit and hardening pass across this repository and cluster using open-vgpu v0.4.0.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt, SECURITY_ARCHITECTURE.md, docs/threat-model.md, and docs/migrate/multi-tenant-gpu-security-hardening.md.
 
 1. Classify every GPU workload by tenant trust tier:

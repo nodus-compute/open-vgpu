@@ -50,7 +50,8 @@
 **AI teams** run multiple training, vision, and LLM serving jobs side by side on the GPUs they already own without OOM collisions. **Infra teams** get a drop-in Kubernetes Device Plugin, K8s 1.32+ DRA driver, MutatingWebhook, Kueue/Volcano gang scheduler, hardware MIG manager, and Prometheus/Grafana metrics under **Apache-2.0**.
 
 :fire: **Highlights**
-- **[v0.3.3] Live Fleet Console (`vgpu.nodus-compute.ai`), `open-vgpu ui` & `open-vgpu link`**: Interactive silicon slicer & zero-Prometheus segmented-GPU dashboard locally (`open-vgpu ui` / K8s `:9400/ui`) or synced live across hosts (`open-vgpu link` $\rightarrow$ [vgpu.nodus-compute.ai/fleet](https://vgpu.nodus-compute.ai/fleet)), plus transparent zero-PII opt-out telemetry (`open-vgpu telemetry status|disable`).
+- **[v0.4.0] RFC 8439 ChaCha20-Poly1305 Vault, TLS 1.3 Webhook & Ecosystem CVE Security Audit**: Zero-dependency `open-vgpu crypto` AEAD secret and checkpoint sealing (`PBKDF2-HMAC-SHA256` 600k iterations + `HKDF-SHA256`), hardened TLS 1.3 dynamic cert hot-reload on `:8443`, expanded C11 VMM/IPC/sparse-array/ABI-v1 interposition, and deterministic `open-vgpu security-audit --manifest` CVE rules across HAMi, SkyPilot, Ray, MPS, vLLM, SGLang, Triton, Ollama, and NVIDIAScape.
+- **Live Fleet Console (`vgpu.nodus-compute.ai`), `open-vgpu ui` & `open-vgpu link`**: Interactive silicon slicer & zero-Prometheus segmented-GPU dashboard locally (`open-vgpu ui` / K8s `:9400/ui`) or synced live across hosts (`open-vgpu link` $\rightarrow$ [vgpu.nodus-compute.ai/fleet](https://vgpu.nodus-compute.ai/fleet)), plus transparent zero-PII opt-out telemetry (`open-vgpu telemetry status|disable`).
 - **Full Kubernetes stack**: Kubelet `v1beta1` gRPC Device Plugin, K8s 1.32+ DRA (`DeviceClass` / `ResourceSlice`), `MutatingAdmissionWebhook`, Kueue/Volcano atomic `ScheduleGang`, and built-in `/ui` operator console (`integrations/k8s-device-plugin/`).
 - **Verified across 4 NVIDIA silicon generations**: Clean-room receipts checked in for **Ampere** (`A100 80GB`), **Ada** (`1× & 2× RTX 4090` NCCL), **Hopper** (`H100 80GB HBM3`), and **Blackwell** (`RTX PRO 6000 96GB`, CC `12.0`).
 - **32× faster symbol interposition than HAMi-core**: Zero-CUDA-header C11 `libopenvgpu.so` compiles in `<0.5 s` with stock `gcc`, adds `+0.08%` kernel launch overhead (vs. `+9.6%` on HAMi), and virtualizes `cuMemGetInfo`, NVML v1/v2, and CUDA 2D/3D/mipmap arrays across all 24 lookup doors.
@@ -130,7 +131,7 @@ Deploy directly from GHCR's OCI registry — no `git clone` or manual node setup
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8
 ```

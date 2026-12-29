@@ -11,7 +11,7 @@
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to migrate Run:ai fractional annotations or KAI Scheduler GPU workloads to `open-vgpu`:
 
 ```text
-Migrate this cluster/repository from Run:ai fractional GPU annotations (or KAI + legacy HAMi hooks) to open-vgpu v0.3.3 (Apache-2.0).
+Migrate this cluster/repository from Run:ai fractional GPU annotations (or KAI + legacy HAMi hooks) to open-vgpu v0.4.0 (Apache-2.0).
 Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-runai-and-kai-scheduler.md.
 
 1. Scan all manifests and Helm charts for Run:ai fractional annotations (gpu-fraction, gpu-memory, runai/queue, schedulerName: runai-scheduler) or KAI Scheduler / Volcano / Kueue PodGroups.
@@ -21,7 +21,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-runai-
    - Preserve kueue.x-k8s.io/queue-name or scheduling.k8s.io/group-name annotations for atomic ScheduleGang admission.
 3. Validate every transformed manifest using:
    open-vgpu security-audit --manifest <manifest.yaml>
-4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 on a canary node (open-vgpu.ai/canary=true) with webhook.enabled=true.
+4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 on a canary node (open-vgpu.ai/canary=true) with webhook.enabled=true.
 5. Verify exact cuMemGetInfo virtualization inside a canary pod, verify atomic gang rollback for distributed jobs, and output a 1-command rollback script.
 ```
 
@@ -80,7 +80,7 @@ spec:
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
@@ -143,7 +143,7 @@ open-vgpu security-audit --manifest distributed-rl-worker.yaml
 # Install open-vgpu: its webhook natively mutates nvidia.com/vgpu + nvidia.com/gpumem
 # and enforces NVLink/NUMA-aware placement plus atomic ScheduleGang rollback!
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 -n kube-system \
+  --version 0.4.0 -n kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true
 ```
@@ -161,7 +161,7 @@ open-vgpu security-audit --manifest qwen-finetune-lora.yaml
 # 2. Dedicate a canary GPU node pool to open-vgpu
 kubectl label node gpu-pool-b-01 open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 -n kube-system \
+  --version 0.4.0 -n kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true \
   --set nodeSelector."open-vgpu\.ai/canary"="true"

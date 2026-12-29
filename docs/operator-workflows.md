@@ -1,4 +1,4 @@
-# Operator Workflows (`open-vgpu` v0.3.3)
+# Operator Workflows (`open-vgpu` v0.4.0)
 
 `open-vgpu` runs 100% offline under **Apache-2.0** with zero external Python dependencies and zero Nodus account required. Operators can deploy it as a standalone CLI/daemon on Linux GPU hosts or as a Kubernetes DaemonSet via Helm.
 
@@ -29,7 +29,7 @@ Installs the versioned release under `/opt/open-vgpu`, builds `/opt/open-vgpu/li
 
 ```sh
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set webhook.enabled=true

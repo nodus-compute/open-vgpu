@@ -11,7 +11,7 @@ The upstream **NVIDIA `k8s-device-plugin`** (`nvidia.com/gpu`) allocates whole p
 Paste this prompt into **Claude Code**, **Cursor**, **Codex**, or **OpenCode** to migrate whole-GPU `nvidia.com/gpu` Deployments or adopt Kubernetes 1.32+ DRA `ResourceClaimTemplate` specs:
 
 ```text
-Migrate Kubernetes GPU workloads in this repo from whole-GPU nvidia.com/gpu to fractional open-vgpu v0.3.3 (Device Plugin or K8s 1.32+ DRA).
+Migrate Kubernetes GPU workloads in this repo from whole-GPU nvidia.com/gpu to fractional open-vgpu v0.4.0 (Device Plugin or K8s 1.32+ DRA).
 Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-k8s-device-plugin-and-dra.md.
 
 1. Inventory all Deployments, StatefulSets, Jobs, and Pods requesting nvidia.com/gpu. Classify each workload into:
@@ -21,7 +21,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-k8s-de
 3. Run:
    open-vgpu security-audit --manifest <manifest.yaml>
    across every modified workload to enforce non-root execution, dropped capabilities, and clean loader environments.
-4. Provide a side-by-side canary Helm install command (oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3) that coexists peacefully with the cluster's existing nvidia.com/gpu DaemonSet.
+4. Provide a side-by-side canary Helm install command (oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0) that coexists peacefully with the cluster's existing nvidia.com/gpu DaemonSet.
 5. Output verification commands checking /v1/dra/resource-slice, cuMemGetInfo slice bounds, and a 1-command rollback back to nvidia.com/gpu.
 ```
 
@@ -50,7 +50,7 @@ Verified across Kubernetes `1.26–1.32+` on NVIDIA Ampere (`A100`), Ada (`RTX 4
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
-  --version 0.3.3 \
+  --version 0.4.0 \
   --namespace kube-system \
   --set slicesPerGPU=8 \
   --set reserveHeadroomMB=1024 \
