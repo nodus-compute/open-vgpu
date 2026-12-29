@@ -1,12 +1,15 @@
 """SQLite is the single host allocation authority, shared by local and connected paths."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 from pathlib import Path
 
+from .crypto import ensure_secure_dir
 from .errors import Error
 from .model import canonical
 
@@ -61,9 +64,17 @@ CREATE TABLE IF NOT EXISTS platform_claims(
 class Store:
     def __init__(self, path: str | Path):
         self.fence = None
-        self.path = str(Path(path).expanduser().resolve())
-        parent = Path(self.path).parent
-        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        expanded = Path(os.path.abspath(os.path.expanduser(str(path))))
+        if expanded.is_symlink() or expanded.parent.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store path {expanded}", 503)
+        resolved_parent = expanded.parent.resolve()
+        ensure_secure_dir(resolved_parent, mode=0o700, error_code="insecure_store_path")
+        target = resolved_parent / expanded.name
+        if target.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store file {target}", 503)
+        self.db_path = target
+        self.path = str(target)
+        self._precreate_and_harden_files()
         # A second process cannot observe partially initialized schema.
         with self.connection() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -71,18 +82,65 @@ class Store:
             version = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
             if version not in {"1", "2", "3", "4", "5"}:
                 raise Error("schema_version", f"unsupported state schema {version}", 503)
-        os.chmod(self.path, 0o600)
+        self._harden_existing_files()
+
+    def _precreate_and_harden_files(self) -> None:
+        if self.db_path.is_symlink() or self.db_path.parent.is_symlink():
+            raise Error("insecure_store_path", f"refusing symlinked SQLite store path {self.path}", 503)
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(self.path, flags, 0o600)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise Error("insecure_store_path", f"refusing symlinked SQLite store file {self.path}", 503) from None
+            raise
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise Error("insecure_store_path", f"SQLite store {self.path} must be a regular file", 503)
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        self._harden_existing_files()
+
+    def _harden_existing_files(self) -> None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            candidate = Path(self.path + suffix)
+            if candidate.is_symlink():
+                raise Error("insecure_store_path", f"refusing symlinked SQLite file {candidate}", 503)
+            if not os.path.lexists(candidate):
+                continue
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(str(candidate), flags)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise Error("insecure_store_path", f"refusing symlinked SQLite file {candidate}", 503) from None
+                if exc.errno == errno.ENOENT:
+                    continue
+                raise
+            try:
+                st = os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode):
+                    raise Error("insecure_store_path", f"SQLite file {candidate} must be a regular file", 503)
+                if (st.st_mode & 0o777) != 0o600:
+                    os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
 
     @contextmanager
     def connection(self):
+        self._harden_existing_files()
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout=30000")
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
         try:
+            self._harden_existing_files()
             yield db
         finally:
+            self._harden_existing_files()
             db.close()
 
     @contextmanager

@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .errors import Error
+from .net_client import is_loopback_host_header
 
 
 def token_file(path, *, create=False):
@@ -253,8 +254,32 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(data)
+
+    def _enforce_rebinding_and_fetch_guards(self):
+        if self.server.scope == "local_http":
+            if not is_loopback_host_header(self.headers.get("Host")):
+                self.close_connection = True
+                self.send_json(
+                    421,
+                    Error(
+                        "host_rebinding_blocked",
+                        "non-loopback Host header rejected (DNS-rebinding protection)",
+                        421,
+                    ).as_dict(),
+                )
+                return False
+        sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_site and sec_site not in {"same-origin", "none"}:
+            self.close_connection = True
+            self.send_json(
+                403,
+                Error("cross_site_blocked", "cross-site browser request rejected", 403).as_dict(),
+            )
+            return False
+        return True
 
     def authorize(self, bridge):
         expected = self.server.bridge_token if bridge else self.server.local_token
@@ -351,23 +376,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, Error("internal_error", "operation failed; allocation remains held until reconciled", 500).as_dict())
 
     def do_GET(self):
-        if self.path == "/" and self.server.scope == "local_http":
-            from .dashboard import HTML
+        if not self._enforce_rebinding_and_fetch_guards():
+            return
+        if urlsplit(self.path).path == "/" and self.server.scope == "local_http":
+            from .dashboard import DASHBOARD_CSP, HTML
             data = HTML.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header("Content-Security-Policy", DASHBOARD_CSP)
             self.end_headers()
             self.wfile.write(data)
             return
         self.dispatch("GET")
 
     def do_POST(self):
+        if not self._enforce_rebinding_and_fetch_guards():
+            return
         if self.server.scope == "local_http":
             self.close_connection = True
             self.send_json(403, Error("private_transport_required", "mutating local APIs require the private Unix socket", 403).as_dict())
             return
         self.dispatch("POST")
+
+
+_Handler = Handler

@@ -49,7 +49,7 @@ footer{display:flex;justify-content:space-between;gap:20px;border-top:1px solid 
 <section class="card" style="padding:20px;margin:22px 0" aria-labelledby="quick-launch-title"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px"><div><h2 id="quick-launch-title">Quick launch &amp; Nodus Fabric</h2><p class="muted" style="font-size:12px">Run workloads inside fractional GPU slices, serve LLMs locally, sync to Fleet Hub, or unlock Nodus Fabric.</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="ql-tab primary" data-cmd="open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py">Slice Run</button><button type="button" class="ql-tab" data-cmd="open-vgpu --allocation-authority standalone serve-model --gpu 0 --engine vllm --model-dir /srv/models/model --port 18000">Local Serve</button><button type="button" class="ql-tab" data-cmd="open-vgpu submit --name my-run --image pytorch/pytorch:latest --gpu a100 -- python3 train.py">Burst Overflow</button><button type="button" class="ql-tab" data-cmd="open-vgpu share on --token nodus_et_YOUR_TOKEN">Share Idle GPUs (Nodus Fabric)</button><button type="button" class="ql-tab" data-cmd="open-vgpu link">Sync to vgpu.nodus-compute.ai</button></div></div><div style="display:flex;gap:8px;align-items:center"><code id="ql-command" style="flex:1;padding:10px 12px;border-radius:8px;background:var(--subtle);border:1px solid var(--line);display:block">open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py</code><button type="button" id="ql-copy">Copy</button></div></section>
 <div class="bottom-grid"><details class="card allocation-card" id="allocation-details"><summary><div><h2 id="allocations-heading">Slices &amp; allocations</h2><p id="allocation-summary" class="allocation-subtitle">Active software slices and lease lifecycle</p></div></summary><p class="muted" style="font-size:12px;margin-top:16px">Software slices enforce hard VRAM fences via <code>libopenvgpu.so</code>; daemon leases stay held until cleanup is verified.</p><div class="table-wrap"><table><thead><tr><th scope="col" id="th-col1">Slice / Lease</th><th scope="col" id="th-col2">Name / Owner</th><th scope="col" id="th-col3">GPU / Resources</th><th scope="col" id="th-col4">State</th><th scope="col" id="th-col5">Cap / Expires</th></tr></thead><tbody id="allocations"></tbody></table></div><p id="allocations-empty" class="muted" style="font-size:12px;margin-top:16px" hidden>No active slices or recorded allocations.</p></details><section class="card participation-card"><div class="participation-title"><h2 id="side-card-title">Fleet Hub &amp; Nodus Fabric</h2><span id="external" class="badge">Local only</span></div><p id="participation-description">Run <code>open-vgpu link</code> to stream this node's fractional-GPU telemetry to a live shareable dashboard on vgpu.nodus-compute.ai.</p><a id="fleet-hub-link" href="https://vgpu.nodus-compute.ai" target="_blank" rel="noreferrer">Open vgpu.nodus-compute.ai ↗</a></section></div>
 <details id="warnings" class="notices" hidden><summary id="warning-summary">Inventory notices</summary><pre id="warning-body"></pre></details>
-<footer><span>open-vgpu v0.3.3 · Apache-2.0 Open-Source Core</span><span>Zero-PII local console · <a href="https://vgpu.nodus-compute.ai" target="_blank" rel="noreferrer">vgpu.nodus-compute.ai ↗</a> · <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/threat-model.md" target="_blank" rel="noreferrer">Privacy &amp; isolation ↗</a></span></footer></main>
+<footer><span>open-vgpu v0.4.0 · Apache-2.0 Open-Source Core</span><span>Zero-PII local console · <a href="https://vgpu.nodus-compute.ai" target="_blank" rel="noreferrer">vgpu.nodus-compute.ai ↗</a> · <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/threat-model.md" target="_blank" rel="noreferrer">Privacy &amp; isolation ↗</a></span></footer></main>
 <script>
 let uiMode = 'probing',
   credential = '',
@@ -80,6 +80,12 @@ function cell(row, value) {
 function shortId(value) {
   const s = String(value || '');
   return s.length > 27 ? s.slice(0, 11) + '…' + s.slice(-10) : s;
+}
+function safeDashboardUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return s;
+  if (/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?(?:[/?#][^\s"'<>]*)?$/i.test(s)) return s;
+  return '#';
 }
 function badge(text, reason) {
   const value = node('span', 'badge', text);
@@ -285,12 +291,13 @@ function renderLocalFleet() {
   if (allSlices.length > 0) element('allocation-details').open = true;
 
   const fl = data.fleet_link || {};
-  if (fl.linked && fl.dashboard_url) {
+  const safeFleetUrl = fl.dashboard_url ? safeDashboardUrl(fl.dashboard_url) : '#';
+  if (fl.linked && safeFleetUrl !== '#') {
     element('external').textContent = 'Fleet linked';
     element('external').dataset.tone = 'good';
     element('participation-description').textContent =
       'Node linked to fleet ' + (fl.fleet_id || '') + '. Run `open-vgpu link --watch` for continuous live telemetry sync.';
-    element('fleet-hub-link').href = fl.dashboard_url;
+    element('fleet-hub-link').href = safeFleetUrl;
     element('fleet-hub-link').textContent = 'Open live Fleet Dashboard ↗';
   } else {
     element('external').textContent = 'Local standalone';
@@ -894,3 +901,17 @@ element('lock').onclick = () => {
   element('status').textContent = 'Connect to see your GPU inventory.';
 })();
 </script></body></html>'''
+
+import base64 as _base64
+import hashlib as _hashlib
+
+_INLINE_SCRIPT_BODY = HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+SCRIPT_SHA256_B64 = _base64.b64encode(_hashlib.sha256(_INLINE_SCRIPT_BODY.encode("utf-8")).digest()).decode("ascii")
+DASHBOARD_CSP = (
+    f"default-src 'self'; "
+    f"script-src 'sha256-{SCRIPT_SHA256_B64}'; "
+    f"style-src 'unsafe-inline'; "
+    f"connect-src 'self'; "
+    f"frame-ancestors 'none'; "
+    f"base-uri 'none'"
+)

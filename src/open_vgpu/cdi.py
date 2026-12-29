@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .crypto import atomic_write_mode
+
 CDI_SPEC_VERSION = "0.6.0"
 CDI_KIND = "open-vgpu.ai/gpu"
 DEFAULT_SHIM_HOST_PATH = "/opt/open-vgpu/lib/libopenvgpu.so"
@@ -123,10 +125,14 @@ def generate_equal_slices(
 def write_cdi_spec(slices: list[CDISliceSpec], dest: Path | str = "/etc/cdi/open-vgpu.json") -> Path:
     spec = build_cdi_spec(slices)
     p = Path(dest)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(p)
+    atomic_write_mode(
+        p,
+        (json.dumps(spec, indent=2) + "\n").encode("utf-8"),
+        mode=0o644,
+        secure_parent=False,
+        parent_mode=0o755,
+        error_code="insecure_cdi_path",
+    )
     return p
 
 

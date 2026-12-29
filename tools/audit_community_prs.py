@@ -34,6 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_cla import load_cla_db, verify_cla
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+from open_vgpu.net_client import build_hardened_opener, validate_endpoint_url  # noqa: E402
 
 TRUSTED_MAINTAINERS = frozenset({"vk1815918", "pvarshh", "reason-machines[bot]"})
 
@@ -196,17 +199,19 @@ def run_isolated_sandbox_verification(repo_root: Path, pr_number: int | None = N
         }
 
 
-def _gh_get(url: str, token: str, accept: str = "application/vnd.github+json") -> Any:
+def _gh_get(url: str, token: str, accept: str = "application/vnd.github+json", *, opener: Any = None) -> Any:
+    safe_url = validate_endpoint_url(url, allow_loopback_http=False)
     req = urllib.request.Request(
-        url,
+        safe_url,
         headers={
             "Accept": accept,
-            "User-Agent": "open-vgpu-pr-auditor/1.0",
+            "User-Agent": "open-vgpu-pr-auditor/0.4.0",
             **({"Authorization": f"Bearer {token}"} if token else {}),
         },
     )
-    with urllib.request.urlopen(req, timeout=20) as r:
-        raw = r.read().decode("utf-8", errors="replace")
+    http_opener = opener if opener is not None else build_hardened_opener()
+    with http_opener.open(req, timeout=20) as r:
+        raw = r.read(4 * 1024 * 1024).decode("utf-8", errors="replace")
         return json.loads(raw) if "json" in accept else raw
 
 

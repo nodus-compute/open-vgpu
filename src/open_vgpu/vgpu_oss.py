@@ -8,18 +8,22 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import posixpath
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from .crypto import atomic_write_0600, ensure_secure_dir
 from .errors import Error
 
 _MEM_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([kmgt]?i?b?)?\s*$", re.IGNORECASE)
@@ -27,8 +31,76 @@ MAX_SLICE_MEM_MB = 16777216
 DANGEROUS_LOADER_ENV_VARS = (
     "LD_AUDIT",
     "CUDA_INJECTION64_PATH",
+    "CUDA_INJECTION32_PATH",
     "NV_COMPUTE_SANITIZER_LOCAL_CONNECTION_OVERRIDE",
+    "CUDA_MPS_PIPE_DIRECTORY",
+    "CUDA_MPS_LOG_DIRECTORY",
 )
+DANGEROUS_LOADER_ENV_PREFIXES = (
+    "NV_COMPUTE_SANITIZER_",
+    "CU_HOOK_",
+)
+SCRUBBED_SLICE_LIMIT_ENV_VARS = (
+    "CUDA_DEVICE_MEMORY_LIMIT",
+    *(f"CUDA_DEVICE_MEMORY_LIMIT_{i}" for i in range(16)),
+    "VGPU_RESERVE",
+    "VGPU_MEM_LIMIT_MB",
+    "VGPU_MEM_LIMIT",
+    "CUDA_MPS_ACTIVE_THREAD_PERCENTAGE",
+    "CUDA_MPS_PINNED_DEVICE_MEM_LIMIT",
+)
+_UNSAFE_LIB_DIR_PREFIXES = (
+    "/tmp",
+    "/private/tmp",
+    "/var/tmp",
+    "/private/var/tmp",
+    "/dev/shm",
+)
+
+
+def sanitize_ld_library_path(raw_path: str) -> tuple[str, list[str]]:
+    """Strip empty, relative, temp/shm, symlinked, or world-writable LD_LIBRARY_PATH entries."""
+    if not raw_path:
+        return "", []
+    kept: list[str] = []
+    removed: list[str] = []
+    for seg in raw_path.split(":"):
+        s = seg.strip()
+        if not s or not s.startswith("/"):
+            removed.append(seg)
+            continue
+        norm = posixpath.normpath(s)
+        if any(norm == p or norm.startswith(p + "/") for p in _UNSAFE_LIB_DIR_PREFIXES):
+            removed.append(seg)
+            continue
+        try:
+            if os.path.lexists(norm):
+                st = os.lstat(norm)
+                if stat.S_ISLNK(st.st_mode) or (st.st_mode & 0o002):
+                    removed.append(seg)
+                    continue
+        except OSError:
+            removed.append(seg)
+            continue
+        kept.append(s)
+    return ":".join(kept), removed
+
+
+def scrub_slice_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """Return a copy of `environ` purged of loader hijacks, sanitizer hooks, and ordinal limit overrides."""
+    env = dict(environ)
+    for bad_var in (*DANGEROUS_LOADER_ENV_VARS, *SCRUBBED_SLICE_LIMIT_ENV_VARS):
+        env.pop(bad_var, None)
+    for key in list(env.keys()):
+        if key.startswith((*DANGEROUS_LOADER_ENV_PREFIXES, "CUDA_DEVICE_MEMORY_LIMIT_")):
+            env.pop(key, None)
+    if "LD_LIBRARY_PATH" in env:
+        cleaned, _ = sanitize_ld_library_path(env["LD_LIBRARY_PATH"])
+        if cleaned:
+            env["LD_LIBRARY_PATH"] = cleaned
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 
 def parse_mem_mb(spec: str | int | float) -> int:
@@ -76,8 +148,9 @@ def _shim_src_dir() -> Path:
 
 
 def ensure_open_shim(build_dir: Path | None = None) -> Path:
-    if Path("/opt/open-vgpu/lib/libopenvgpu.so").is_file() and build_dir is None:
-        return Path("/opt/open-vgpu/lib/libopenvgpu.so")
+    default_opt = Path("/opt/open-vgpu/lib/libopenvgpu.so")
+    if build_dir is None and default_opt.is_file() and not default_opt.is_symlink():
+        return default_opt
     src = _shim_src_dir()
     if build_dir is not None:
         out = Path(build_dir)
@@ -86,7 +159,11 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
         out = state_base / "shim"
     else:
         out = src / "build"
+    if out.is_symlink():
+        raise Error("insecure_shim_path", f"refusing symlinked shim build directory {out}", 503)
     lib = out / "libopenvgpu.so"
+    if lib.is_symlink():
+        raise Error("insecure_shim_path", f"refusing symlinked shim path {lib}", 503)
     build_sh = src / "build.sh"
     sources = [p for p in (src / "openvgpu.c", build_sh) if p.is_file()]
     # A package upgrade replaces the source; a library built from the old one is stale.
@@ -94,10 +171,22 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
         return lib
     if not build_sh.is_file():
         raise Error("shim_missing", f"libopenvgpu.so source not found at {src}", 503)
-    out.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(["sh", str(build_sh), str(out)], capture_output=True, text=True, timeout=60)
-    if proc.returncode != 0:
-        raise Error("shim_build_failed", proc.stderr.strip() or proc.stdout.strip(), 500)
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stage_dir = out / f".stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    ensure_secure_dir(stage_dir, mode=0o700, error_code="insecure_shim_path")
+    try:
+        proc = subprocess.run(["sh", str(build_sh), str(stage_dir)], capture_output=True, text=True, timeout=60)
+        if proc.returncode != 0:
+            raise Error("shim_build_failed", proc.stderr.strip() or proc.stdout.strip(), 500)
+        staged_lib = stage_dir / "libopenvgpu.so"
+        if staged_lib.is_symlink() or not staged_lib.is_file():
+            raise Error("shim_build_failed", f"build script did not produce regular file {staged_lib}", 500)
+        os.chmod(staged_lib, 0o755)
+        if lib.is_symlink() or out.is_symlink():
+            raise Error("insecure_shim_path", f"refusing to replace symlink at {lib}", 503)
+        os.replace(staged_lib, lib)
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
     return lib
 
 
@@ -157,26 +246,13 @@ class OpenVGPUManager:
 
     def _save(self, data: dict[str, dict[str, Any]]) -> None:
         self._reject_symlinked_ledger()
-        tmp = self.ledger_path.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
-        if tmp.is_symlink():
-            raise Error("unsafe_slice_ledger", f"temporary slice ledger {tmp} must not be a symlink", 503)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(tmp, flags, 0o600)
-        os.fchmod(fd, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:  # durable before the rename, so a crash never leaves an empty ledger
-                f.write(json.dumps(data, indent=2, sort_keys=True))
-                f.flush()
-                os.fsync(f.fileno())
-            self._reject_symlinked_ledger()
-            os.replace(tmp, self.ledger_path)
-            os.chmod(self.ledger_path, 0o600)
-        except Exception:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
+        payload = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        atomic_write_0600(
+            self.ledger_path,
+            payload,
+            secure_parent=True,
+            error_code="unsafe_slice_ledger",
+        )
 
     @staticmethod
     def query_gpu_mem_mb(gpu_index: int) -> int:
@@ -255,9 +331,7 @@ class OpenVGPUManager:
             raise Error("invalid_request", "provide a command after -- (for example: open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py)", 400)
         lib = ensure_open_shim(self.state_dir / "bin")
         rec = self.create(gpu_index=gpu_index, mem_limit_mb=mem_limit_mb, gpu_total_mb=gpu_total_mb)
-        env = os.environ.copy()
-        for bad_var in DANGEROUS_LOADER_ENV_VARS:
-            env.pop(bad_var, None)
+        env = scrub_slice_environment(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
         env["LD_PRELOAD"] = str(lib)
         env["VGPU_MEM_LIMIT_MB"] = str(mem_limit_mb)

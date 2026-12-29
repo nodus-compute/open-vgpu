@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import fcntl
 import hmac
 import json
 import os
+import re
+import stat
 import sys
 import threading
 import time
@@ -155,6 +158,38 @@ def parser():
     ui_p.add_argument("--once", action="store_true", help="handle a single HTTP request and exit")
     ui_p.add_argument("--dump-json", action="store_true", help="print /v1/local-fleet JSON snapshot and exit")
     ui_p.add_argument("--node-id", default=None, help="optional override for hostname")
+    ui_p.add_argument("--allow-remote", action="store_true", help="explicitly permit binding local UI to a non-loopback address")
+
+    cry_p = sub.add_parser("crypto", help="RFC 8439 ChaCha20-Poly1305 AEAD secret vault and checkpoint integrity sealer")
+    cry_sub = cry_p.add_subparsers(dest="crypto_action", required=True)
+
+    cry_seal = cry_sub.add_parser("seal", help="encrypt a file into a purpose-bound ChaCha20-Poly1305 AEAD JSON envelope")
+    cry_seal.add_argument("--in", required=True, dest="in_path", help="input plaintext file")
+    cry_seal.add_argument("--out", required=True, dest="out_path", help="output AEAD JSON envelope file")
+    cry_seal.add_argument("--purpose", default="secret.file.v1", help="cryptographic purpose bound into AEAD AAD")
+    cry_seal.add_argument("--passphrase-env", default=None, dest="passphrase_env",
+                          help="environment variable holding PBKDF2 passphrase (uses host master key when omitted)")
+
+    cry_open = cry_sub.add_parser("open", help="verify and decrypt a ChaCha20-Poly1305 AEAD JSON envelope")
+    cry_open.add_argument("--in", required=True, dest="in_path", help="input AEAD JSON envelope file")
+    cry_open.add_argument("--out", required=True, dest="out_path", help="output decrypted file (written 0600 atomically)")
+    cry_open.add_argument("--purpose", default="secret.file.v1", help="expected cryptographic purpose bound in AEAD AAD")
+    cry_open.add_argument("--passphrase-env", default=None, dest="passphrase_env",
+                          help="environment variable holding PBKDF2 passphrase")
+
+    cry_sc = cry_sub.add_parser("seal-checkpoint", help="compute chunked SHA-256 digests of a directory and AEAD-seal the manifest")
+    cry_sc.add_argument("--dir", required=True, dest="dir_path", help="checkpoint or artifact directory to seal")
+    cry_sc.add_argument("--out", required=True, dest="out_path", help="output sealed manifest JSON file")
+    cry_sc.add_argument("--purpose", default="checkpoint.seal.v1", help="cryptographic purpose bound into AEAD AAD")
+    cry_sc.add_argument("--passphrase-env", default=None, dest="passphrase_env",
+                        help="environment variable holding PBKDF2 passphrase (uses host master key when omitted)")
+
+    cry_vc = cry_sub.add_parser("verify-checkpoint", help="verify AEAD checkpoint seal authenticity and file SHA-256 integrity")
+    cry_vc.add_argument("--dir", required=True, dest="dir_path", help="checkpoint or artifact directory to verify")
+    cry_vc.add_argument("--seal", required=True, dest="seal_path", help="sealed manifest JSON file")
+    cry_vc.add_argument("--purpose", default="checkpoint.seal.v1", help="expected cryptographic purpose bound in AEAD AAD")
+    cry_vc.add_argument("--passphrase-env", default=None, dest="passphrase_env",
+                        help="environment variable holding PBKDF2 passphrase")
 
     connection = sub.add_parser("connection")
     actions = connection.add_subparsers(dest="connection_action", required=True)
@@ -237,8 +272,72 @@ def connection_worker(server, connection):
             break
 
 
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _read_regular_bytes_nofollow(path: Path, *, max_bytes: int = 64 * 1024 * 1024) -> bytes:
+    if path.is_symlink():
+        raise Error("insecure_file_path", f"refusing symlinked input file {path}", 400)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except FileNotFoundError:
+        raise Error("file_not_found", f"file {path} does not exist", 404) from None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Error("insecure_file_path", f"refusing symlinked input file {path}", 400) from None
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise Error("insecure_file_path", f"input {path} must be a regular file", 400)
+        if st.st_size > max_bytes:
+            raise Error("payload_too_large", f"input {path} exceeds {max_bytes} byte limit", 413)
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            buf = os.read(fd, 1024 * 1024)
+            if not buf:
+                break
+            total += len(buf)
+            if total > max_bytes:
+                raise Error("payload_too_large", f"input {path} exceeds {max_bytes} byte limit", 413)
+            chunks.append(buf)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _resolve_crypto_key_material(
+    state: Path,
+    passphrase_env: str | None,
+    *,
+    env_doc: dict | None = None,
+) -> tuple[bytes | None, str | None]:
+    if passphrase_env is not None:
+        env_name = passphrase_env.strip()
+        if not _ENV_VAR_NAME_RE.match(env_name):
+            raise Error(
+                "invalid_passphrase_env",
+                "--passphrase-env must be an environment variable name, never a literal secret",
+                400,
+            )
+        val = os.environ.get(env_name, "")
+        if not val:
+            raise Error("passphrase_required", f"environment variable {env_name} is unset or empty", 401)
+        return None, val
+    if env_doc is not None and env_doc.get("kdf") == "pbkdf2-hmac-sha256":
+        raise Error(
+            "passphrase_required",
+            "envelope uses PBKDF2 passphrase derivation, pass --passphrase-env <ENVVAR>",
+            401,
+        )
+    from .crypto import load_or_create_host_master_key
+    return load_or_create_host_master_key(state), None
+
+
 def _telemetry_command_name(args) -> str:
-    for attr in ("slice_action", "mig_action", "share_action", "license_action", "connection_action", "telemetry_action"):
+    for attr in ("slice_action", "mig_action", "share_action", "license_action", "connection_action", "telemetry_action", "crypto_action"):
         sub_val = getattr(args, attr, None)
         if sub_val:
             return f"{args.command}.{sub_val}"
@@ -295,7 +394,64 @@ def _run_cli_command(args, state: Path) -> int:
             once=args.once,
             dump_json=args.dump_json,
             node_id=args.node_id,
+            allow_remote=args.allow_remote,
         )
+    if args.command == "crypto":
+        from .crypto import (
+            atomic_write_0600,
+            open_secret_envelope,
+            seal_artifact_manifest,
+            seal_secret_envelope,
+            verify_artifact_manifest,
+        )
+        if args.crypto_action == "seal":
+            in_p = Path(os.path.abspath(os.path.expanduser(args.in_path)))
+            out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
+            raw_pt = _read_regular_bytes_nofollow(in_p)
+            mk, pp = _resolve_crypto_key_material(state, args.passphrase_env)
+            env_doc = seal_secret_envelope(raw_pt, purpose=args.purpose, master_key=mk, passphrase=pp)
+            atomic_write_0600(out_p, (json.dumps(env_doc, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            res = {"ok": True, "action": "seal", "out": str(out_p), "purpose": args.purpose, "kdf": env_doc["kdf"]}
+        elif args.crypto_action == "open":
+            in_p = Path(os.path.abspath(os.path.expanduser(args.in_path)))
+            out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
+            try:
+                env_doc = json.loads(_read_regular_bytes_nofollow(in_p).decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise Error("invalid_envelope", f"corrupt envelope JSON in {in_p}: {exc}", 400) from None
+            if not isinstance(env_doc, dict):
+                raise Error("invalid_envelope", "envelope must be a JSON object", 400)
+            mk, pp = _resolve_crypto_key_material(state, args.passphrase_env, env_doc=env_doc)
+            pt = open_secret_envelope(env_doc, expected_purpose=args.purpose, master_key=mk, passphrase=pp)
+            atomic_write_0600(out_p, pt)
+            res = {"ok": True, "action": "open", "out": str(out_p), "purpose": args.purpose, "bytes": len(pt)}
+        elif args.crypto_action == "seal-checkpoint":
+            dir_p = Path(os.path.abspath(os.path.expanduser(args.dir_path)))
+            out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
+            mk, pp = _resolve_crypto_key_material(state, args.passphrase_env)
+            seal_doc = seal_artifact_manifest(dir_p, master_key=mk, passphrase=pp, purpose=args.purpose)
+            atomic_write_0600(out_p, (json.dumps(seal_doc, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+            res = {
+                "ok": True,
+                "action": "seal-checkpoint",
+                "dir": str(dir_p),
+                "out": str(out_p),
+                "purpose": args.purpose,
+                "kdf": seal_doc["kdf"],
+            }
+        else:
+            dir_p = Path(os.path.abspath(os.path.expanduser(args.dir_path)))
+            seal_p = Path(os.path.abspath(os.path.expanduser(args.seal_path)))
+            try:
+                seal_doc = json.loads(_read_regular_bytes_nofollow(seal_p).decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise Error("invalid_envelope", f"corrupt checkpoint seal JSON in {seal_p}: {exc}", 400) from None
+            if not isinstance(seal_doc, dict):
+                raise Error("invalid_envelope", "checkpoint seal must be a JSON object", 400)
+            mk, pp = _resolve_crypto_key_material(state, args.passphrase_env, env_doc=seal_doc)
+            res = {"ok": True, **verify_artifact_manifest(dir_p, seal_doc, master_key=mk, passphrase=pp, purpose=args.purpose)}
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+        return 0
     if args.command == "doctor":
         from .diagnostics import inspect_daemon
         result = inspect_daemon(port=args.port, token_path=args.local_token_file or state / "local.token")
@@ -467,10 +623,27 @@ def _run_cli_command(args, state: Path) -> int:
                               allowed_images=None if args.allow_qualified_jobs else (args.allow_image or ()))
         result = getattr(connection, args.connection_action)(**parameters)
     else:
-        daemon_file = open(state / "daemon.lock", "a")
+        from .crypto import ensure_secure_dir
+        ensure_secure_dir(state, mode=0o700, error_code="insecure_state_dir")
+        lock_p = state / "daemon.lock"
+        if lock_p.is_symlink():
+            raise Error("insecure_lock_path", f"refusing symlinked daemon lock {lock_p}", 503)
+        lock_flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            lock_fd = os.open(str(lock_p), lock_flags, 0o600)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise Error("insecure_lock_path", f"refusing symlinked daemon lock {lock_p}", 503) from None
+            raise
+        if not stat.S_ISREG(os.fstat(lock_fd).st_mode):
+            os.close(lock_fd)
+            raise Error("insecure_lock_path", f"daemon lock {lock_p} must be a regular file", 503)
+        os.fchmod(lock_fd, 0o600)
+        daemon_file = os.fdopen(lock_fd, "r+", encoding="utf-8")
         try:
             fcntl.flock(daemon_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            daemon_file.close()
             raise Error("daemon_running", "another daemon already owns this state directory") from None
         server = bridge_server = bridge_thread = local_server = local_thread = None
         try:
@@ -524,7 +697,8 @@ def _run_cli_command(args, state: Path) -> int:
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    state = Path(args.state_dir).expanduser().resolve()
+    raw_state = Path(os.path.abspath(os.path.expanduser(args.state_dir)))
+    state = raw_state if raw_state.is_symlink() else (raw_state.parent.resolve() / raw_state.name)
     cmd_name = _telemetry_command_name(args)
     try:
         return _run_cli_command(args, state)

@@ -43,7 +43,7 @@ Each container gets two CDI devices. `nvidia.com/gpu=0` provides the GPU and dri
 
 ## Kubernetes
 
-You need the [open-vgpu chart](../../../charts/open-vgpu) (version 0.3.3 or newer) installed, and a GPU
+You need the [open-vgpu chart](../../../charts/open-vgpu) (version 0.4.0 or newer) installed, and a GPU
 node whose container runtime injects the NVIDIA driver. If NVIDIA is not the node's default runtime,
 install the chart with `--set runtimeClassName=nvidia` and add `runtimeClassName: nvidia` to both pod
 specs in `kubernetes.yaml`.
