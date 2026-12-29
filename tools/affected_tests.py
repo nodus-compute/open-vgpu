@@ -19,10 +19,24 @@ ROOT = Path(__file__).resolve().parents[1]
 FULL_SUITE_TRIGGERS = (
     "pyproject.toml",
     "build_backend.py",
-    ".github/workflows/",
+    ".github/",
     "tools/",
     "scripts/",
     "shim/",
+    "charts/",
+    "deploy/",
+    "web/",
+    "docs/",
+    "integrations/",
+    "rust/",
+    "README.md",
+    "AGENTS.md",
+    "llms.txt",
+    "CLA.md",
+    "CONTRIBUTING.md",
+    "GOVERNANCE.md",
+    "LICENSING.md",
+    "MAINTAINERS.md",
 )
 
 

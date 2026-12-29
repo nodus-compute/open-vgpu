@@ -67,9 +67,9 @@ export function renderLandingHTML(publicStats = {}, nonce = "") {
 html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
 body {
   margin: 0;
-  font: 16px/1.68 var(--sans);
+  font: 0.95rem/1.66 var(--sans);
   background: var(--bg);
-  color: var(--ink);
+  color: var(--ink-dim);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -79,7 +79,7 @@ h1, h2, h3, h4 {
   color: var(--ink);
   text-wrap: balance;
 }
-p, li { text-wrap: pretty; }
+p, li { text-wrap: pretty; overflow-wrap: break-word; }
 :target { scroll-margin-top: 5rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
@@ -87,7 +87,7 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code, pre { font-family: var(--mono); }
 p code, li code, td code {
-  font-size: 0.88em;
+  font-size: 0.86em;
   background: var(--bg-well);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -96,9 +96,9 @@ p code, li code, td code {
 }
 [hidden] { display: none !important; }
 
-.container { max-width: 1020px; margin: 0 auto; padding: 0 28px; }
+.container { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
 
-/* Masthead Navigation — Cohesive with nodus-compute.ai & research.nodus-compute.ai */
+/* Masthead Navigation */
 .topbar {
   position: sticky;
   top: 0;
@@ -109,10 +109,10 @@ p code, li code, td code {
   border-bottom: 1px solid var(--line);
 }
 .topbar-inner {
-  max-width: 1020px;
+  max-width: 1000px;
   margin: 0 auto;
   padding: 0 28px;
-  min-height: 64px;
+  min-height: 60px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -134,13 +134,13 @@ p code, li code, td code {
 }
 .brand[aria-current="page"] { border-bottom-color: var(--ink); }
 .brand-wordmark {
-  font: 400 23px/1 var(--serif);
-  letter-spacing: -0.04em;
+  font: 400 1.45rem/1 var(--serif);
+  letter-spacing: -0.045em;
   color: var(--ink);
 }
 .brand-lab-link {
-  font: 500 11px/1 var(--mono);
-  letter-spacing: 0.04em;
+  font: 500 0.6875rem/1 var(--mono);
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
   transition: color 0.15s;
@@ -156,7 +156,7 @@ p code, li code, td code {
 .nav-link {
   padding: 6px 11px;
   border-radius: 6px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 500;
   color: var(--muted);
   border-bottom: 1.5px solid transparent;
@@ -174,7 +174,7 @@ p code, li code, td code {
   border: 1px solid var(--line-bright);
   background: var(--paper);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   margin-left: 6px;
 }
@@ -184,57 +184,68 @@ p code, li code, td code {
   color: var(--accent);
 }
 
-/* Editorial Research Hero */
+/* Editorial Research Hero — High Typographic Contrast */
 .hero {
-  padding: 68px 0 60px;
+  padding: 76px 0 64px;
 }
 .lab-kicker {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  font: 500 11.5px/1.4 var(--mono);
-  letter-spacing: 0.04em;
+  font: 500 0.72rem/1.4 var(--mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 .lab-kicker .kicker-tag {
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid #bcdca8;
-  padding: 3px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
+  letter-spacing: 0.05em;
 }
 .hero h1 {
-  margin: 0 0 20px;
-  font-size: clamp(2.45rem, 5.2vw, 3.8rem);
-  line-height: 1.04;
+  margin: 0 0 22px;
+  font-size: clamp(2.65rem, 1.65rem + 3.8vw, 4.15rem);
+  line-height: 1.03;
+  letter-spacing: -0.045em;
+  max-width: 17.5ch;
+  color: var(--ink);
+}
+.hero h1 .h1-subline {
+  display: block;
+  margin-top: 6px;
+  font-style: italic;
+  color: var(--accent);
+  font-size: 0.88em;
   letter-spacing: -0.035em;
-  max-width: 17ch;
 }
 .hero-sub {
   margin: 0 0 32px;
-  max-width: 62ch;
-  font-size: 18px;
-  line-height: 1.66;
-  color: var(--ink-dim);
+  max-width: 54ch;
+  font-size: 1.0625rem;
+  line-height: 1.64;
+  color: var(--muted);
 }
 
-/* Archival Specimen Install Sheet */
+/* Clean Install Bar */
 .install-box {
   background: var(--paper);
-  border: 1px solid var(--line-bright);
+  border: 1px solid #c9cfc2;
   border-radius: 8px;
-  max-width: 740px;
+  max-width: 700px;
   overflow: hidden;
+  box-shadow: 0 1px 2px rgba(22, 25, 22, 0.03);
 }
 .install-cmd-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 13px 16px;
   background: var(--paper);
 }
 .cmd-prompt {
@@ -245,7 +256,7 @@ p code, li code, td code {
 }
 .install-code {
   flex: 1;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--ink);
   overflow-x: auto;
   white-space: nowrap;
@@ -254,9 +265,9 @@ p code, li code, td code {
   background: var(--bg-well);
   border: 1px solid var(--line-bright);
   border-radius: 6px;
-  min-height: 36px;
-  padding: 0 14px;
-  font: 500 12px/1 var(--mono);
+  min-block-size: 34px;
+  padding: 4px 13px;
+  font: 500 0.75rem/1.2 var(--mono);
   color: var(--ink);
   white-space: nowrap;
   transition: border-color 0.15s, background 0.15s, color 0.15s;
@@ -268,10 +279,10 @@ p code, li code, td code {
   color: var(--accent);
 }
 .install-meta {
-  padding: 9px 16px;
+  padding: 8px 16px;
   border-top: 1px solid var(--line);
   background: #f6f7f3;
-  font: 400 12px/1.4 var(--mono);
+  font: 400 0.75rem/1.4 var(--mono);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -279,18 +290,45 @@ p code, li code, td code {
   gap: 12px;
   flex-wrap: wrap;
 }
-details.install-more {
+details.install-more,
+details.disclosure-drawer {
   border-top: 1px solid var(--line);
   background: #f6f7f3;
 }
-details.install-more summary {
+details.disclosure-drawer {
+  margin-top: 18px;
+  border: 1px solid #cdd3c7;
+  border-radius: 6px;
+  overflow: hidden;
+}
+details.install-more summary,
+details.disclosure-drawer summary {
   padding: 10px 16px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ink-dim);
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  list-style: none;
 }
-details.install-more summary:hover { color: var(--accent); }
+details.install-more summary::-webkit-details-marker,
+details.disclosure-drawer summary::-webkit-details-marker { display: none; }
+details.install-more summary::after,
+details.disclosure-drawer summary::after {
+  content: "+ Expand";
+  font: 500 0.7rem/1 var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.03em;
+}
+details[open].install-more summary::after,
+details[open].disclosure-drawer summary::after {
+  content: "− Hide";
+}
+details.install-more summary:hover,
+details.disclosure-drawer summary:hover { color: var(--accent); }
 .alt-installs {
   padding: 4px 16px 16px;
   display: grid;
@@ -308,13 +346,13 @@ details.install-more summary:hover { color: var(--accent); }
   flex-wrap: wrap;
 }
 .alt-label {
-  font: 500 11.5px/1.2 var(--mono);
+  font: 500 0.72rem/1.2 var(--mono);
   color: var(--muted);
-  min-width: 130px;
+  min-width: 120px;
 }
 .alt-code {
   flex: 1;
-  font-size: 12.5px;
+  font-size: 0.78rem;
   color: var(--ink);
   overflow-x: auto;
   white-space: nowrap;
@@ -332,10 +370,10 @@ details.install-more summary:hover { color: var(--accent); }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 18px;
+  min-block-size: 40px;
+  padding: 8px 18px;
   border-radius: 6px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   border: 1px solid var(--line-bright);
   background: var(--paper);
@@ -354,35 +392,44 @@ details.install-more summary:hover { color: var(--accent); }
   color: #ffffff;
 }
 
-/* Research Monograph Sections — Top Charcoal Hairline Rules */
+/* Research Monograph Sections — Distinct Editorial Headings */
 section.block {
-  padding: 56px 0 68px;
+  padding: 64px 0 72px;
   border-top: 1px solid var(--rule-ink);
 }
 .section-head {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 24px;
-  margin-bottom: 32px;
-  align-items: baseline;
+  margin-bottom: 34px;
+  max-width: 680px;
 }
 .section-index {
-  font: 500 11.5px/1.5 var(--mono);
-  letter-spacing: 0.05em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 0.7rem/1.3 var(--mono);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent);
+  margin-bottom: 12px;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
 }
 .section-head h2 {
-  margin: 0 0 10px;
-  font-size: clamp(1.7rem, 3.2vw, 2.3rem);
-  line-height: 1.14;
-  letter-spacing: -0.03em;
+  margin: 0 0 12px;
+  font-size: clamp(1.95rem, 1.45rem + 1.8vw, 2.65rem);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.section-head h2 em {
+  font-style: italic;
+  color: var(--accent);
 }
 .section-head p {
   margin: 0;
   color: var(--muted);
-  max-width: 62ch;
-  font-size: 16px;
+  max-width: 54ch;
+  font-size: 0.96rem;
+  line-height: 1.6;
 }
 
 /* Interactive Apparatus: GPU Memory Partitioner */
@@ -392,26 +439,12 @@ section.block {
   border-radius: 8px;
   padding: 24px;
 }
-.figure-caption-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-  font: 500 11px/1.4 var(--mono);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--muted);
-  flex-wrap: wrap;
-}
 .slicer-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 18px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -421,18 +454,18 @@ section.block {
   gap: 10px;
 }
 .hw-picker label {
-  font: 500 12px/1 var(--mono);
+  font: 500 0.72rem/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 .hw-select {
   background: var(--bg-well);
   border: 1px solid var(--line-bright);
   border-radius: 6px;
-  min-height: 36px;
-  padding: 0 12px;
-  font-size: 13.5px;
+  min-block-size: 36px;
+  padding: 4px 12px;
+  font-size: 0.84375rem;
   font-weight: 500;
   color: var(--ink);
 }
@@ -450,7 +483,7 @@ section.block {
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: 0.78rem;
   font-weight: 500;
   color: var(--muted);
 }
@@ -479,19 +512,20 @@ section.block {
   align-items: center;
   gap: 10px;
   font-family: var(--serif);
-  font-size: 19px;
-  letter-spacing: -0.02em;
+  font-size: 1.25rem;
+  letter-spacing: -0.025em;
+  color: var(--ink);
 }
 .engine-pill {
-  font: 500 11px/1 var(--mono);
-  padding: 5px 9px;
+  font: 500 0.6875rem/1.2 var(--mono);
+  padding: 4px 9px;
   border-radius: 999px;
   background: var(--accent-soft);
   border: 1px solid #b5d8a1;
   color: var(--accent);
 }
 .vram-summary-txt {
-  font: 500 12.5px/1 var(--mono);
+  font: 500 0.78rem/1.2 var(--mono);
   color: var(--ink-dim);
 }
 
@@ -500,7 +534,7 @@ section.block {
   margin: 14px 0 10px;
 }
 .hbm-bar {
-  height: 38px;
+  min-block-size: 38px;
   border-radius: 6px;
   background: #edf0e9;
   border: 1px solid var(--line-bright);
@@ -508,11 +542,11 @@ section.block {
   overflow: hidden;
 }
 .hbm-seg {
-  height: 100%;
+  min-block-size: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font: 500 11.5px/1 var(--mono);
+  font: 500 0.72rem/1 var(--mono);
   color: #ffffff;
   border-right: 1px solid rgba(255, 255, 255, 0.8);
   transition: width 0.2s ease;
@@ -535,7 +569,7 @@ section.block {
   position: absolute;
   top: -19px;
   transform: translateX(-50%);
-  font: 600 10.5px/1 var(--mono);
+  font: 600 0.66rem/1 var(--mono);
   color: var(--amber);
   white-space: nowrap;
 }
@@ -543,7 +577,7 @@ section.block {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--muted);
   margin-bottom: 18px;
   flex-wrap: wrap;
@@ -581,14 +615,14 @@ section.block {
 }
 .slice-name-txt {
   font-weight: 550;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .slice-role-txt {
-  font: 400 11.5px/1.3 var(--mono);
+  font: 400 0.72rem/1.3 var(--mono);
   color: var(--muted);
 }
 .slice-slider-col input[type="range"] {
@@ -602,19 +636,19 @@ section.block {
   gap: 8px;
 }
 .gib-badge {
-  font: 500 12.5px/1 var(--mono);
+  font: 500 0.78rem/1 var(--mono);
   min-width: 58px;
   text-align: right;
   color: var(--ink);
 }
 .remove-btn {
-  width: 26px;
-  height: 26px;
+  min-inline-size: 26px;
+  min-block-size: 26px;
   border-radius: 4px;
   border: 1px solid var(--line-bright);
   background: var(--paper);
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
 }
 .remove-btn:hover { border-color: var(--rose); color: var(--rose); background: #fef3f2; }
@@ -631,10 +665,10 @@ section.block {
   background: #fef3f2;
   border: 1px solid #df9f9a;
   color: var(--rose);
-  min-height: 36px;
-  padding: 0 14px;
+  min-block-size: 36px;
+  padding: 6px 14px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 .btn-oom:hover { border-color: var(--rose); background: #fde6e4; }
@@ -642,31 +676,28 @@ section.block {
   background: var(--bg-well);
   border: 1px solid var(--line-bright);
   color: var(--ink);
-  min-height: 36px;
-  padding: 0 14px;
+  min-block-size: 36px;
+  padding: 6px 14px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 .btn-subtle:hover { border-color: var(--ink); background: var(--bg-hover); }
 
 .oom-receipt {
   margin-top: 16px;
-  padding: 13px 16px;
+  padding: 12px 16px;
   border-radius: 6px;
   background: var(--accent-soft);
   border: 1px solid #9fd087;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--ink);
 }
 .oom-receipt strong { color: var(--accent); }
 
 .config-card {
-  margin-top: 20px;
   background: #f5f6f2;
-  border: 1px solid #cdd3c7;
-  border-radius: 6px;
-  overflow: hidden;
+  border-top: 1px solid #cdd3c7;
 }
 .config-bar {
   display: flex;
@@ -680,59 +711,68 @@ section.block {
 }
 .cfg-tabs { display: flex; gap: 6px; }
 .cfg-tab {
+  position: relative;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 5px 11px;
-  font: 500 12px/1.2 var(--mono);
+  font: 500 0.75rem/1.2 var(--mono);
   color: var(--muted);
 }
 .cfg-tab:hover { color: var(--ink); }
-.cfg-tab.active {
+.cfg-tab[aria-selected="true"] {
   background: var(--paper);
   border-color: var(--line-bright);
   color: var(--accent);
 }
+.cfg-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 4px 1px;
+  border-block-end: 2px solid var(--accent);
+}
 .config-pre {
   margin: 0;
   padding: 14px 16px;
-  font: 12.5px/1.62 var(--mono);
+  font: 0.78rem/1.62 var(--mono);
   color: var(--ink);
   overflow-x: auto;
-  max-height: 280px;
+  max-height: 260px;
   white-space: pre;
 }
 
-/* Three Reasons — Hairline Architectural Specimen Grid */
+/* Three Reasons — Distinct Serif Card Titles vs Calm Body */
 .reasons-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-bright);
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
 .reason-card {
-  padding: 24px 22px;
+  padding: 28px 24px;
   border-right: 1px solid var(--line);
 }
 .reason-card:last-child { border-right: none; }
 .reason-num {
   display: block;
-  font: 500 11px/1 var(--mono);
+  font: 600 0.68rem/1 var(--mono);
   color: var(--accent);
-  letter-spacing: 0.04em;
-  margin-bottom: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 14px;
 }
 .reason-card h3 {
-  margin: 0 0 10px;
-  font-size: 21px;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+  font-size: 1.45rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--ink);
 }
 .reason-card p {
   margin: 0;
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 0.9rem;
+  line-height: 1.62;
   color: var(--muted);
 }
 .inline-link {
@@ -743,7 +783,7 @@ section.block {
 }
 .inline-link:hover { text-decoration-color: var(--accent); }
 
-/* Publication-Grade 3-Column Comparison Table */
+/* Clean 3-Column Comparison Table */
 .table-wrap {
   background: var(--paper);
   border-top: 1px solid var(--ink);
@@ -753,88 +793,106 @@ section.block {
 table.compare-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 620px;
-  font-size: 14.5px;
+  min-width: 580px;
+  font-size: 0.9rem;
 }
 .compare-table th, .compare-table td {
   padding: 15px 18px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
+  color: var(--muted);
 }
 .compare-table thead th {
   background: #f4f6f1;
-  font: 600 11.5px/1.3 var(--mono);
+  font: 600 0.7rem/1.3 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.07em;
   color: var(--muted);
 }
 .compare-table tbody tr:last-child th,
 .compare-table tbody tr:last-child td { border-bottom: none; }
 .compare-table tbody th {
   font-family: var(--serif);
-  font-size: 17px;
+  font-size: 1.15rem;
   font-weight: 400;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: var(--ink);
   white-space: nowrap;
 }
 .compare-table tr.row-highlight {
   background: var(--accent-soft);
 }
+.compare-table tr.row-highlight td {
+  color: var(--ink-dim);
+}
+
+.specs-body {
+  padding: 14px 18px 16px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 24px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.specs-body strong {
+  color: var(--ink);
+  font-weight: 600;
+}
 
 /* Two-Step Open Core vs Nodus Fabric */
 .steps-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: 22px;
 }
 .step-card {
   background: var(--paper);
   border: 1px solid #c9cfc2;
   border-top: 2px solid var(--ink);
   border-radius: 6px;
-  padding: 26px;
+  padding: 28px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 18px;
+  gap: 20px;
 }
 .step-card.fabric {
   border-top-color: var(--accent);
 }
 .step-eyebrow {
-  font: 500 11px/1.2 var(--mono);
+  font: 600 0.68rem/1.2 var(--mono);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
 }
 .step-card.fabric .step-eyebrow { color: var(--accent); }
 .step-card h3 {
-  margin: 10px 0 8px;
-  font-size: 25px;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  margin: 10px 0 10px;
+  font-size: 1.75rem;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  color: var(--ink);
 }
 .step-card p {
   margin: 0 0 14px;
-  font-size: 14.5px;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 .step-card ul {
   margin: 0;
   padding-left: 18px;
   color: var(--ink-dim);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
-.step-card li { margin-bottom: 8px; }
+.step-card li { margin-bottom: 7px; }
 .mini-cmd {
-  margin-top: 14px;
   padding: 10px 12px;
-  border-radius: 6px;
-  background: #f5f6f2;
-  border: 1px solid var(--line);
-  font-size: 12.5px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  font-size: 0.78rem;
   color: var(--ink);
   overflow-x: auto;
   white-space: nowrap;
@@ -845,7 +903,7 @@ footer.site-footer {
   border-top: 1px solid var(--rule-ink);
   padding: 30px 0 48px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .footer-inner {
   display: flex;
@@ -861,24 +919,24 @@ footer.site-footer {
   flex-wrap: wrap;
 }
 .footer-brand strong {
-  font: 400 18px/1 var(--serif);
-  letter-spacing: -0.03em;
+  font: 400 1.15rem/1 var(--serif);
+  letter-spacing: -0.035em;
   color: var(--ink);
 }
 .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
 .footer-links a:hover { color: var(--accent); }
 
 @media (max-width: 860px) {
-  .section-head { grid-template-columns: 1fr; gap: 8px; }
   .reasons-grid { grid-template-columns: 1fr; }
   .reason-card { border-right: none; border-bottom: 1px solid var(--line); }
   .reason-card:last-child { border-bottom: none; }
   .steps-grid { grid-template-columns: 1fr; }
+  .specs-body { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .container, .topbar-inner { padding: 0 16px; }
-  .hero { padding: 44px 0 40px; }
-  section.block { padding: 44px 0 52px; }
+  .hero { padding: 48px 0 42px; }
+  section.block { padding: 46px 0 54px; }
   .slicer-card { padding: 16px; }
   .slice-row { grid-template-columns: 1fr; gap: 8px; }
   .install-cmd-row { flex-direction: column; align-items: stretch; }
@@ -900,9 +958,9 @@ footer.site-footer {
       <a class="brand-lab-link" href="https://nodus-compute.ai" target="_blank" rel="noreferrer">[Nodus Compute ↗]</a>
     </div>
     <nav class="nav-links" aria-label="Primary">
-      <a class="nav-link" href="#slicer">Try the Slicer</a>
+      <a class="nav-link" href="#slicer">Slicer</a>
       <a class="nav-link" href="/guides">Migration Guides</a>
-      <a class="nav-link" href="/fleet">Live Fleet Demo</a>
+      <a class="nav-link" href="/fleet">Fleet Console</a>
       <a class="nav-link gh-btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
     </nav>
   </div>
@@ -911,12 +969,12 @@ footer.site-footer {
 <main class="container">
   <section class="hero">
     <div class="lab-kicker">
-      <span class="kicker-tag">Apache-2.0 Open Source</span>
-      <span>Nodus Compute Systems Research · v0.4.0</span>
+      <span class="kicker-tag">Apache-2.0</span>
+      <span>Nodus Compute Research · v0.4.0</span>
     </div>
-    <h1>Run several AI jobs on one NVIDIA GPU.</h1>
+    <h1>Run several AI jobs on one NVIDIA GPU.<span class="h1-subline">Without crashes or rewrites.</span></h1>
     <p class="hero-sub">
-      Give each PyTorch, vLLM, SGLang, or Kubernetes workload its own GPU memory limit. When one job asks for too much memory, only that job gets an out-of-memory error while everything else on the card keeps running — with no code changes.
+      Give each workload its own GPU memory limit so an unexpected spike stays contained and everything else on the card keeps running.
     </p>
 
     <div class="install-box" role="region" aria-label="Install open-vgpu">
@@ -925,11 +983,11 @@ footer.site-footer {
         <button type="button" class="copy-btn" id="install-copy-btn">Copy</button>
       </div>
       <div class="install-meta">
-        <span>Free and open source (Apache-2.0) · Linux with NVIDIA GPUs, Docker, and Kubernetes</span>
-        <span id="live-community-stat">${stats.physical_gpus_7d > 0 ? escapeHtml(String(stats.physical_gpus_7d)) + " active community GPUs" : "v0.4.0 latest release"}</span>
+        <span>Linux · Docker · Kubernetes</span>
+        <span id="live-community-stat">${stats.physical_gpus_7d > 0 ? escapeHtml(String(stats.physical_gpus_7d)) + " active community GPUs" : "v0.4.0 release"}</span>
       </div>
       <details class="install-more">
-        <summary>Other ways to install (PyPI, uv, Kubernetes Helm, Docker CDI)</summary>
+        <summary>More install options (PyPI, uv, Helm, Docker CDI)</summary>
         <div class="alt-installs">
           <div class="alt-row">
             <span class="alt-label">Python / uv</span>
@@ -951,30 +1009,24 @@ footer.site-footer {
     </div>
 
     <div class="hero-actions">
-      <a class="btn btn-primary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Try 60-Second Free Colab Demo</a>
+      <a class="btn btn-primary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Try 60s Colab Demo</a>
+      <a class="btn" href="/fleet">Open Fleet Console →</a>
       <a class="btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star on GitHub</a>
-      <a class="btn" href="https://research.nodus-compute.ai" target="_blank" rel="noreferrer">Read Silicon Research ↗</a>
     </div>
   </section>
 
-  <!-- [01] INTERACTIVE GPU MEMORY SLICER -->
+  <!-- 01 INTERACTIVE GPU MEMORY SLICER -->
   <section class="block" id="slicer" aria-labelledby="slicer-heading">
     <div class="section-head">
-      <div class="section-index">[01] Interactive Apparatus</div>
-      <div>
-        <h2 id="slicer-heading">See how your jobs fit on one GPU</h2>
-        <p>Pick a GPU, drag the sliders to adjust each job's memory limit, and test what happens when one job spikes past its cap.</p>
-      </div>
+      <div class="section-index">01 · Interactive Slicer</div>
+      <h2 id="slicer-heading">See how your jobs fit on <em>one</em> card</h2>
+      <p>Drag any slider to resize a slice, or simulate a memory spike to see fault isolation in action.</p>
     </div>
 
     <div class="slicer-card">
-      <div class="figure-caption-top">
-        <span>Fig. 01 — Per-Workload GPU Memory Partitioner</span>
-        <span>Zero Code Changes · Exact Slice Visibility</span>
-      </div>
       <div class="slicer-top">
         <div class="hw-picker">
-          <label for="hw-select">GPU model</label>
+          <label for="hw-select">GPU</label>
           <select id="hw-select" class="hw-select">
             <option value="h100" selected>NVIDIA H100 · 80 GB</option>
             <option value="a100">NVIDIA A100 · 80 GB</option>
@@ -1002,8 +1054,8 @@ footer.site-footer {
         <div class="hbm-bar" id="hbm-bar" aria-label="GPU memory allocation bar"></div>
       </div>
       <div class="bar-caption">
-        <span id="hbm-caption-left">Each job sees only its assigned memory slice instead of the full card.</span>
-        <span id="slicer-save-kpi" style="font-family:var(--mono);font-size:12px">4 jobs sharing 1 GPU</span>
+        <span id="hbm-caption-left">Each workload sees only its own assigned slice.</span>
+        <span id="slicer-save-kpi" style="font-family:var(--mono);font-size:0.75rem">4 jobs sharing 1 GPU</span>
       </div>
 
       <div class="slices-list" id="slices-list"></div>
@@ -1013,61 +1065,60 @@ footer.site-footer {
           <button type="button" class="btn-oom" id="sim-oom-btn">Simulate out-of-memory error</button>
           <button type="button" class="btn-subtle" id="add-slice-btn">+ Add job</button>
         </div>
-        <span style="font:500 12px/1 var(--mono);color:var(--muted)" id="denials-counter">Contained OOM denials: 0</span>
+        <span style="font:500 0.75rem/1 var(--mono);color:var(--muted)" id="denials-counter">Contained OOM denials: 0</span>
       </div>
 
       <div class="oom-receipt" id="oom-receipt" role="status" aria-live="polite" hidden></div>
 
-      <div class="config-card">
-        <div class="config-bar">
-          <div class="cfg-tabs" role="tablist">
-            <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI commands</button>
-            <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes YAML</button>
+      <details class="disclosure-drawer">
+        <summary>Generated CLI commands &amp; Kubernetes YAML</summary>
+        <div class="config-card">
+          <div class="config-bar">
+            <div class="cfg-tabs" role="tablist" aria-label="Configuration format">
+              <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI commands</button>
+              <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes YAML</button>
+            </div>
+            <button type="button" class="copy-btn" id="cfg-copy-btn">Copy</button>
           </div>
-          <button type="button" class="copy-btn" id="cfg-copy-btn">Copy</button>
+          <pre class="config-pre" role="region" aria-label="Generated configuration" tabindex="0"><code id="cfg-output"></code></pre>
         </div>
-        <pre class="config-pre" role="region" aria-label="Generated configuration" tabindex="0"><code id="cfg-output"></code></pre>
-      </div>
+      </details>
     </div>
   </section>
 
-  <!-- [02] THREE PLAIN-ENGLISH REASONS -->
+  <!-- 02 THREE CONCISE REASONS -->
   <section class="block" id="why" aria-labelledby="why-heading">
     <div class="section-head">
-      <div class="section-index">[02] Rationale</div>
-      <div>
-        <h2 id="why-heading">Why teams use open-vgpu</h2>
-        <p>Most AI workloads use a fraction of an 80 GB GPU, yet dedicating whole cards leaves expensive memory sitting idle.</p>
-      </div>
+      <div class="section-index">02 · Why It Works</div>
+      <h2 id="why-heading">Built for shared GPUs, <em>without</em> the clutter</h2>
+      <p>Most AI services use only part of an 80 GB card. Slicing lets them share safely.</p>
     </div>
 
     <div class="reasons-grid">
       <article class="reason-card">
-        <span class="reason-num">[02.1] PACKING DENSITY</span>
-        <h3>Use more of every GPU</h3>
-        <p>Run model serving, fine-tuning, speech pipelines, and interactive notebooks side by side on a single GPU instead of provisioning four separate cards.</p>
+        <span class="reason-num">01 · Density</span>
+        <h3>Pack more on every card</h3>
+        <p>Run serving, fine-tuning, speech, and notebooks side by side on a single GPU instead of four separate cards.</p>
       </article>
       <article class="reason-card">
-        <span class="reason-num">[02.2] FAULT BOUNDARIES</span>
-        <h3>Stop noisy-neighbor crashes</h3>
-        <p>Each job sees and uses only its assigned memory limit, so <code>vLLM</code> and <code>SGLang</code> size their KV cache accurately on startup instead of grabbing the whole card.</p>
+        <span class="reason-num">02 · Isolation</span>
+        <h3>Contain memory spikes</h3>
+        <p>Each job sees only its assigned memory limit, so <code>vLLM</code> and <code>SGLang</code> size startup caches cleanly without neighbor crashes.</p>
       </article>
       <article class="reason-card">
-        <span class="reason-num">[02.3] DROP-IN ADOPTION</span>
+        <span class="reason-num">03 · Drop-In</span>
         <h3>Keep your existing code</h3>
-        <p>Works with PyTorch, vLLM, SGLang, Docker, and Kubernetes without code changes, and honors <code>HAMi</code> memory-limit settings. Read the <a class="inline-link" href="/guides">Migration Guides</a>.</p>
+        <p>Works directly with PyTorch, Docker, Kubernetes, and existing <code>HAMi</code> limits. Browse the <a class="inline-link" href="/guides">Migration Guides</a>.</p>
       </article>
     </div>
   </section>
 
-  <!-- [03] CLEAN 3-COLUMN COMPARISON -->
+  <!-- 03 ECOSYSTEM COMPARISON -->
   <section class="block" id="compare" aria-labelledby="compare-heading">
     <div class="section-head">
-      <div class="section-index">[03] Ecosystem</div>
-      <div>
-        <h2 id="compare-heading">Where open-vgpu fits</h2>
-        <p><code>open-vgpu</code> slices memory inside a GPU, so it either replaces existing Kubernetes sharing hooks or runs right inside cloud VMs launched by orchestrators.</p>
-      </div>
+      <div class="section-index">03 · Ecosystem</div>
+      <h2 id="compare-heading">Works alongside your <em>stack</em></h2>
+      <p>Replace legacy sharing hooks on Kubernetes, or run inside GPU nodes launched by your orchestrator.</p>
     </div>
 
     <div class="table-wrap" role="region" aria-labelledby="compare-heading" tabindex="0">
@@ -1075,75 +1126,85 @@ footer.site-footer {
         <thead>
           <tr>
             <th>Tool</th>
-            <th>Main job</th>
-            <th>When to choose it</th>
+            <th>Role</th>
+            <th>How it pairs</th>
           </tr>
         </thead>
         <tbody>
           <tr class="row-highlight">
-            <th scope="row">open-vgpu (Apache-2.0)</th>
-            <td>Enforces per-job GPU memory limits for CLI tasks, Docker containers, and Kubernetes pods</td>
-            <td>Several AI workloads need to share one NVIDIA GPU reliably without code changes</td>
+            <th scope="row">open-vgpu</th>
+            <td>Per-job GPU memory limits for CLI, Docker, and Kubernetes</td>
+            <td>Run several AI workloads reliably on one NVIDIA GPU</td>
           </tr>
           <tr>
             <th scope="row">HAMi</th>
-            <td>Kubernetes GPU sharing webhook and scheduler with memory and compute limits</td>
-            <td>Switch to <code>open-vgpu</code> when you want exact per-slice memory visibility for <code>vLLM</code>, hardened Kubernetes admission defaults, and a small zero-CUDA-header library</td>
+            <td>Kubernetes GPU sharing scheduler and hook</td>
+            <td>Drop-in upgrade with accurate per-slice memory visibility for <code>vLLM</code></td>
           </tr>
           <tr>
             <th scope="row">SkyPilot</th>
-            <td>Finds and launches GPU VMs and batch jobs across cloud providers and Kubernetes</td>
-            <td>Pair <code>open-vgpu</code> inside the GPU nodes <code>SkyPilot</code> launches to pack multiple jobs per card</td>
+            <td>Launches GPU VMs and batch jobs across clouds</td>
+            <td>Run <code>open-vgpu</code> inside <code>SkyPilot</code> nodes to pack multiple jobs per GPU</td>
           </tr>
           <tr>
             <th scope="row">dstack</th>
-            <td>Orchestrates AI dev environments, tasks, and services across clouds or your own servers</td>
-            <td>Run <code>open-vgpu</code> on your <code>dstack</code> hosts when multiple containers share a single GPU</td>
+            <td>Runs AI dev environments and services across clouds</td>
+            <td>Add <code>open-vgpu</code> on <code>dstack</code> hosts when containers share a card</td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <details class="disclosure-drawer">
+      <summary>Technical specifications &amp; benchmark details</summary>
+      <div class="specs-body">
+        <div><strong>Overhead:</strong> +0.08% kernel launch latency and 0.088 µs symbol lookup across 24 CUDA allocation paths.</div>
+        <div><strong>Footprint:</strong> ~600 lines of zero-header C11 (<code>libopenvgpu.so</code>), zero Python or Rust runtime dependencies.</div>
+        <div><strong>Kubernetes:</strong> Device Plugin, K8s 1.32+ DRA driver, TLS 1.3 admission webhook, and OCI CDI v0.6.0 specs.</div>
+        <div><strong>GPUs supported:</strong> NVIDIA Ampere, Ada, Hopper, and Blackwell on Linux driver 535+.</div>
+      </div>
+    </details>
   </section>
 
-  <!-- [04] TWO-STEP PATH: OPEN-VGPU -> NODUS FABRIC -->
+  <!-- 04 TWO-STEP PATH -->
   <section class="block" id="editions" aria-labelledby="editions-heading">
     <div class="section-head">
-      <div class="section-index">[04] Progression</div>
-      <div>
-        <h2 id="editions-heading">Start free. Upgrade only when you outgrow fixed limits.</h2>
-        <p>Everything you need for single-team GPU slicing is free and open source under Apache-2.0.</p>
-      </div>
+      <div class="section-index">04 · Editions</div>
+      <h2 id="editions-heading">Start free. Scale when you <em>need</em> elasticity.</h2>
+      <p>Single-team GPU slicing is 100% open source under Apache-2.0.</p>
     </div>
 
     <div class="steps-grid">
       <article class="step-card">
         <div>
-          <span class="step-eyebrow">Step 1 · Free &amp; Open Source (Apache-2.0)</span>
+          <span class="step-eyebrow">Open Source · Apache-2.0</span>
           <h3>open-vgpu</h3>
-          <p>Fixed per-job GPU memory limits for one team's workstations, servers, and Kubernetes clusters.</p>
+          <p>Fixed per-job memory limits for workstations, servers, and Kubernetes clusters.</p>
           <ul>
-            <li>1-command CLI (<code>open-vgpu slice run</code>) and Docker CDI spec generator</li>
-            <li>Kubernetes Device Plugin, K8s 1.32+ DRA driver, and Helm chart</li>
-            <li>Built-in manifest scanner (<code>open-vgpu security-audit --manifest</code>)</li>
-            <li>Hardware NVIDIA MIG helper and <a class="inline-link" href="/fleet">Live Fleet Demo</a></li>
+            <li>1-command CLI, Docker CDI, and Helm install</li>
+            <li>Kubernetes Device Plugin and 1.32+ DRA support</li>
+            <li>Manifest scanner and <a class="inline-link" href="/fleet">Live Fleet Console</a></li>
           </ul>
         </div>
-        <a class="btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">View GitHub Repository ↗</a>
+        <a class="btn" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">View on GitHub ↗</a>
       </article>
 
       <article class="step-card fabric">
         <div>
-          <span class="step-eyebrow">Step 2 · Optional Elastic &amp; Multi-Tenant Upgrade</span>
+          <span class="step-eyebrow">Elastic &amp; Multi-Tenant Upgrade</span>
           <h3>Nodus Fabric</h3>
-          <p>For teams that need more than 100% of a card's memory, dynamic compute borrowing during serving lulls, or isolation across untrusted teams.</p>
+          <p>For workloads that burst past physical memory, share idle compute, or isolate untrusted tenants.</p>
           <ul>
-            <li><strong>Free with idle sharing:</strong> Nodus runs encrypted workloads during your idle GPU windows while your own jobs keep priority</li>
-            <li><strong>Paid offline license:</strong> Keep 100% of capacity private with zero external sharing (<a class="inline-link" href="mailto:enterprise@nodus-compute.ai">enterprise@nodus-compute.ai</a>)</li>
-            <li>Adds microVM, hardware MIG, kernel network rules, and GPU memory scrubbing for multi-tenant clusters</li>
+            <li><strong>Free with idle sharing:</strong> your own jobs always keep priority</li>
+            <li><strong>Private enterprise license:</strong> 100% offline with zero external sharing</li>
+            <li>Adds microVM boundaries and elastic memory paging</li>
           </ul>
-          <div class="mini-cmd"><code>open-vgpu share on --token &lt;your-nodus-token&gt;</code></div>
+          <details class="disclosure-drawer" style="margin-top:14px">
+            <summary>View upgrade command &amp; enterprise contact</summary>
+            <div class="mini-cmd"><code>open-vgpu share on --token &lt;your-nodus-token&gt;</code> · <a class="inline-link" href="mailto:enterprise@nodus-compute.ai">enterprise@nodus-compute.ai</a></div>
+          </details>
         </div>
-        <a class="btn btn-primary" href="/fleet">Explore Live Fleet Demo →</a>
+        <a class="btn btn-primary" href="/fleet">Explore Fleet Console →</a>
       </article>
     </div>
   </section>
@@ -1153,14 +1214,14 @@ footer.site-footer {
   <div class="container footer-inner">
     <div class="footer-brand">
       <strong>open-vgpu</strong>
-      <span>by <a class="inline-link" href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Compute</a> · Apache-2.0 Open-Source Core</span>
+      <span>by <a class="inline-link" href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Compute</a> · Apache-2.0</span>
     </div>
     <div class="footer-links">
       <a href="/guides">Migration Guides</a>
-      <a href="/fleet">Live Fleet Demo</a>
+      <a href="/fleet">Fleet Console</a>
       <a href="https://research.nodus-compute.ai" target="_blank" rel="noreferrer">Research ↗</a>
-      <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">Free Colab Demo</a>
-      <a href="/telemetry">Telemetry &amp; Privacy</a>
+      <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">Colab Demo</a>
+      <a href="/telemetry">Privacy</a>
       <a href="/llms-full.txt">llms-full.txt</a>
       <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub ↗</a>
     </div>
@@ -1357,9 +1418,9 @@ footer.site-footer {
     }
 
     if (state.mode === 'fabric') {
-      byId('hbm-caption-left').textContent = 'Preview: Nodus Fabric pages memory past physical capacity when peaks do not overlap (paging trades speed for extra headroom).';
+      byId('hbm-caption-left').textContent = 'Preview: Nodus Fabric pages inactive memory beyond physical capacity when workload peaks do not overlap.';
     } else {
-      byId('hbm-caption-left').textContent = 'Each job sees only its assigned memory slice instead of the full card.';
+      byId('hbm-caption-left').textContent = 'Each workload sees only its own assigned slice.';
     }
 
     var list = byId('slices-list');

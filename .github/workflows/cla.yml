@@ -1,40 +1,69 @@
 name: CLA Check
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, edited, reopened]
   issue_comment:
     types: [created]
 
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
-  statuses: write
 
 jobs:
   cla:
-    if: github.event_name == 'pull_request_target' || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA'))
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out trusted base branch CLA policy
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Verify CLA signature
-        id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login || github.event.issue.user.login }}
-          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
-          PR_BODY: ${{ github.event.pull_request.body || github.event.issue.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python3 tools/check_cla.py \
             --author "$PR_AUTHOR" \
             --repo "${{ github.repository }}" \
             --pr "$PR_NUM" \
             --pr-body "$PR_BODY"
-      - name: Refresh PR head commit status after comment signature
-        if: github.event_name == 'issue_comment' && steps.check.outcome == 'success'
+
+  cla-comment:
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request != null && contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify CLA signature from PR comment
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_AUTHOR: ${{ github.event.issue.user.login }}
+          PR_NUM: ${{ github.event.issue.number }}
+          PR_BODY: ${{ github.event.issue.body }}
+        run: |
+          python3 tools/check_cla.py \
+            --author "$PR_AUTHOR" \
+            --repo "${{ github.repository }}" \
+            --pr "$PR_NUM" \
+            --pr-body "$PR_BODY"
+      - name: Refresh PR head commit status and rerun CLA check after comment signature
+        if: steps.check.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUM: ${{ github.event.issue.number }}
@@ -44,3 +73,7 @@ jobs:
             -f state=success \
             -f context="CLA Check / cla" \
             -f description="CLA signed via PR comment"
+          FAILED_RUN_IDS=$(gh api "repos/${{ github.repository }}/actions/workflows/cla.yml/runs?head_sha=$HEAD_SHA&event=pull_request" --jq '.workflow_runs[] | select(.conclusion == "failure") | .id' || true)
+          for run_id in $FAILED_RUN_IDS; do
+            gh api -X POST "repos/${{ github.repository }}/actions/runs/$run_id/rerun" || true
+          done

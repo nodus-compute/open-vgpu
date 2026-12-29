@@ -67,20 +67,34 @@ def verify_cla(
 
 def _fetch_github_comments(repo: str, pr_number: int, token: str) -> list[dict[str, str]]:
     url = f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments?per_page=100"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "open-vgpu-cla-checker/1.0",
-            **({"Authorization": f"Bearer {token}"} if token else {}),
-        },
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        items = json.loads(resp.read().decode("utf-8"))
-    return [
-        {"author": (it.get("user") or {}).get("login", ""), "body": it.get("body") or ""}
-        for it in items
+    base_headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "open-vgpu-cla-checker/1.0",
+    }
+    attempts = [
+        {**base_headers, "Authorization": f"Bearer {token}"} if token else base_headers,
     ]
+    if token:
+        attempts.append(base_headers)
+
+    last_err: Exception | None = None
+    for hdrs in attempts:
+        try:
+            req = urllib.request.Request(url, headers=hdrs)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                items = json.loads(resp.read().decode("utf-8"))
+            return [
+                {"author": (it.get("user") or {}).get("login", ""), "body": it.get("body") or ""}
+                for it in items
+            ]
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code in (401, 403) and len(attempts) > 1 and "Authorization" in hdrs:
+                continue
+            raise
+    if last_err is not None:
+        raise last_err
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:

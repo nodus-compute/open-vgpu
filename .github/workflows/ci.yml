@@ -1,4 +1,4 @@
-name: CI (Graph-Affected Tests)
+name: CI (Full Multi-Runtime Verification)
 
 on:
   push:
@@ -16,47 +16,15 @@ concurrency:
 jobs:
   scope:
     runs-on: ubuntu-24.04
-    outputs:
-      mode: ${{ steps.impact.outputs.mode }}
-      tests: ${{ steps.impact.outputs.tests }}
-      run_tests: ${{ steps.impact.outputs.run_tests }}
-      run_go: ${{ steps.native.outputs.run_go }}
-      run_rust: ${{ steps.native.outputs.run_rust }}
-      run_helm: ${{ steps.native.outputs.run_helm }}
-      run_web: ${{ steps.native.outputs.run_web }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Verify Open-Core Model A boundary & Apache-2.0 invariants
         run: python3 tools/check_opencore_boundary.py
-      - id: impact
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "tests=discover" >> "$GITHUB_OUTPUT"
-            echo "run_tests=true" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/affected_tests.py --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
-          fi
-      - id: native
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "run_go=true" >> "$GITHUB_OUTPUT"
-            echo "run_rust=true" >> "$GITHUB_OUTPUT"
-            echo "run_helm=true" >> "$GITHUB_OUTPUT"
-            echo "run_web=true" >> "$GITHUB_OUTPUT"
-          else
-            CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-            echo "$CHANGED" | grep -q '^integrations/k8s-device-plugin/' && echo "run_go=true" >> "$GITHUB_OUTPUT" || echo "run_go=false" >> "$GITHUB_OUTPUT"
-            echo "$CHANGED" | grep -q '^rust/' && echo "run_rust=true" >> "$GITHUB_OUTPUT" || echo "run_rust=false" >> "$GITHUB_OUTPUT"
-            echo "$CHANGED" | grep -qE '^(charts|deploy)/|^\.github/workflows/ci\.yml$' && echo "run_helm=true" >> "$GITHUB_OUTPUT" || echo "run_helm=false" >> "$GITHUB_OUTPUT"
-            echo "$CHANGED" | grep -qE '^web/|^\.github/workflows/ci\.yml$' && echo "run_web=true" >> "$GITHUB_OUTPUT" || echo "run_web=false" >> "$GITHUB_OUTPUT"
-          fi
 
   test:
     needs: scope
-    if: needs.scope.outputs.run_tests == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -81,22 +49,15 @@ jobs:
           ./shim/build-asan/test_security_hardening shim/build-asan/libopenvgpu.so
           ./shim/build-asan/test_security_hardening shim/build/libopenvgpu.so
           rm -rf shim/build-asan
-      - name: Run selected tests (${{ needs.scope.outputs.mode }})
-        run: |
-          if [ "${{ needs.scope.outputs.tests }}" = "discover" ]; then
-            PYTHONPATH=src python3 -m unittest discover -s tests -v
-          else
-            PYTHONPATH=src python3 -m unittest ${{ needs.scope.outputs.tests }} -v
-          fi
-      - name: Verify wheel build
-        if: needs.scope.outputs.mode == 'full'
+      - name: Run full Python & governance test suite
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+      - name: Verify deterministic wheel & sdist packaging
         run: |
           mkdir -p dist
-          python3 -c "import build_backend; print(build_backend.build_wheel('dist'))"
+          python3 -c "import build_backend; print(build_backend.build_wheel('dist')); print(build_backend.build_sdist('dist'))"
 
   test-k8s-go:
     needs: scope
-    if: needs.scope.outputs.run_go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +73,6 @@ jobs:
 
   test-rust:
     needs: scope
-    if: needs.scope.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +84,6 @@ jobs:
 
   lint-helm:
     needs: scope
-    if: needs.scope.outputs.run_helm == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -165,7 +124,6 @@ jobs:
 
   test-web:
     needs: scope
-    if: needs.scope.outputs.run_web == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -174,6 +132,9 @@ jobs:
           node-version: "24"
       - name: Run vgpu.nodus-compute.ai Edge Worker & SQLite DO tests
         run: node --test web/vgpu-site/tests/worker.test.mjs
+      - name: Verify Cloudflare Worker Wrangler production bundle dry-run
+        working-directory: web/vgpu-site
+        run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/vgpu-worker-dryrun
 
   ci-ok:
     name: ci-ok
@@ -181,24 +142,18 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Check required CI outcomes
+      - name: Require every CI job to succeed strictly
         run: |
           for pair in \
-            "scope:${{ needs.scope.result }}:strict" \
-            "test:${{ needs.test.result }}:allow-skip" \
-            "test-k8s-go:${{ needs.test-k8s-go.result }}:allow-skip" \
-            "test-rust:${{ needs.test-rust.result }}:allow-skip" \
-            "lint-helm:${{ needs.lint-helm.result }}:allow-skip" \
-            "test-web:${{ needs.test-web.result }}:allow-skip"; do
+            "scope:${{ needs.scope.result }}" \
+            "test:${{ needs.test.result }}" \
+            "test-k8s-go:${{ needs.test-k8s-go.result }}" \
+            "test-rust:${{ needs.test-rust.result }}" \
+            "lint-helm:${{ needs.lint-helm.result }}" \
+            "test-web:${{ needs.test-web.result }}"; do
             name="${pair%%:*}"
-            rest="${pair#*:}"
-            res="${rest%%:*}"
-            mode="${rest#*:}"
-            if [ "$mode" = "strict" ] && [ "$res" != "success" ]; then
-              echo "$name failed ($res)" >&2
-              exit 1
-            fi
-            if [ "$mode" = "allow-skip" ] && [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+            res="${pair#*:}"
+            if [ "$res" != "success" ]; then
               echo "$name failed ($res)" >&2
               exit 1
             fi

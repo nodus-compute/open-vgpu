@@ -1211,6 +1211,22 @@ test("24. Client scripts on GET / and GET /fleet execute interactively without r
   assert.equal(fleetDom.byIdMap.get("m-slices").textContent, "23");
   assert.equal(fleetDom.byIdMap.get("m-density").textContent, "3.83×");
   assert.equal(fleetDom.byIdMap.get("fabric-advisor").hidden, false);
+
+  // Verify SkyPilot-inspired GPU Pool strip (H100, A100, RTX 4090) and expandable operational GPU table
+  assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children.length, 3);
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 9); // 8 GPU rows + 1 default expanded detail row
+  fleetDom.byIdMap.get("gpus-tbody").children[0].click(); // collapse node-hopper-01:0
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 8);
+  fleetDom.byIdMap.get("gpus-tbody").children[1].click(); // expand node-hopper-01:1
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 9);
+
+  // Verify accessible tab switching between GPUs & Nodes, Workloads & Slices, and Silicon Cards
+  fleetDom.byIdMap.get("tab-workloads").click();
+  assert.equal(fleetDom.byIdMap.get("panel-gpus").hidden, true);
+  assert.equal(fleetDom.byIdMap.get("panel-workloads").hidden, false);
+  fleetDom.byIdMap.get("tab-topology").click();
+  assert.equal(fleetDom.byIdMap.get("panel-workloads").hidden, true);
+  assert.equal(fleetDom.byIdMap.get("panel-topology").hidden, false);
 });
 
 test("25. Cross-runtime wire compat: Python CLI (mem_limit_mb/memory_total_mb) & Go K8s (mem_limit_mb/mem_used_mb) normalize identically", async () => {
@@ -1921,6 +1937,30 @@ PY
   );
   assert.equal(checksumTest.status, 0, checksumTest.stderr);
 });
+
+// 39. Progressive Disclosure Drawers & Editorial Hierarchy Across /, /guides, /fleet, and /telemetry
+test("39. Public HTML routes tuck dense CLI/YAML, agent prompts, and JSON schemas behind native <details> drawers", async () => {
+  const { env } = createTestEnv();
+  const landing = await (await callWorker(env, "/")).text();
+  assert.match(landing, /<details class="disclosure-drawer"/);
+  assert.match(landing, /class="section-index"/);
+
+  const guidesIdx = await (await callWorker(env, "/guides")).text();
+  assert.match(guidesIdx, /<details class="prompt-drawer">/);
+  assert.doesNotMatch(guidesIdx, /AEO &amp; Autonomous Agent-Swarm Playbooks/);
+
+  const hamiGuide = await (await callWorker(env, "/guides/migrate-from-hami-core")).text();
+  assert.match(hamiGuide, /<details class="prompt-drawer">/);
+
+  const fleet = await (await callWorker(env, "/fleet")).text();
+  assert.match(fleet, /role="tablist"/);
+  assert.match(fleet, /id="gpu-pool-strip"/);
+  assert.match(fleet, /id="gpus-tbody"/);
+
+  const telemetry = await (await callWorker(env, "/telemetry")).text();
+  assert.match(telemetry, /<details class="schema-drawer">/);
+});
+
 
 
 

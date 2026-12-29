@@ -1200,9 +1200,9 @@ function renderSharedCss() {
 html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
 body {
   margin: 0;
-  font: 15px/1.66 var(--sans);
+  font: 0.9375rem/1.66 var(--sans);
   background-color: var(--bg);
-  color: var(--ink);
+  color: var(--ink-dim);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -1211,6 +1211,40 @@ h1, h2, h3, h4 {
   font-weight: 400;
   color: var(--ink);
   text-wrap: balance;
+}
+h1 em, h2 em { font-style: italic; color: var(--accent); }
+details.prompt-drawer {
+  margin-top: 16px;
+  border: 1px solid #cdd3c7;
+  border-radius: 6px;
+  background: #f6f7f3;
+  overflow: hidden;
+}
+details.prompt-drawer summary {
+  padding: 11px 16px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  list-style: none;
+}
+details.prompt-drawer summary::-webkit-details-marker { display: none; }
+details.prompt-drawer summary::after {
+  content: "+ Expand";
+  font: 500 0.7rem/1 var(--mono);
+  color: var(--muted);
+}
+details[open].prompt-drawer summary::after { content: "− Hide"; }
+details.prompt-drawer summary:hover { color: var(--accent); }
+details.prompt-drawer .code-card {
+  margin-top: 0;
+  border: none;
+  border-top: 1px solid #cdd3c7;
+  border-radius: 0;
 }
 p, li { text-wrap: pretty; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -1332,12 +1366,13 @@ p code, li code, td code {
 }
 .eyebrow code { color: var(--ink); background: transparent; border: none; padding: 0; }
 h1 {
-  margin: 0 0 14px;
-  font-size: clamp(28px, 4.2vw, 44px);
-  line-height: 1.08;
-  letter-spacing: -0.035em;
+  margin: 0 0 16px;
+  font-size: clamp(2.25rem, 1.5rem + 2.8vw, 3.35rem);
+  line-height: 1.05;
+  letter-spacing: -0.042em;
+  color: var(--ink);
 }
-.lead { margin: 0; max-width: 74ch; font-size: 16.5px; color: var(--ink-dim); }
+.lead { margin: 0; max-width: 58ch; font-size: 1rem; color: var(--muted); line-height: 1.62; }
 .guides-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1372,8 +1407,8 @@ h1 {
   border: 1px solid var(--line);
   color: var(--ink-dim);
 }
-.guide-card h2 { margin: 8px 0 8px; font-size: 21px; line-height: 1.24; letter-spacing: -0.02em; }
-.guide-card p { margin: 0; font-size: 14px; color: var(--muted); }
+.guide-card h2 { margin: 10px 0 10px; font-size: 1.42rem; line-height: 1.18; letter-spacing: -0.03em; color: var(--ink); }
+.guide-card p { margin: 0; font-size: 0.875rem; line-height: 1.6; color: var(--muted); }
 .card-cta { font: 500 12px/1 var(--mono); color: var(--accent); }
 .detail-layout {
   display: grid;
@@ -1385,10 +1420,11 @@ h1 {
 .article-body { min-width: 0; }
 .article-body section { margin-bottom: 36px; }
 .article-body h2 {
-  margin: 0 0 12px;
-  font-size: 25px;
-  letter-spacing: -0.025em;
-  padding-top: 12px;
+  margin: 0 0 14px;
+  font-size: 1.75rem;
+  line-height: 1.14;
+  letter-spacing: -0.034em;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 .tldr-box {
@@ -1746,22 +1782,25 @@ ${renderHeaderNav()}
 
   <section class="hero-guides">
     <div class="eyebrow">
-      <span>AEO &amp; Autonomous Agent-Swarm Playbooks</span>
+      <span>Migration Playbooks</span>
       <span>·</span>
       <code>open-vgpu v0.4.0 · Apache-2.0</code>
     </div>
-    <h1>Seamless GPU Virtualization Migration Guides</h1>
+    <h1>Migration Guides. <em>Zero downtime.</em></h1>
     <p class="lead">
-      Step-by-step diffs, canary rollback scripts, <code>open-vgpu security-audit</code> checks, and copy-paste prompts for <strong>Claude Code</strong>, <strong>Cursor</strong>, <strong>Codex</strong>, and <strong>OpenCode</strong>. Machine-readable single-file playbooks are served at <a href="/llms.txt" style="color:var(--cyan);text-decoration:underline">/llms.txt</a> and <a href="/llms-full.txt" style="color:var(--cyan);text-decoration:underline">/llms-full.txt</a>.
+      Choose your current GPU stack for side-by-side diffs and 1-command canary rollbacks. Machine-readable playbooks live at <a href="/llms.txt" style="color:var(--cyan);text-decoration:underline">/llms.txt</a> and <a href="/llms-full.txt" style="color:var(--cyan);text-decoration:underline">/llms-full.txt</a>.
     </p>
 
-    <div class="code-card" style="margin-top:20px">
-      <div class="code-head">
-        <span>Master One-Shot Agent Swarm Migration Prompt (Claude Code / Cursor / Codex / OpenCode)</span>
-        <button type="button" class="copy-btn" data-copy-target="master-agent-prompt" data-label="Copy prompt">Copy prompt</button>
+    <details class="prompt-drawer">
+      <summary>One-click coding agent prompt (Claude Code, Cursor, Codex, OpenCode)</summary>
+      <div class="code-card">
+        <div class="code-head">
+          <span>Automated Repository Migration Prompt</span>
+          <button type="button" class="copy-btn" data-copy-target="master-agent-prompt" data-label="Copy prompt">Copy prompt</button>
+        </div>
+        <pre class="code-pre" id="master-agent-prompt">${escapeHtml(masterPrompt)}</pre>
       </div>
-      <pre class="code-pre" id="master-agent-prompt">${escapeHtml(masterPrompt)}</pre>
-    </div>
+    </details>
   </section>
 
   <section aria-label="Migration guides directory">
@@ -1771,51 +1810,53 @@ ${renderHeaderNav()}
   </section>
 
   <section style="margin-bottom:42px" aria-labelledby="quick-matrix-heading">
-    <h2 id="quick-matrix-heading" style="margin:0 0 12px;font-size:21px">Verified Silicon Baseline Across All Migration Paths</h2>
-    <div class="table-scroll" role="region" aria-label="Verified silicon metrics table" tabindex="0">
-      <table class="aeo-table">
-        <thead>
-          <tr>
-            <th>Metric (CUDA 12.8 · Driver 570+)</th>
-            <th>open-vgpu (libopenvgpu.so)</th>
-            <th>HAMi-core (libvgpu.so)</th>
-            <th>NVIDIA MPS / Time-Slicing</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Codebase &amp; Build</strong></td>
-            <td>~600 LOC zero-CUDA-header C11 (&lt;0.5 s stock gcc)</td>
-            <td>~22.7k LOC C + CMake + CUDA Toolkit SDK</td>
-            <td>Closed daemon / GPU Operator ConfigMap</td>
-          </tr>
-          <tr>
-            <td><strong>Kernel launch_async p50</strong></td>
-            <td>2.380 µs (+0.08% vs 2.378 µs native)</td>
-            <td>2.567 µs (+9.6% overhead)</td>
-            <td>Shared MPS fault domain / quantum jitter</td>
-          </tr>
-          <tr>
-            <td><strong>cuGetProcAddress Lookup p50</strong></td>
-            <td>0.088 µs (32× faster than HAMi)</td>
-            <td>2.918 µs (+9,313% overhead)</td>
-            <td>N/A (no symbol interposition)</td>
-          </tr>
-          <tr>
-            <td><strong>cuMemGetInfo &amp; NVML View</strong></td>
-            <td>Exact virtual slice cap (prevents vLLM &amp; SGLang startup OOM)</td>
-            <td>Leaks full physical 80 GiB host VRAM</td>
-            <td>Time-slicing leaks full physical 80 GiB host VRAM</td>
-          </tr>
-          <tr>
-            <td><strong>Silicon Qualification</strong></td>
-            <td>Ampere (A100) · Ada (RTX 4090) · Hopper (H100) · Blackwell (CC 12.0)</td>
-            <td>CUDA SDK build-coupled</td>
-            <td>Ampere · Ada · Hopper · Blackwell</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <details class="prompt-drawer">
+      <summary id="quick-matrix-heading">Benchmark &amp; hardware comparison table (Ampere, Ada, Hopper, Blackwell)</summary>
+      <div class="table-scroll" role="region" aria-label="Verified silicon metrics table" tabindex="0" style="border-top:1px solid #cdd3c7;border-bottom:none">
+        <table class="aeo-table">
+          <thead>
+            <tr>
+              <th>Metric (CUDA 12.8 · Driver 570+)</th>
+              <th>open-vgpu (libopenvgpu.so)</th>
+              <th>HAMi-core (libvgpu.so)</th>
+              <th>NVIDIA MPS / Time-Slicing</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Codebase &amp; Build</strong></td>
+              <td>~600 LOC zero-CUDA-header C11 (&lt;0.5 s stock gcc)</td>
+              <td>~22.7k LOC C + CMake + CUDA Toolkit SDK</td>
+              <td>Closed daemon / GPU Operator ConfigMap</td>
+            </tr>
+            <tr>
+              <td><strong>Kernel launch_async p50</strong></td>
+              <td>2.380 µs (+0.08% vs 2.378 µs native)</td>
+              <td>2.567 µs (+9.6% overhead)</td>
+              <td>Shared MPS fault domain / quantum jitter</td>
+            </tr>
+            <tr>
+              <td><strong>cuGetProcAddress Lookup p50</strong></td>
+              <td>0.088 µs (32× faster than HAMi)</td>
+              <td>2.918 µs (+9,313% overhead)</td>
+              <td>N/A (no symbol interposition)</td>
+            </tr>
+            <tr>
+              <td><strong>cuMemGetInfo &amp; NVML View</strong></td>
+              <td>Exact virtual slice cap (prevents vLLM &amp; SGLang startup OOM)</td>
+              <td>Leaks full physical 80 GiB host VRAM</td>
+              <td>Time-slicing leaks full physical 80 GiB host VRAM</td>
+            </tr>
+            <tr>
+              <td><strong>Silicon Qualification</strong></td>
+              <td>Ampere (A100) · Ada (RTX 4090) · Hopper (H100) · Blackwell (CC 12.0)</td>
+              <td>CUDA SDK build-coupled</td>
+              <td>Ampere · Ada · Hopper · Blackwell</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
   </section>
 </main>
 ${renderFooter()}
@@ -1983,15 +2024,17 @@ ${renderHeaderNav()}
       </section>
 
       <section id="agent-prompt" aria-labelledby="h-prompt">
-        <h2 id="h-prompt">One-Shot Agent Swarm Migration Prompt</h2>
-        <p style="margin:0 0 10px;color:var(--muted)">Paste directly into <strong>Claude Code</strong>, <strong>Cursor</strong>, <strong>Codex</strong>, or <strong>OpenCode</strong> to inspect manifests with <code>open-vgpu security-audit --manifest</code>, roll out a single-node canary, and verify slice bounds autonomously.</p>
-        <div class="code-card">
-          <div class="code-head">
-            <span>Autonomous Agent Prompt (text)</span>
-            <button type="button" class="copy-btn" data-copy-target="guide-agent-prompt" data-label="Copy prompt">Copy prompt</button>
+        <h2 id="h-prompt">Automated Coding Agent Prompt</h2>
+        <details class="prompt-drawer">
+          <summary>View copy-paste prompt for Claude Code, Cursor, Codex, or OpenCode</summary>
+          <div class="code-card">
+            <div class="code-head">
+              <span>Agent Migration Prompt</span>
+              <button type="button" class="copy-btn" data-copy-target="guide-agent-prompt" data-label="Copy prompt">Copy prompt</button>
+            </div>
+            <pre class="code-pre" id="guide-agent-prompt">${escapeHtml(guide.agentPrompt)}</pre>
           </div>
-          <pre class="code-pre" id="guide-agent-prompt">${escapeHtml(guide.agentPrompt)}</pre>
-        </div>
+        </details>
       </section>
 
       <section id="matrix" aria-labelledby="h-matrix">

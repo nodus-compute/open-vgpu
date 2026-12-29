@@ -628,6 +628,7 @@ class _LocalUIHTTPServer(ThreadingHTTPServer):
         node_id: str | None = None,
         gpu_probe: Any = None,
         allow_remote: bool = False,
+        once: bool = False,
     ):
         bind_host = (server_address[0] or "").strip()
         if not allow_remote and not is_loopback_host(bind_host):
@@ -640,6 +641,7 @@ class _LocalUIHTTPServer(ThreadingHTTPServer):
         self.node_id = node_id
         self.gpu_probe = gpu_probe
         self.allow_remote = bool(allow_remote)
+        self.once = bool(once)
         self.is_loopback_bound = is_loopback_host(bind_host) and not self.allow_remote
         self.slots = threading.BoundedSemaphore(32)
         if ":" in bind_host and not bind_host.startswith("["):
@@ -657,6 +659,11 @@ class _LocalUIHTTPServer(ThreadingHTTPServer):
             request.settimeout(5.0)
         except OSError:
             pass
+        if self.once:
+            # Handle single-shot `--once` requests synchronously so the server never closes
+            # or exits the process before the worker thread flushes the HTTP response.
+            self.process_request_thread(request, client_address)
+            return
         super().process_request(request, client_address)
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
@@ -689,8 +696,12 @@ class _LocalUIHandler(BaseHTTPRequestHandler):
         if content_type.startswith("text/html"):
             from .dashboard import DASHBOARD_CSP
             self.send_header("Content-Security-Policy", DASHBOARD_CSP)
+        if getattr(self.server, "once", False):
+            self.close_connection = True
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
+        self.wfile.flush()
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
@@ -762,6 +773,7 @@ def create_local_ui_server(
     node_id: str | None = None,
     gpu_probe: Any = None,
     allow_remote: bool = False,
+    once: bool = False,
 ) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer serving the local fractional-GPU UI and `/v1/local-fleet`."""
     return _LocalUIHTTPServer(
@@ -771,6 +783,7 @@ def create_local_ui_server(
         node_id=node_id,
         gpu_probe=gpu_probe,
         allow_remote=allow_remote,
+        once=once,
     )
 
 
@@ -798,6 +811,7 @@ def run_local_ui(
         port=port,
         node_id=node_id,
         allow_remote=allow_remote,
+        once=once,
     )
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"

@@ -909,10 +909,46 @@ class TestTelemetryAndFleetUpgrade(unittest.TestCase):
                         no_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                         with no_proxy.open(f"{url}/healthz", timeout=5) as resp:
                             self.assertEqual(json.loads(resp.read().decode("utf-8")), {"ok": True})
+                            self.assertEqual((resp.headers.get("Connection") or "").lower(), "close")
                         self.assertEqual(proc.wait(timeout=5), 0)
                     finally:
                         if proc.poll() is None:
                             proc.kill()
+
+                # Deterministic regression: `create_local_ui_server(..., once=True)` must complete
+                # slow handlers synchronously inside `handle_request()` before `server_close()`.
+                from open_vgpu.fleet_link import create_local_ui_server
+
+                def _slow_probe() -> list[dict[str, object]]:
+                    time.sleep(0.08)
+                    return []
+
+                once_srv = create_local_ui_server(
+                    Path(td),
+                    host="127.0.0.1",
+                    port=0,
+                    gpu_probe=_slow_probe,
+                    once=True,
+                )
+                self.assertTrue(getattr(once_srv, "once", False))
+                once_port = once_srv.server_address[1]
+
+                def _serve_once_and_close() -> None:
+                    try:
+                        once_srv.handle_request()
+                    finally:
+                        once_srv.server_close()
+
+                srv_thread = threading.Thread(target=_serve_once_and_close, daemon=True)
+                srv_thread.start()
+                try:
+                    no_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    with no_proxy.open(f"http://127.0.0.1:{once_port}/v1/local-fleet", timeout=5) as resp:
+                        snap = json.loads(resp.read().decode("utf-8"))
+                        self.assertEqual(snap["schema"], "open_vgpu.fleet.node.v1")
+                finally:
+                    srv_thread.join(timeout=5)
+                    once_srv.server_close()
         finally:
             hub.close()
 

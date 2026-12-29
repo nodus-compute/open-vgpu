@@ -54,6 +54,29 @@ class TestRepoGovernanceAndCLA(unittest.TestCase):
         ok, _ = check_cla.verify_cla("recorded-dev", db_with_record)
         self.assertTrue(ok)
 
+    def test_ci_cla_and_helm_webhook_workflows_are_hardened(self) -> None:
+        cla_wf = (ROOT / ".github" / "workflows" / "cla.yml").read_text(encoding="utf-8")
+        self.assertNotIn(
+            "pull_request_target",
+            cla_wf,
+            "cla.yml must use pull_request with base.sha checkout rather than pull_request_target",
+        )
+        self.assertIn("pull_request:", cla_wf)
+        self.assertIn("github.event.pull_request.base.sha", cla_wf)
+
+        ci_wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertNotIn("allow-skip", ci_wf, "ci-ok must require every verification job strictly")
+        for job_name in ("scope:", "test:", "test-k8s-go:", "test-rust:", "lint-helm:", "test-web:"):
+            self.assertIn(job_name, ci_wf)
+        self.assertIn("wrangler@4 deploy --dry-run", ci_wf)
+
+        webhook_tpl = (ROOT / "charts" / "open-vgpu" / "templates" / "webhook.yaml").read_text(encoding="utf-8")
+        self.assertIn(
+            "(has(request.subResource) && request.subResource == 'ephemeralcontainers')",
+            webhook_tpl,
+            "webhook.yaml CEL matchConditions must guard optional request.subResource with has()",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
