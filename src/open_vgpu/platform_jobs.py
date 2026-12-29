@@ -20,8 +20,8 @@ from .crypto import (
     atomic_write_0600,
     ensure_secure_dir,
     load_or_create_host_master_key,
-    open_secret_envelope,
-    seal_secret_envelope,
+    open_aead_envelope,
+    seal_aead_envelope,
 )
 from .errors import Error
 from .extension import DEFAULT_EXTENSION_SOCKET, prepare_connect, probe_extension
@@ -90,7 +90,7 @@ class PlatformClient:
         ensure_secure_dir(self.state_dir)
 
         master_key = load_or_create_host_master_key(self.state_dir)
-        api_key_envelope = seal_secret_envelope(
+        api_key_envelope = seal_aead_envelope(
             credential.encode("utf-8"),
             purpose=PLATFORM_AUTH_PURPOSE,
             master_key=master_key,
@@ -148,12 +148,12 @@ class PlatformClient:
         envelope = data.get("api_key_envelope")
         if isinstance(envelope, dict):
             master_key = load_or_create_host_master_key(self.state_dir)
-            secret_bytes = open_secret_envelope(
+            unsealed_bytes = open_aead_envelope(
                 envelope,
                 expected_purpose=PLATFORM_AUTH_PURPOSE,
                 master_key=master_key,
             )
-            credential = secret_bytes.decode("utf-8").strip()
+            credential = unsealed_bytes.decode("utf-8").strip()
         else:
             # Backward-compatible loading for pre-v0.4.0 plaintext platform-auth.json files.
             credential = str(data.get("api_key") or "").strip()

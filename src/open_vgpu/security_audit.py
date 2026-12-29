@@ -105,7 +105,7 @@ DANGEROUS_LINUX_CAPABILITIES = frozenset({
     "BPF",
 })
 
-PRIVATE_STATE_SECRET_FILES = (
+RESTRICTED_STATE_FILES = (
     "bootstrap-token",
     "bridge.token",
     "local.token",
@@ -675,7 +675,7 @@ def _check_state_dir_permissions(
         state_dir / "slices" / "ledger.json",
         state_dir / "slices" / "ledger.lock",
     )
-    secret_targets = tuple(state_dir / rel for rel in PRIVATE_STATE_SECRET_FILES)
+    restricted_targets = tuple(state_dir / rel for rel in RESTRICTED_STATE_FILES)
 
     failures: list[str] = []
     warnings: list[str] = []
@@ -700,7 +700,7 @@ def _check_state_dir_permissions(
         elif p.name in {"ledger.json", "ledger.lock"} and (mode & 0o077):
             warnings.append(f"{p} exposes group or world read bits ({oct(mode)}), expected 0o600")
 
-    for sp in secret_targets:
+    for sp in restricted_targets:
         if sp.is_symlink():
             failures.append(f"{sp} is a symlink")
             checked.append(str(sp))

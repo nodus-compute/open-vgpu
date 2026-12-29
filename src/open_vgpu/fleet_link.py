@@ -34,8 +34,8 @@ from .crypto import (
     atomic_write_0600,
     ensure_secure_dir,
     load_or_create_host_master_key,
-    open_secret_envelope,
-    seal_secret_envelope,
+    open_aead_envelope,
+    seal_aead_envelope,
 )
 from .errors import Error
 from .net_client import (
@@ -341,20 +341,20 @@ def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
         if not isinstance(envelope, dict):
             raise Error("invalid_fleet_link_file", "tokens_envelope must be an object", 503)
         master_key = load_or_create_host_master_key(path.parent)
-        secret_raw = open_secret_envelope(
+        unsealed_raw = open_aead_envelope(
             envelope,
             expected_purpose=FLEET_TOKENS_PURPOSE,
             master_key=master_key,
         )
         try:
-            secret_obj = json.loads(secret_raw.decode("utf-8"))
+            unsealed_obj = json.loads(unsealed_raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise Error("invalid_fleet_link_file", f"corrupt decrypted fleet tokens: {exc}", 503) from None
-        if not isinstance(secret_obj, dict):
+        if not isinstance(unsealed_obj, dict):
             raise Error("invalid_fleet_link_file", "decrypted fleet tokens must be a JSON object", 503)
-        write_token = str(secret_obj.get("write_token") or "")
-        view_key = str(secret_obj.get("view_key") or "")
-        full_dash = str(secret_obj.get("dashboard_url") or "")
+        write_token = str(unsealed_obj.get("write_token") or "")
+        view_key = str(unsealed_obj.get("view_key") or "")
+        full_dash = str(unsealed_obj.get("dashboard_url") or "")
         base_dash = str(out.get("dashboard_url") or "")
         if not full_dash and base_dash and view_key:
             full_dash = f"{redact_url_fragment(base_dash)}#key={view_key}"
@@ -389,7 +389,7 @@ def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
             view_key = raw_dash.split("#key=", 1)[1].strip()
 
     master_key = load_or_create_host_master_key(path.parent)
-    secret_payload = json.dumps(
+    envelope_payload = json.dumps(
         {
             "dashboard_url": raw_dash,
             "view_key": view_key,
@@ -398,8 +398,8 @@ def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
-    tokens_envelope = seal_secret_envelope(
-        secret_payload,
+    tokens_envelope = seal_aead_envelope(
+        envelope_payload,
         purpose=FLEET_TOKENS_PURPOSE,
         master_key=master_key,
     )

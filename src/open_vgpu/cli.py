@@ -399,9 +399,9 @@ def _run_cli_command(args, state: Path) -> int:
     if args.command == "crypto":
         from .crypto import (
             atomic_write_0600,
-            open_secret_envelope,
+            open_aead_envelope,
+            seal_aead_envelope,
             seal_artifact_manifest,
-            seal_secret_envelope,
             verify_artifact_manifest,
         )
         if args.crypto_action == "seal":
@@ -409,9 +409,10 @@ def _run_cli_command(args, state: Path) -> int:
             out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
             raw_pt = _read_regular_bytes_nofollow(in_p)
             mk, pp = _resolve_crypto_key_material(state, args.passphrase_env)
-            env_doc = seal_secret_envelope(raw_pt, purpose=args.purpose, master_key=mk, passphrase=pp)
+            kdf_used = "pbkdf2-hmac-sha256" if pp is not None else "hkdf-sha256"
+            env_doc = seal_aead_envelope(raw_pt, purpose=args.purpose, master_key=mk, passphrase=pp)
             atomic_write_0600(out_p, (json.dumps(env_doc, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-            res = {"ok": True, "action": "seal", "out": str(out_p), "purpose": args.purpose, "kdf": env_doc["kdf"]}
+            res = {"ok": True, "action": "seal", "out": str(out_p), "purpose": args.purpose, "kdf": kdf_used}
         elif args.crypto_action == "open":
             in_p = Path(os.path.abspath(os.path.expanduser(args.in_path)))
             out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
@@ -422,13 +423,14 @@ def _run_cli_command(args, state: Path) -> int:
             if not isinstance(env_doc, dict):
                 raise Error("invalid_envelope", "envelope must be a JSON object", 400)
             mk, pp = _resolve_crypto_key_material(state, args.passphrase_env, env_doc=env_doc)
-            pt = open_secret_envelope(env_doc, expected_purpose=args.purpose, master_key=mk, passphrase=pp)
+            pt = open_aead_envelope(env_doc, expected_purpose=args.purpose, master_key=mk, passphrase=pp)
             atomic_write_0600(out_p, pt)
-            res = {"ok": True, "action": "open", "out": str(out_p), "purpose": args.purpose, "bytes": len(pt)}
+            res = {"ok": True, "action": "open", "out": str(out_p), "purpose": args.purpose, "bytes": int(len(pt))}
         elif args.crypto_action == "seal-checkpoint":
             dir_p = Path(os.path.abspath(os.path.expanduser(args.dir_path)))
             out_p = Path(os.path.abspath(os.path.expanduser(args.out_path)))
             mk, pp = _resolve_crypto_key_material(state, args.passphrase_env)
+            kdf_used = "pbkdf2-hmac-sha256" if pp is not None else "hkdf-sha256"
             seal_doc = seal_artifact_manifest(dir_p, master_key=mk, passphrase=pp, purpose=args.purpose)
             atomic_write_0600(out_p, (json.dumps(seal_doc, indent=2, sort_keys=True) + "\n").encode("utf-8"))
             res = {
@@ -437,7 +439,7 @@ def _run_cli_command(args, state: Path) -> int:
                 "dir": str(dir_p),
                 "out": str(out_p),
                 "purpose": args.purpose,
-                "kdf": seal_doc["kdf"],
+                "kdf": kdf_used,
             }
         else:
             dir_p = Path(os.path.abspath(os.path.expanduser(args.dir_path)))
@@ -449,7 +451,15 @@ def _run_cli_command(args, state: Path) -> int:
             if not isinstance(seal_doc, dict):
                 raise Error("invalid_envelope", "checkpoint seal must be a JSON object", 400)
             mk, pp = _resolve_crypto_key_material(state, args.passphrase_env, env_doc=seal_doc)
-            res = {"ok": True, **verify_artifact_manifest(dir_p, seal_doc, master_key=mk, passphrase=pp, purpose=args.purpose)}
+            ver_out = verify_artifact_manifest(dir_p, seal_doc, master_key=mk, passphrase=pp, purpose=args.purpose)
+            res = {
+                "ok": True,
+                "verified": bool(ver_out["verified"]),
+                "directory": str(ver_out["directory"]),
+                "file_count": int(ver_out["file_count"]),
+                "total_bytes": int(ver_out["total_bytes"]),
+                "purpose": str(ver_out["purpose"]),
+            }
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
     if args.command == "doctor":

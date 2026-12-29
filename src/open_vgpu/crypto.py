@@ -449,7 +449,7 @@ def _b64u_decode(raw: Any, field: str) -> bytes:
         raise Error("invalid_envelope", f"invalid base64url in {field!r}: {exc}", 400) from None
 
 
-def seal_secret_envelope(
+def seal_aead_envelope(
     plaintext: bytes,
     *,
     purpose: str,
@@ -457,7 +457,7 @@ def seal_secret_envelope(
     passphrase: str | None = None,
     iterations: int = PBKDF2_ITERATIONS,
 ) -> dict[str, Any]:
-    """Encrypt secret bytes inside a purpose-bound RFC 8439 ChaCha20-Poly1305 AEAD JSON envelope."""
+    """Encrypt payload bytes inside a purpose-bound RFC 8439 ChaCha20-Poly1305 AEAD JSON envelope."""
     if not isinstance(purpose, str) or not purpose.strip():
         raise Error("invalid_envelope", "envelope purpose must be a non-empty string", 400)
     if (master_key is None) == (passphrase is None):
@@ -504,14 +504,14 @@ def seal_secret_envelope(
     }
 
 
-def open_secret_envelope(
+def open_aead_envelope(
     env_doc: dict[str, Any],
     *,
     expected_purpose: str,
     master_key: bytes | None = None,
     passphrase: str | None = None,
 ) -> bytes:
-    """Verify purpose AAD and Poly1305 MAC in constant time, then decrypt the secret envelope."""
+    """Verify purpose AAD and Poly1305 MAC in constant time, then decrypt the AEAD envelope."""
     if not isinstance(env_doc, dict):
         raise Error("invalid_envelope", "envelope must be a JSON object", 400)
     if env_doc.get("schema") != ENVELOPE_SCHEMA or env_doc.get("aead") != "chacha20-poly1305":
@@ -570,6 +570,10 @@ def open_secret_envelope(
     }
     aad = json.dumps(aad_obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return aead_chacha20_poly1305_decrypt(aead_key, nonce, ct, tag, aad=aad)
+
+
+seal_secret_envelope = seal_aead_envelope
+open_secret_envelope = open_aead_envelope
 
 
 def _scan_artifact_directory(directory: Path | str) -> list[dict[str, Any]]:
@@ -639,7 +643,7 @@ def seal_artifact_manifest(
         "files": files_meta,
     }
     raw = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return seal_secret_envelope(
+    return seal_aead_envelope(
         raw,
         purpose=purpose,
         master_key=master_key,
@@ -656,7 +660,7 @@ def verify_artifact_manifest(
     purpose: str = "checkpoint.seal.v1",
 ) -> dict[str, Any]:
     """Verify AEAD seal authenticity and confirm all directory files match size and SHA-256."""
-    raw = open_secret_envelope(
+    raw = open_aead_envelope(
         seal_doc,
         expected_purpose=purpose,
         master_key=master_key,

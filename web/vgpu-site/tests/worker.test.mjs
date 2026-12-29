@@ -107,7 +107,7 @@ async function callWorker(env, path, init = {}, cfMeta = undefined) {
 
 function extractInlineScripts(html) {
   const scripts = [];
-  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
   let match;
   while ((match = re.exec(html)) !== null) {
     scripts.push({ attrs: match[1] || "", code: match[2] || "" });

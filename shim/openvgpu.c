@@ -657,7 +657,7 @@ static void shared_open(const char *path) {
             return;
         }
         if (!alloc_file_zeroed(fd, sizeof(struct shreg))) {
-            (void)ftruncate(fd, 0);
+            if (ftruncate(fd, 0) < 0) {}
             flock(fd, LOCK_UN);
             close(fd);
             return;
