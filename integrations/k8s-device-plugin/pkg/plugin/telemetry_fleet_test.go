@@ -137,7 +137,7 @@ func TestSendTelemetryPingOnceSchemaOptOutAndFaultTolerance(t *testing.T) {
 	if got.Schema != "open_vgpu.telemetry.v1" {
 		t.Fatalf("unexpected schema: %q", got.Schema)
 	}
-	if got.Surface != "k8s_plugin" || got.Command != "k8s.heartbeat" || got.Version != "0.3.3" || got.Tier != "oss" {
+	if got.Surface != "k8s_plugin" || got.Command != "k8s.heartbeat" || got.Version != "0.4.0" || got.Tier != "oss" {
 		t.Fatalf("unexpected telemetry metadata: %+v", got)
 	}
 	if got.OS != runtime.GOOS || got.Arch != runtime.GOARCH {
@@ -246,7 +246,7 @@ func TestFleetNodeSnapshotEndpointUnixSocketAndPushFleetSync(t *testing.T) {
 	if snap.Schema != "open_vgpu.fleet.node.v1" || snap.NodeID != "k8s-gpu-node-01" || snap.Hostname != "k8s-gpu-node-01" {
 		t.Fatalf("unexpected FleetNodeSnapshot header: %+v", snap)
 	}
-	if snap.Surface != "k8s_plugin" || snap.Version != "0.3.3" || snap.Tier != "oss" || snap.ObservedAt <= 0 {
+	if snap.Surface != "k8s_plugin" || snap.Version != "0.4.0" || snap.Tier != "oss" || snap.ObservedAt <= 0 {
 		t.Fatalf("unexpected FleetNodeSnapshot metadata: %+v", snap)
 	}
 	if len(snap.GPUs) != 2 {
@@ -468,5 +468,70 @@ func TestModernSegmentedSiliconDashboardXSSAndContent(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing required UI element/content %q in /ui output", want)
 		}
+	}
+}
+
+func TestOutboundHTTPSAndRedirectHardening(t *testing.T) {
+	srv := oneGPUServer(t)
+
+	hc := newHardenedHTTPClient(5 * time.Second)
+	tr, ok := hc.Transport.(*http.Transport)
+	if !ok || tr == nil || tr.TLSClientConfig == nil {
+		t.Fatalf("expected *http.Transport with TLSClientConfig, got %#v", hc.Transport)
+	}
+	if tr.TLSClientConfig.MinVersion != 0x0304 { // tls.VersionTLS13
+		t.Fatalf("expected TLS 1.3 MinVersion (0x0304), got %#x", tr.TLSClientConfig.MinVersion)
+	}
+	if tr.Proxy != nil {
+		t.Fatal("expected Proxy to be nil on hardened outbound HTTP client")
+	}
+	if hc.CheckRedirect == nil {
+		t.Fatal("expected CheckRedirect to be configured on hardened outbound HTTP client")
+	}
+
+	// Non-loopback cleartext http:// URLs must be rejected before any network call.
+	for _, badURL := range []string{
+		"http://vgpu.nodus-compute.ai",
+		"http://10.0.0.42:8080/api/v1/fleet/sync",
+		"http://169.254.169.254/latest/meta-data",
+		"ftp://vgpu.nodus-compute.ai/api/v1/fleet/sync",
+		"https://user:secret@vgpu.nodus-compute.ai",
+	} {
+		if err := srv.PushFleetSyncOnce(context.Background(), badURL, "ovgpu_wt_secret", "node-0", nil); err == nil {
+			t.Fatalf("expected PushFleetSyncOnce to reject insecure URL %q", badURL)
+		}
+		if srv.SendTelemetryPingOnce(context.Background(), badURL, func(string) string { return "" }, nil) {
+			t.Fatalf("expected SendTelemetryPingOnce to reject insecure URL %q", badURL)
+		}
+	}
+
+	// 302 Redirect must NOT be followed and must NOT leak Authorization header to redirect target.
+	var targetHits atomic.Int32
+	var leakedAuth atomic.Value
+	leakTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		leakedAuth.Store(r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer leakTarget.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, leakTarget.URL+"/steal", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	err := srv.PushFleetSyncOnce(context.Background(), redirector.URL, "ovgpu_wt_top_secret", "node-0", redirector.Client())
+	if err == nil {
+		t.Fatal("expected PushFleetSyncOnce to treat 302 redirect as non-2xx failure without following")
+	}
+	if targetHits.Load() != 0 {
+		t.Fatalf("redirect target was contacted %d time(s), leaked Authorization=%v", targetHits.Load(), leakedAuth.Load())
+	}
+
+	if srv.SendTelemetryPingOnce(context.Background(), redirector.URL, func(string) string { return "" }, redirector.Client()) {
+		t.Fatal("expected SendTelemetryPingOnce to reject 302 redirect without following")
+	}
+	if targetHits.Load() != 0 {
+		t.Fatalf("telemetry redirect target was contacted %d time(s)", targetHits.Load())
 	}
 }

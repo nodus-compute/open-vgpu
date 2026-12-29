@@ -69,7 +69,7 @@ func applyPatch(t *testing.T, doc map[string]any, patch []byte) {
 						t.Fatalf("%s %s: no %q", op.Op, op.Path, key)
 					}
 					n[key] = edit(child, keys[1:])
-				} else if op.Op == "add" {
+				} else if op.Op == "add" || op.Op == "replace" {
 					n[key] = op.Value
 				} else {
 					delete(n, key)

@@ -7,7 +7,9 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -17,12 +19,92 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/nodus-compute/open-vgpu/integrations/k8s-device-plugin/pkg/plugin"
 )
+
+type certReloader struct {
+	certPath string
+	keyPath  string
+
+	mu      sync.RWMutex
+	cert    *tls.Certificate
+	certMod time.Time
+	keyMod  time.Time
+	certFI  os.FileInfo
+	keyFI   os.FileInfo
+}
+
+func newCertReloader(certPath, keyPath string) (*certReloader, error) {
+	cPath := strings.TrimSpace(certPath)
+	kPath := strings.TrimSpace(keyPath)
+	if cPath == "" || kPath == "" {
+		return nil, errors.New("both -tls-cert and -tls-key are required when -webhook-addr is active")
+	}
+	r := &certReloader{certPath: cPath, keyPath: kPath}
+	if _, err := r.getCertificate(nil); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *certReloader) getCertificate(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	certFI, err := os.Stat(r.certPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat tls-cert %q: %w", r.certPath, err)
+	}
+	keyFI, err := os.Stat(r.keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat tls-key %q: %w", r.keyPath, err)
+	}
+
+	r.mu.RLock()
+	if r.cert != nil &&
+		r.certFI != nil && r.keyFI != nil &&
+		r.certMod.Equal(certFI.ModTime()) && r.keyMod.Equal(keyFI.ModTime()) &&
+		os.SameFile(r.certFI, certFI) && os.SameFile(r.keyFI, keyFI) {
+		cached := r.cert
+		r.mu.RUnlock()
+		return cached, nil
+	}
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cert != nil &&
+		r.certFI != nil && r.keyFI != nil &&
+		r.certMod.Equal(certFI.ModTime()) && r.keyMod.Equal(keyFI.ModTime()) &&
+		os.SameFile(r.certFI, certFI) && os.SameFile(r.keyFI, keyFI) {
+		return r.cert, nil
+	}
+	pair, err := tls.LoadX509KeyPair(r.certPath, r.keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("load webhook TLS keypair: %w", err)
+	}
+	r.cert = &pair
+	r.certMod = certFI.ModTime()
+	r.keyMod = keyFI.ModTime()
+	r.certFI = certFI
+	r.keyFI = keyFI
+	return r.cert, nil
+}
+
+func newWebhookHTTPServer(addr string, handler http.Handler, certPath, keyPath string) (*http.Server, error) {
+	reloader, err := newCertReloader(certPath, keyPath)
+	if err != nil {
+		return nil, err
+	}
+	ws := plugin.NewHardenedHTTPServer(addr, handler)
+	ws.TLSConfig = &tls.Config{
+		MinVersion:     tls.VersionTLS13,
+		GetCertificate: reloader.getCertificate,
+	}
+	return ws, nil
+}
 
 func discoverGPUs() ([]plugin.PhysicalGPU, error) {
 	out, err := exec.Command(
@@ -89,7 +171,7 @@ func main() {
 	cdiOut := flag.String("cdi-path", "/etc/cdi/open-vgpu.json", "CDI v0.6.0 output path (empty disables)")
 	sockPath := flag.String("socket", "", "Unix socket path to serve live allocation RPCs (empty prints inventory & exits)")
 	kubeletDir := flag.String("kubelet-dir", "", "kubelet device-plugin directory to register in, normally /var/lib/kubelet/device-plugins (empty disables)")
-	healthInterval := flag.Duration("health-interval", 10*time.Second, "how often each GPU is probed with nvidia-smi; a GPU that stops answering loses its slices until it answers again (0 disables)")
+	healthInterval := flag.Duration("health-interval", 10*time.Second, "how often each GPU is probed with nvidia-smi, taking a failed GPU's slices out of service until it answers again (0 disables)")
 	metricsAddr := flag.String("metrics-addr", "", "optional Prometheus & WebUI HTTP bind address (e.g. :9400)")
 	webhookAddr := flag.String("webhook-addr", "", "optional MutatingAdmissionWebhook HTTPS bind address (e.g. :9443)")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate path for -webhook-addr")
@@ -141,6 +223,16 @@ func main() {
 		return
 	}
 
+	var ws *http.Server
+	if *webhookAddr != "" {
+		var err error
+		ws, err = newWebhookHTTPServer(*webhookAddr, srv.WebhookHandler(), *tlsCert, *tlsKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: webhook TLS:", err)
+			os.Exit(1)
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -161,25 +253,21 @@ func main() {
 	}
 
 	if *metricsAddr != "" {
-		ms := &http.Server{Addr: *metricsAddr, Handler: srv.MetricsHandler(), ReadHeaderTimeout: 5 * time.Second}
+		ms := plugin.NewHardenedHTTPServer(*metricsAddr, srv.MetricsHandler())
 		go func() {
 			<-ctx.Done()
 			_ = ms.Close()
 		}()
 		go func() { checkServe("metrics", ms.ListenAndServe()) }()
 	}
-	if *webhookAddr != "" {
-		ws := &http.Server{Addr: *webhookAddr, Handler: srv.WebhookHandler(), ReadHeaderTimeout: 5 * time.Second}
+	if ws != nil {
 		go func() {
 			<-ctx.Done()
 			_ = ws.Close()
 		}()
 		go func() {
-			if *tlsCert != "" && *tlsKey != "" {
-				checkServe("webhook", ws.ListenAndServeTLS(*tlsCert, *tlsKey))
-			} else {
-				checkServe("webhook", ws.ListenAndServe())
-			}
+			// Empty certFile and keyFile ensure crypto/tls delegates every handshake to TLSConfig.GetCertificate.
+			checkServe("webhook", ws.ListenAndServeTLS("", ""))
 		}()
 	}
 	if *healthInterval > 0 {

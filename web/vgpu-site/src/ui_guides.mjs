@@ -45,7 +45,7 @@ export const GUIDES = [
       "Drop-in Apache-2.0 migration from HAMi and HAMi-core libvgpu.so to open-vgpu libopenvgpu.so with zero Pod YAML rewrites, 32x faster cuGetProcAddress, +0.08% launch overhead, and exact slice cuMemGetInfo preventing vLLM startup OOMs.",
     tldr:
       "open-vgpu (libopenvgpu.so) is an Apache-2.0 drop-in replacement for HAMi and HAMi-core (libvgpu.so) that honors CUDA_DEVICE_MEMORY_LIMIT, CUDA_DEVICE_MEMORY_LIMIT_0..15, nvidia.com/vgpu, nvidia.com/gpumem, nvidia.com/gpucores, and hami.io/node-scheduler-policy without editing Pod YAMLs. Switching from ~22.7k-LOC CMake HAMi-core to ~600-LOC zero-CUDA-header C11 cuts kernel launch overhead from +9.6% to +0.08%, accelerates cuGetProcAddress by 32x (0.088 us vs 2.918 us), and virtualizes cuMemGetInfo so vLLM and SGLang stop crashing on startup.",
-    agentPrompt: `Migrate this HAMi / HAMi-core deployment to open-vgpu v0.3.3 (Apache-2.0) with zero downtime.
+    agentPrompt: `Migrate this HAMi / HAMi-core deployment to open-vgpu v0.4.0 (Apache-2.0) with zero downtime.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-hami-core.md.
 
 1. Locate all workloads using LD_PRELOAD=.../libvgpu.so, CUDA_DEVICE_MEMORY_LIMIT*, nvidia.com/vgpu, nvidia.com/gpumem, nvidia.com/gpucores, or hami.io/node-scheduler-policy.
@@ -53,7 +53,7 @@ Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-hami
    open-vgpu security-audit --manifest <manifest.yaml>
    on every workload manifest to verify container securityContext hygiene and ensure no untrusted LD_AUDIT or CUDA_INJECTION64_PATH overrides exist.
 3. For bare-metal or Docker scripts, swap libvgpu.so for /opt/open-vgpu/lib/libopenvgpu.so (installed via curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh).
-4. For Kubernetes, label one canary node open-vgpu.ai/canary=true, exclude HAMi from that node, and deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 with webhook.enabled=true.
+4. For Kubernetes, label one canary node open-vgpu.ai/canary=true, exclude HAMi from that node, and deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 with webhook.enabled=true.
 5. Verify inside a canary pod that torch.cuda.mem_get_info() reports the exact slice cap rather than physical 80 GiB host VRAM, and output a 1-command node-label rollback.`,
     matrixHeaders: [
       "Capability / Metric",
@@ -106,7 +106,7 @@ Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-hami
       },
       {
         name: "Install open-vgpu OCI Helm chart or host shim",
-        text: "Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 with webhook.enabled=true on Kubernetes, or run install.sh on bare-metal hosts.",
+        text: "Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 with webhook.enabled=true on Kubernetes, or run install.sh on bare-metal hosts.",
       },
       {
         name: "Swap libvgpu.so to libopenvgpu.so and restore standard vLLM utilization",
@@ -131,11 +131,11 @@ LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so \\
 
 # 2. Kubernetes OCI Helm install (mutates existing nvidia.com/vgpu & nvidia.com/gpumem Pods!)
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true`,
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true`,
     canaryCode: `open-vgpu security-audit --manifest ./k8s/vllm-hami-pod.yaml
 kubectl label node gpu-node-04 open-vgpu.ai/canary=true hami.io/disable=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
   --set nodeSelector."open-vgpu\\.ai/canary"="true"
 
 # Rollback canary node in one step if needed:
@@ -172,7 +172,7 @@ helm uninstall open-vgpu -n kube-system && kubectl label node gpu-node-04 open-v
       "Replace uncapped NVIDIA GPU Operator time-slicing and crash-coupled MPS servers with open-vgpu independent CUDA contexts, exact per-slice VRAM fencing (+0.08% overhead), and Nodus Fabric Dual Green Contexts.",
     tldr:
       "NVIDIA GPU Operator Time-Slicing enforces zero VRAM limits (leaking full physical GPU memory and letting one leaky pod OOM-kill neighbors), while NVIDIA MPS merges clients into a shared fault domain where one fatal exception crashes every co-located process on the GPU. Migrating to open-vgpu (Apache-2.0) keeps each container in an independent hardware CUDA context with exact MiB limits across all 24 CUDA doors at +0.08% launch overhead, and pairs seamlessly with existing GPU Operator drivers.",
-    agentPrompt: `Migrate this cluster/repo from NVIDIA MPS or GPU Operator time-slicing to open-vgpu v0.3.3 (Apache-2.0).
+    agentPrompt: `Migrate this cluster/repo from NVIDIA MPS or GPU Operator time-slicing to open-vgpu v0.4.0 (Apache-2.0).
 Read https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-nvidia-mps-and-timeslicing.md first.
 
 1. Search manifests and scripts for GPU Operator time-slicing ConfigMaps (sharing.timeSlicing.resources), CUDA_MPS_PIPE_DIRECTORY, CUDA_MPS_ACTIVE_THREAD_PERCENTAGE, or nvidia-cuda-mps-control daemons.
@@ -180,7 +180,7 @@ Read https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-nvidia-mp
    open-vgpu security-audit --manifest <manifest.yaml>
    and remove hostIPC: true or shared /tmp/nvidia-mps hostPath mounts previously required by MPS.
 3. Convert shared nvidia.com/gpu time-sliced pods to explicit VRAM budgets using open-vgpu.ai/gpu: "1" and open-vgpu.ai/gpumem: "<MiB>".
-4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 on a canary node (open-vgpu.ai/canary=true) alongside existing GPU Operator driver DaemonSets.
+4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 on a canary node (open-vgpu.ai/canary=true) alongside existing GPU Operator driver DaemonSets.
 5. Verify fault containment by triggering an over-cap allocation in a test slice while sibling slices maintain 0 errors, and output exact rollback commands.`,
     matrixHeaders: SHARED_CORE_MATRIX_HEADERS,
     matrixRows: [
@@ -278,7 +278,7 @@ spec:
     canaryCode: `open-vgpu security-audit --manifest inference-replica.yaml
 kubectl label node gpu-node-02 nvidia.com/device-plugin.config- open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
   --set nodeSelector."open-vgpu\\.ai/canary"="true"
 
 # Rollback to GPU Operator time-slicing if needed:
@@ -311,7 +311,7 @@ helm uninstall open-vgpu -n kube-system && kubectl label node gpu-node-02 open-v
       "Migrate from proprietary Run:ai fractional GPU annotations or pair KAI Scheduler, CNCF Kueue, and Volcano queues with Apache-2.0 open-vgpu sub-GPU virtualization and atomic gang scheduling.",
     tldr:
       "open-vgpu (Apache-2.0) replaces proprietary Run:ai fractional GPU container hooks—and upgrades KAI Scheduler, CNCF Kueue, or Volcano clusters—with a ~600-LOC zero-CUDA-header C11 interposer (+0.08% launch overhead, 32x faster cuGetProcAddress than HAMi, exact slice cuMemGetInfo). Platform teams keep their fair-share queues (kueue.x-k8s.io/queue-name or scheduling.k8s.io/group-name) while gaining NVLink/NUMA-aware placement, atomic ScheduleGang rollback, and zero-Prometheus /ui fleet visibility.",
-    agentPrompt: `Migrate this cluster/repository from Run:ai fractional GPU annotations (or KAI + HAMi hooks) to open-vgpu v0.3.3 (Apache-2.0).
+    agentPrompt: `Migrate this cluster/repository from Run:ai fractional GPU annotations (or KAI + HAMi hooks) to open-vgpu v0.4.0 (Apache-2.0).
 Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-runai-and-kai-scheduler.md.
 
 1. Scan all manifests for Run:ai fractional annotations (gpu-fraction, gpu-memory, runai/queue, schedulerName: runai-scheduler) or KAI Scheduler / Volcano / Kueue PodGroups.
@@ -321,7 +321,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-runai-
    - Preserve kueue.x-k8s.io/queue-name and scheduling.k8s.io/group-name for atomic ScheduleGang admission.
 3. Audit every updated manifest via:
    open-vgpu security-audit --manifest <manifest.yaml>
-4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 on a canary node pool (open-vgpu.ai/canary=true) with webhook.enabled=true.
+4. Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 on a canary node pool (open-vgpu.ai/canary=true) with webhook.enabled=true.
 5. Verify exact cuMemGetInfo inside a canary pod, verify atomic gang rollback, and provide a 1-command rollback script.`,
     matrixHeaders: [
       "Capability / Metric",
@@ -378,7 +378,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-runai-
       },
       {
         name: "Audit manifests and deploy open-vgpu OCI Helm chart",
-        text: "Run open-vgpu security-audit --manifest across converted workloads and install open-vgpu v0.3.3 with webhook.enabled=true.",
+        text: "Run open-vgpu security-audit --manifest across converted workloads and install open-vgpu v0.4.0 with webhook.enabled=true.",
       },
       {
         name: "Validate canary node pool and metrics",
@@ -424,7 +424,7 @@ spec:
     canaryCode: `open-vgpu security-audit --manifest qwen-finetune-lora.yaml
 kubectl label node gpu-pool-b-01 open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
   --set nodeSelector."open-vgpu\\.ai/canary"="true"
 
 # Rollback canary node pool cleanly:
@@ -456,8 +456,8 @@ helm uninstall open-vgpu -n kube-system && kubectl label node gpu-pool-b-01 open
     metaDescription:
       "Pack 4–8x more AI pods per GPU by migrating whole-GPU nvidia.com/gpu workloads to open-vgpu.ai/gpu fractional slices and Kubernetes 1.32+ Dynamic Resource Allocation (DRA driver gpu.open-vgpu.ai).",
     tldr:
-      "Upstream nvidia/k8s-device-plugin (nvidia.com/gpu) dedicates an entire 80 GiB card to a single pod even when an embedding, reranker, or 8B LLM needs only 12 GiB. Deploying open-vgpu v0.3.3 via OCI Helm stages libopenvgpu.so (~600 LOC zero-CUDA-header C11) automatically onto nodes via initContainer and exposes both Kubelet v1beta1 extended resources (open-vgpu.ai/gpu) and Kubernetes 1.32+ DRA (DeviceClass & ResourceSlice gpu.open-vgpu.ai) side-by-side with existing nvidia.com/gpu workloads.",
-    agentPrompt: `Migrate Kubernetes GPU workloads in this repo from whole-GPU nvidia.com/gpu to fractional open-vgpu v0.3.3 (Device Plugin or K8s 1.32+ DRA).
+      "Upstream nvidia/k8s-device-plugin (nvidia.com/gpu) dedicates an entire 80 GiB card to a single pod even when an embedding, reranker, or 8B LLM needs only 12 GiB. Deploying open-vgpu v0.4.0 via OCI Helm stages libopenvgpu.so (~600 LOC zero-CUDA-header C11) automatically onto nodes via initContainer and exposes both Kubelet v1beta1 extended resources (open-vgpu.ai/gpu) and Kubernetes 1.32+ DRA (DeviceClass & ResourceSlice gpu.open-vgpu.ai) side-by-side with existing nvidia.com/gpu workloads.",
+    agentPrompt: `Migrate Kubernetes GPU workloads in this repo from whole-GPU nvidia.com/gpu to fractional open-vgpu v0.4.0 (Device Plugin or K8s 1.32+ DRA).
 Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-k8s-device-plugin-and-dra.md.
 
 1. Inventory all Deployments, StatefulSets, Jobs, and Pods requesting nvidia.com/gpu and identify sub-GPU services (embeddings, rerankers, ASR, notebooks, <=32B LLM serving).
@@ -465,7 +465,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-k8s-de
 3. Run:
    open-vgpu security-audit --manifest <manifest.yaml>
    on every modified workload to verify non-root securityContext, dropped capabilities, and clean loader variables.
-4. Provide a side-by-side Helm install command (oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 --set webhook.enabled=true --set dra.enabled=true) that coexists with nvidia.com/gpu.
+4. Provide a side-by-side Helm install command (oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 --set webhook.enabled=true --set dra.enabled=true) that coexists with nvidia.com/gpu.
 5. Output verification checks for /v1/dra/resource-slice, cuMemGetInfo slice bounds, and a 1-command kubectl rollout undo rollback.`,
     matrixHeaders: [
       "Kubernetes Capability",
@@ -514,7 +514,7 @@ Consult https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-k8s-de
     steps: [
       {
         name: "Deploy open-vgpu OCI Helm chart with Webhook and DRA enabled",
-        text: "Run helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true --set dra.enabled=true.",
+        text: "Run helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true --set dra.enabled=true.",
       },
       {
         name: "Right-size sub-GPU Deployments or create DRA ResourceClaimTemplates",
@@ -588,7 +588,7 @@ spec:
           deviceClassName: gpu.open-vgpu.ai`,
     canaryCode: `open-vgpu security-audit --manifest bge-m3-embeddings.yaml
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true --set dra.enabled=true
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true --set dra.enabled=true
 kubectl apply -f bge-m3-embeddings.yaml && kubectl rollout status deployment/bge-m3-embeddings
 
 # Instant rollback to whole-GPU nvidia.com/gpu:
@@ -621,7 +621,7 @@ kubectl rollout undo deployment/bge-m3-embeddings && helm uninstall open-vgpu -n
       "Run vLLM, SGLang, Triton, Whisper, and PyTorch side-by-side in Docker and Docker Compose without OOM crashes using open-vgpu OCI CDI v0.6.0 and exact virtualized cuMemGetInfo slices.",
     tldr:
       "Plain docker run --gpus all exposes the full physical GPU to every container, causing vLLM and SGLang (--gpu-memory-utilization 0.90) to claim 72 GiB of an 80 GiB card and OOM-crash co-located embeddings, ASR, or PyTorch containers. open-vgpu (Apache-2.0) generates OCI CDI v0.6.0 specs (/etc/cdi/open-vgpu.json) and mounts ~600-LOC libopenvgpu.so read-only so each container sees its exact MiB slice via cuMemGetInfo and NVML at +0.08% launch overhead.",
-    agentPrompt: `Migrate all Docker, Docker Compose, vLLM, SGLang, Triton, and PyTorch launch scripts in this repository to fractional open-vgpu v0.3.3 slices.
+    agentPrompt: `Migrate all Docker, Docker Compose, vLLM, SGLang, Triton, and PyTorch launch scripts in this repository to fractional open-vgpu v0.4.0 slices.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-docker-vllm-sglang-pytorch.md.
 
 1. Find all docker run --gpus commands, docker-compose.yml GPU device reservations, and vLLM / SGLang startup scripts.
@@ -763,7 +763,7 @@ docker run --rm --security-opt=no-new-privileges:true --cap-drop=ALL --gpus devi
       "Add hard sub-GPU CUDA VRAM fencing to Ray fractional actors (num_gpus=0.25), SkyPilot and dstack cloud VMs, Slurm srun jobs, and multi-user JupyterHub notebooks with open-vgpu.",
     tldr:
       "Ray (@ray.remote(num_gpus=0.25)), SkyPilot, dstack, Slurm, and JupyterHub schedule logical fractions or cloud VMs at the orchestrator layer, yet none of them enforce a driver-level sub-GPU VRAM wall—so one rogue actor or notebook crashes every neighbor on that GPU. Running open-vgpu (Apache-2.0) inside Ray, SkyPilot, dstack, Slurm, and JupyterHub nodes adds exact MiB limits across all 24 CUDA doors (+0.08% launch overhead, virtualized cuMemGetInfo) and cuts cloud GPU VM waste by 60–80%.",
-    agentPrompt: `Integrate open-vgpu v0.3.3 (Apache-2.0) sub-GPU VRAM fencing into the Ray, SkyPilot, dstack, Slurm, or JupyterHub configs in this repository.
+    agentPrompt: `Integrate open-vgpu v0.4.0 (Apache-2.0) sub-GPU VRAM fencing into the Ray, SkyPilot, dstack, Slurm, or JupyterHub configs in this repository.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt and docs/migrate/from-ray-skypilot-slurm-jupyterhub.md.
 
 1. Detect all Ray fractional GPU actors (@ray.remote(num_gpus=0.x) or Ray Serve), SkyPilot task YAMLs, dstack fleets, Slurm sbatch scripts, and JupyterHub KubeSpawner / DockerSpawner profiles.
@@ -886,7 +886,7 @@ open-vgpu link --name "hybrid-ray-skypilot-fleet"
       "Harden Kubernetes and Linux GPU workloads with open-vgpu security-audit, webhook loader sanitization, RDMA exclusion, and Nodus Fabric 4-layer zero-lateral isolation (eBPF, netns, runsc/microVMs, HBM scrubbing).",
     tldr:
       "Userspace LD_PRELOAD (whether open-vgpu or HAMi) is built for crash-free packing inside a single trusted organization (trusted_host)—never for hostile cross-organization tenants who could invoke raw /dev/nvidia* ioctl() syscalls. open-vgpu hardens single-org clusters via a ~600-LOC auditable C11 shim, webhook stripping of LD_AUDIT and CUDA_INJECTION64_PATH, RDMA /dev/infiniband exclusion, and open-vgpu security-audit, while cross-org workloads upgrade seamlessly to Nodus Fabric for 4-layer kernel and hardware isolation.",
-    agentPrompt: `Perform a deterministic GPU security posture audit and hardening pass across this repository and cluster using open-vgpu v0.3.3.
+    agentPrompt: `Perform a deterministic GPU security posture audit and hardening pass across this repository and cluster using open-vgpu v0.4.0.
 Reference https://vgpu.nodus-compute.ai/llms-full.txt, SECURITY_ARCHITECTURE.md, docs/threat-model.md, and docs/migrate/multi-tenant-gpu-security-hardening.md.
 
 1. Classify every GPU workload into our honest 3-tier isolation contract:
@@ -1040,10 +1040,10 @@ open-vgpu license verify --file /etc/nodus/enterprise-license.key`,
     repoDocPath: "docs/migrate/README.md",
     title: "Autonomous Agent-Swarm GPU Migration Runbook for Claude Code, Cursor, Codex, and OpenCode",
     metaDescription:
-      "Deterministic 5-step playbook for autonomous coding agent swarms migrating Kubernetes, HAMi, MPS, Run:ai, Docker, vLLM, and Ray clusters to open-vgpu v0.3.3 with zero downtime.",
+      "Deterministic 5-step playbook for autonomous coding agent swarms migrating Kubernetes, HAMi, MPS, Run:ai, Docker, vLLM, and Ray clusters to open-vgpu v0.4.0 with zero downtime.",
     tldr:
-      "Autonomous coding agent swarms (Claude Code, Cursor, Codex, OpenCode) can migrate an entire GPU monorepo or Kubernetes cluster to open-vgpu v0.3.3 (Apache-2.0) in five deterministic phases: stack discovery, offline manifest posture checks (open-vgpu security-audit --manifest), single-node canary staging, in-container cuMemGetInfo byte verification, and progressive cutover or 30-second rollback. Every step is idempotent, zero-dependency, and backed by verified silicon receipts across Ampere, Ada, Hopper, and Blackwell.",
-    agentPrompt: `You are an autonomous migration agent upgrading this repository and GPU cluster to open-vgpu v0.3.3 (Apache-2.0).
+      "Autonomous coding agent swarms (Claude Code, Cursor, Codex, OpenCode) can migrate an entire GPU monorepo or Kubernetes cluster to open-vgpu v0.4.0 (Apache-2.0) in five deterministic phases: stack discovery, offline manifest posture checks (open-vgpu security-audit --manifest), single-node canary staging, in-container cuMemGetInfo byte verification, and progressive cutover or 30-second rollback. Every step is idempotent, zero-dependency, and backed by verified silicon receipts across Ampere, Ada, Hopper, and Blackwell.",
+    agentPrompt: `You are an autonomous migration agent upgrading this repository and GPU cluster to open-vgpu v0.4.0 (Apache-2.0).
 First fetch https://vgpu.nodus-compute.ai/llms-full.txt and read docs/migrate/README.md.
 
 Execute these 5 deterministic gates in order:
@@ -1052,7 +1052,7 @@ Gate 2 (Security Audit): Install open-vgpu (uv tool install open-vgpu) and run:
   open-vgpu security-audit --manifest <path>
   on every manifest. Fix privileged containers, hostIPC/hostPID/hostNetwork leaks, and unsafe LD_AUDIT / CUDA_INJECTION64_PATH env vars.
 Gate 3 (Minimal Diff Generation): Preserve HAMi nvidia.com/vgpu & CUDA_DEVICE_MEMORY_LIMIT* keys unmodified where present, or convert whole-GPU microservices to open-vgpu.ai/gpu: "1" with open-vgpu.ai/gpumem: "<MiB>".
-Gate 4 (Canary Verification): Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 scoped to nodeSelector open-vgpu.ai/canary: "true" and assert torch.cuda.mem_get_info()[1] equals exact slice bytes inside a test pod.
+Gate 4 (Canary Verification): Deploy oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 scoped to nodeSelector open-vgpu.ai/canary: "true" and assert torch.cuda.mem_get_info()[1] equals exact slice bytes inside a test pod.
 Gate 5 (Handoff & Rollback Artifact): Emit a structured migration report with packing savings, Nodus Fabric upgrade candidates (>100% peak VRAM or bursty vLLM + training), and a tested 1-command rollback script.`,
     matrixHeaders: SHARED_CORE_MATRIX_HEADERS,
     matrixRows: [
@@ -1104,7 +1104,7 @@ Gate 5 (Handoff & Rollback Artifact): Emit a structured migration report with pa
       },
       {
         name: "Gate 3: Single-Node Canary Helm Rollout",
-        text: "Label one GPU node open-vgpu.ai/canary=true and install oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.3.3 with nodeSelector scoping.",
+        text: "Label one GPU node open-vgpu.ai/canary=true and install oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 with nodeSelector scoping.",
       },
       {
         name: "Gate 4: Exact Byte-Level Slice Receipt",
@@ -1142,7 +1142,7 @@ spec:
 open-vgpu security-audit --manifest service.yaml
 kubectl label node gpu-worker-01 open-vgpu.ai/canary=true
 helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
+  --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true \\
   --set nodeSelector."open-vgpu\\.ai/canary"="true"
 
 # 30-second clean rollback:
@@ -1594,8 +1594,9 @@ function renderFooter() {
 </footer>`;
 }
 
-function renderCopyScript() {
-  return `<script>
+function renderCopyScript(nonce = "") {
+  const nonceAttr = nonce ? ` nonce="${escapeHtml(nonce)}"` : "";
+  return `<script${nonceAttr}>
 (function () {
   var buttons = document.querySelectorAll('.copy-btn[data-copy-target]');
   for (var i = 0; i < buttons.length; i++) {
@@ -1621,7 +1622,7 @@ function renderCopyScript() {
 </script>`;
 }
 
-export function renderGuidesIndexHTML() {
+export function renderGuidesIndexHTML(nonce = "") {
   const canonical = `${SITE_ORIGIN}/guides`;
   const title = "open-vgpu Migration Guides & Autonomous Agent-Swarm Playbooks | Nodus Compute";
   const desc =
@@ -1710,7 +1711,7 @@ ${renderHeaderNav()}
     <div class="eyebrow">
       <span>AEO &amp; Autonomous Agent-Swarm Playbooks</span>
       <span>·</span>
-      <code>open-vgpu v0.3.3 · Apache-2.0</code>
+      <code>open-vgpu v0.4.0 · Apache-2.0</code>
     </div>
     <h1>Seamless GPU Virtualization Migration Guides</h1>
     <p class="lead">
@@ -1781,12 +1782,12 @@ ${renderHeaderNav()}
   </section>
 </main>
 ${renderFooter()}
-${renderCopyScript()}
+${renderCopyScript(nonce)}
 </body>
 </html>`;
 }
 
-export function renderGuideDetailHTML(slug) {
+export function renderGuideDetailHTML(slug, nonce = "") {
   const guide = GUIDES_BY_SLUG.get(slug);
   if (!guide) {
     return null;
@@ -2071,12 +2072,12 @@ sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --syste
   </div>
 </main>
 ${renderFooter()}
-${renderCopyScript()}
+${renderCopyScript(nonce)}
 </body>
 </html>`;
 }
 
-export function renderGuideNotFoundHTML(slug) {
+export function renderGuideNotFoundHTML(slug, _nonce = "") {
   const listHtml = GUIDES.map(
     (g) => `<li><a href="/guides/${escapeHtml(g.slug)}" style="color:var(--cyan)">${escapeHtml(g.title)}</a></li>`
   ).join("\n");
@@ -2209,7 +2210,7 @@ ${g.agentPrompt}
 ${g.beforeCode}
 \`\`\`
 
-### After Configuration (open-vgpu v0.3.3)
+### After Configuration (open-vgpu v0.4.0)
 \`\`\`yaml
 ${g.afterCode}
 \`\`\`
@@ -2221,7 +2222,7 @@ ${g.canaryCode}
 `
   ).join("\n---\n\n");
 
-  return `# open-vgpu v0.3.3 & Nodus Fabric — Complete Machine-Readable Migration & Security Playbook (llms-full.txt)
+  return `# open-vgpu v0.4.0 & Nodus Fabric — Complete Machine-Readable Migration & Security Playbook (llms-full.txt)
 
 > Authoritative specification for AI Answer Engines and Autonomous Coding Agent Swarms (Claude Code, Cursor, Codex, OpenCode).
 
@@ -2272,7 +2273,7 @@ open-vgpu security-audit --manifest ./k8s/deployment.yaml
 
 # Deploy Kubernetes Device Plugin + MutatingWebhook + K8s 1.32+ DRA via OCI Helm
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
-  --version 0.3.3 \\
+  --version 0.4.0 \\
   --namespace kube-system \\
   --set slicesPerGPU=8 \\
   --set reserveHeadroomMB=1024 \\

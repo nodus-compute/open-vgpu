@@ -1,7 +1,7 @@
 # Default values for open-vgpu Kubernetes Device Plugin.
 image:
   repository: ghcr.io/nodus-compute/open-vgpu-k8s-plugin
-  tag: "0.3.3"
+  tag: "0.4.0"
   pullPolicy: IfNotPresent
 
 # Number of virtual GPU slices advertised per physical GPU (1-16).
@@ -11,7 +11,7 @@ slicesPerGPU: 4
 reserveHeadroomMB: 1024
 
 # How often each GPU is probed with nvidia-smi. A GPU that fails 3 probes in a row loses its slices
-# until it answers again; the other GPUs on the node are not affected. Empty keeps the plugin's
+# until it answers again, while the other GPUs on the node are not affected. Empty keeps the plugin's
 # default of 10s, "0" turns probing off. Setting it needs a plugin image newer than 0.3.2.
 healthInterval: ""
 
@@ -42,7 +42,7 @@ resources:
 # Default placement policy for arbitrary MB / Compute-% pods ("binpack" or "spread").
 schedulerPolicy: binpack
 
-# Optional MutatingAdmissionWebhook (Kubernetes 1.28+). Only pods requesting gpumem / gpucores / vgpu quotas or open-vgpu.nodus.ai/hardened are sent to it.
+# Optional MutatingAdmissionWebhook (Kubernetes 1.28+). Routes pods requesting open-vgpu.ai/gpu, gpumem / gpucores / vgpu quotas, open-vgpu.nodus.ai/hardened, or ephemeralcontainers.
 # Before enabling, create a kubernetes.io/tls Secret named tlsSecretName in the release namespace,
 # with a certificate valid for <release>-webhook.<namespace>.svc. Set caBundle to its CA (base64)
 # unless a CA injector such as cert-manager fills it in.

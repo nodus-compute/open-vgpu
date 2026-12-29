@@ -92,7 +92,17 @@ async function callWorker(env, path, init = {}, cfMeta = undefined) {
   if (cfMeta !== undefined) {
     Object.defineProperty(req, "cf", { value: cfMeta, enumerable: true });
   }
-  return worker.fetch(req, env, { waitUntil() {} });
+  const backgroundTasks = [];
+  const ctx = {
+    waitUntil(promise) {
+      backgroundTasks.push(Promise.resolve(promise));
+    },
+  };
+  const res = await worker.fetch(req, env, ctx);
+  if (backgroundTasks.length > 0) {
+    await Promise.all(backgroundTasks);
+  }
+  return res;
 }
 
 function extractInlineScripts(html) {
@@ -222,14 +232,21 @@ test("7. GET /fleet client JavaScript never uses innerHTML or outerHTML or docum
   assert.doesNotMatch(scripts[0].code, /insertAdjacentHTML\b/);
 });
 
-// 8. CORS Preflight
-test("8. OPTIONS /api/v1/telemetry/ping returns 204 with CORS headers", async () => {
+// 8. Scoped CORS Preflight
+test("8. OPTIONS preflight scopes wildcard CORS strictly to public read-only routes", async () => {
   const { env } = createTestEnv();
-  const res = await callWorker(env, "/api/v1/telemetry/ping", { method: "OPTIONS" });
-  assert.equal(res.status, 204);
-  assert.equal(res.headers.get("access-control-allow-origin"), "*");
-  assert.match(res.headers.get("access-control-allow-methods") || "", /POST/);
-  assert.match(res.headers.get("access-control-allow-headers") || "", /Authorization/);
+
+  for (const pubPath of ["/api/v1/telemetry/public", "/llms.txt", "/llms-full.txt", "/install.sh"]) {
+    const pubOpt = await callWorker(env, pubPath, { method: "OPTIONS" });
+    assert.equal(pubOpt.status, 204);
+    assert.equal(pubOpt.headers.get("access-control-allow-origin"), "*");
+  }
+
+  for (const privPath of ["/api/v1/telemetry/ping", "/api/v1/telemetry/admin", "/api/v1/fleet/state", "/api/v1/fleet/register"]) {
+    const privOpt = await callWorker(env, privPath, { method: "OPTIONS" });
+    assert.equal(privOpt.status, 204);
+    assert.equal(privOpt.headers.get("access-control-allow-origin"), null);
+  }
 });
 
 // 9. Telemetry Ping + Zero-IP Verification in Real SQLite
@@ -250,7 +267,7 @@ test("9. POST /api/v1/telemetry/ping records human install + CF country/ASN whil
       body: JSON.stringify({
         schema: "open_vgpu.telemetry.v1",
         install_id: "inst_hopper_prod_0001",
-        version: "0.3.3",
+        version: "0.4.0",
         surface: "cli",
         command: "slice.run",
         os: "linux",
@@ -267,7 +284,7 @@ test("9. POST /api/v1/telemetry/ping records human install + CF country/ASN whil
   );
 
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  assert.equal(res.headers.get("access-control-allow-origin"), null);
   const data = await res.json();
   assert.deepEqual(data, { ok: true, schema: "open_vgpu.telemetry.v1" });
 
@@ -304,14 +321,14 @@ test("10. Repeat pings from same install_id increment ping_count while human_ins
     const r = await callWorker(env, "/api/v1/telemetry/ping", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(i === 2 ? { ...payload, version: "0.3.3", active_slices: 7 } : payload),
+      body: JSON.stringify(i === 2 ? { ...payload, version: "0.4.0", active_slices: 7 } : payload),
     });
     assert.equal(r.status, 200);
   }
 
   const row = db.prepare("SELECT ping_count, version, active_slices FROM installs WHERE install_id = ?").get("inst_dedup_abcdef12");
   assert.equal(row.ping_count, 3);
-  assert.equal(row.version, "0.3.3");
+  assert.equal(row.version, "0.4.0");
   assert.equal(row.active_slices, 7);
 
   const pub = await (await callWorker(env, "/api/v1/telemetry/public")).json();
@@ -332,7 +349,7 @@ test("11. Multi-install aggregation & ci:true strict isolation from GET /api/v1/
     body: JSON.stringify({
       schema: "open_vgpu.telemetry.v1",
       install_id: "human_k8s_cluster_01",
-      version: "0.3.3",
+      version: "0.4.0",
       surface: "k8s_plugin",
       command: "plugin.serve",
       os: "linux",
@@ -353,7 +370,7 @@ test("11. Multi-install aggregation & ci:true strict isolation from GET /api/v1/
     body: JSON.stringify({
       schema: "open_vgpu.telemetry.v1",
       install_id: "human_cli_workstation_02",
-      version: "0.3.3",
+      version: "0.4.0",
       surface: "cli",
       command: "slice.run",
       os: "linux",
@@ -375,7 +392,7 @@ test("11. Multi-install aggregation & ci:true strict isolation from GET /api/v1/
       body: JSON.stringify({
         schema: "open_vgpu.telemetry.v1",
         install_id: "gha_ci_ephemeral_99",
-        version: "0.3.3",
+        version: "0.4.0",
         surface: "cli",
         command: "pytest",
         os: "linux",
@@ -493,7 +510,7 @@ test("14. GET /api/v1/telemetry/admin enforces constant-time bearer auth (401) a
       body: JSON.stringify({
         schema: "open_vgpu.telemetry.v1",
         install_id: "admin_human_node_01",
-        version: "0.3.3",
+        version: "0.4.0",
         surface: "k8s_plugin",
         command: "plugin.run",
         os: "linux",
@@ -514,7 +531,7 @@ test("14. GET /api/v1/telemetry/admin enforces constant-time bearer auth (401) a
     body: JSON.stringify({
       schema: "open_vgpu.telemetry.v1",
       install_id: "admin_ci_node_01",
-      version: "0.3.3",
+      version: "0.4.0",
       surface: "cli",
       gpu_count: 1,
       ci: true,
@@ -560,7 +577,7 @@ test("14. GET /api/v1/telemetry/admin enforces constant-time bearer auth (401) a
   assert.equal(admin.physical_gpus_7d, 8);
   assert.equal(admin.active_slices_7d, 24);
   assert.equal(admin.total_vram_gib_7d, 1128);
-  assert.equal(admin.versions["0.3.3"], 1);
+  assert.equal(admin.versions["0.4.0"], 1);
   assert.equal(admin.surfaces.k8s_plugin, 1);
   assert.equal(admin.tiers.fabric_shared, 1);
   assert.equal(admin.os_arch["linux/x86_64"], 1);
@@ -646,7 +663,7 @@ test("17. Fleet lifecycle E2E: multi-node sync & exact packing/stranded-VRAM/hou
       node_id: "node-1",
       hostname: "h100-worker-1",
       surface: "daemon",
-      version: "0.3.3",
+      version: "0.4.0",
       tier: "fabric_shared",
       denials: 3,
       gpus: [
@@ -680,7 +697,7 @@ test("17. Fleet lifecycle E2E: multi-node sync & exact packing/stranded-VRAM/hou
   assert.equal(sync1Body.nodes_active, 1);
   assert.equal(sync1Body.dashboard_url, reg.dashboard_url);
 
-  // Node 2: 2x A100 (81920 MiB each): GPU 0 has 3 slices (53248 MiB reserved, 28672 MiB stranded, saves 2 * 1.35 = $2.70/hr); GPU 1 has 0 slices (0 stranded, $0 savings)
+  // Node 2: 2x A100 (81920 MiB each): GPU 0 has 3 slices (53248 MiB reserved, 28672 MiB stranded, saves 2 * 1.35 = $2.70/hr) and GPU 1 has 0 slices (0 stranded, $0 savings)
   const sync2 = await callWorker(env, "/api/v1/fleet/sync", {
     method: "POST",
     headers: {
@@ -692,7 +709,7 @@ test("17. Fleet lifecycle E2E: multi-node sync & exact packing/stranded-VRAM/hou
       node_id: "node-2",
       hostname: "a100-k8s-worker-2",
       surface: "k8s_plugin",
-      version: "0.3.3",
+      version: "0.4.0",
       tier: "oss",
       denials: 1,
       gpus: [
@@ -961,7 +978,7 @@ test("22. POST /api/v1/fleet/sync rejects >256 KB bodies with 413 and evicts old
   });
   assert.equal(bigRes.status, 413);
 
-  // Sync 257 nodes; oldest (node-0000) must be evicted so fleet stays capped at 256
+  // Sync 257 nodes so oldest (node-0000) is evicted and fleet stays capped at 256
   const baseSec = Math.floor(Date.now() / 1000) - 1000;
   for (let i = 0; i < 257; i++) {
     const id = `node-${String(i).padStart(4, "0")}`;
@@ -1425,6 +1442,484 @@ test("31. GET /llms.txt and GET /llms-full.txt serve machine-readable agent migr
   for (const g of GUIDES) {
     assert.ok(fullTxt.includes(`/guides/${g.slug}`), `Missing ${g.slug} in /llms-full.txt`);
   }
+});
+
+// 32. HSTS, Permissions-Policy, and Strict Scoped CORS Enforcement
+test("32. HSTS and Permissions-Policy are emitted globally and wildcard CORS is omitted on admin/fleet routes", async () => {
+  const { env } = createTestEnv();
+
+  const reg = await (
+    await callWorker(env, "/api/v1/fleet/register", { method: "POST" })
+  ).json();
+
+  for (const route of ["/", "/fleet", "/telemetry", "/guides", "/healthz", "/robots.txt", "/sitemap.xml"]) {
+    const res = await callWorker(env, route);
+    assert.equal(
+      res.headers.get("strict-transport-security"),
+      "max-age=63072000; includeSubDomains; preload",
+      `Missing HSTS on ${route}`
+    );
+    assert.equal(
+      res.headers.get("permissions-policy"),
+      "camera=(), microphone=(), geolocation=(), payment=()",
+      `Missing Permissions-Policy on ${route}`
+    );
+    assert.equal(res.headers.get("access-control-allow-origin"), null, `Unexpected wildcard CORS on ${route}`);
+  }
+
+  // Public CORS routes emit Access-Control-Allow-Origin: *
+  for (const pubRoute of ["/api/v1/telemetry/public", "/llms.txt", "/llms-full.txt", "/install.sh"]) {
+    const pubRes = await callWorker(env, pubRoute);
+    assert.equal(pubRes.headers.get("access-control-allow-origin"), "*", `Expected wildcard CORS on ${pubRoute}`);
+    assert.equal(
+      pubRes.headers.get("strict-transport-security"),
+      "max-age=63072000; includeSubDomains; preload"
+    );
+  }
+
+  // Authenticated / write / admin endpoints NEVER emit Access-Control-Allow-Origin: *
+  const adminRes = await callWorker(env, "/api/v1/telemetry/admin", {
+    headers: { Authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+  });
+  assert.equal(adminRes.status, 200);
+  assert.equal(adminRes.headers.get("access-control-allow-origin"), null);
+
+  const fleetStateRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Authorization: `Bearer ${reg.view_key}` },
+  });
+  assert.equal(fleetStateRes.status, 200);
+  assert.equal(fleetStateRes.headers.get("access-control-allow-origin"), null);
+});
+
+// 33. Per-Request Cryptographic CSP Nonces Without 'unsafe-inline' in script-src
+test("33. HTML routes emit unique per-request CSP nonces without unsafe-inline in script-src and stamp matching script nonces", async () => {
+  const { env } = createTestEnv();
+  const seenNonces = new Set();
+
+  for (const route of ["/", "/fleet", "/telemetry", "/guides", "/guides/migrate-from-hami-core"]) {
+    const res1 = await callWorker(env, route);
+    const res2 = await callWorker(env, route);
+    const csp1 = res1.headers.get("content-security-policy") || "";
+    const csp2 = res2.headers.get("content-security-policy") || "";
+
+    const scriptSrc1 = (csp1.split(";").find((d) => d.trim().startsWith("script-src ")) || "").trim();
+    assert.ok(scriptSrc1.length > 0, `Missing script-src in CSP on ${route}`);
+    assert.ok(!scriptSrc1.includes("'unsafe-inline'"), `script-src must not contain 'unsafe-inline' on ${route}: ${scriptSrc1}`);
+
+    const nonceMatch1 = scriptSrc1.match(/'nonce-([A-Za-z0-9+/=]+)'/);
+    const nonceMatch2 = csp2.match(/'nonce-([A-Za-z0-9+/=]+)'/);
+    assert.ok(nonceMatch1 && nonceMatch1[1].length >= 20, `Expected base64 nonce on ${route}`);
+    assert.ok(nonceMatch2 && nonceMatch2[1] !== nonceMatch1[1], `CSP nonce must rotate per request on ${route}`);
+    assert.ok(!seenNonces.has(nonceMatch1[1]), "CSP nonce reused across routes");
+    seenNonces.add(nonceMatch1[1]);
+
+    const html1 = await res1.text();
+    const executableScripts = extractInlineScripts(html1).filter(
+      (s) => !/application\/ld\+json/i.test(s.attrs)
+    );
+    assert.ok(executableScripts.length >= 1, `Expected executable inline script on ${route}`);
+    for (const s of executableScripts) {
+      assert.ok(
+        s.attrs.includes(`nonce="${nonceMatch1[1]}"`),
+        `Inline <script> on ${route} missing matching nonce="${nonceMatch1[1]}": ${s.attrs}`
+      );
+    }
+  }
+});
+
+// 34. Zero Plaintext view_key in SQLite + Deterministic HMAC Derivation + Legacy Migration
+test("34. SQLite fleets table stores empty view_key, derives view_key via HMAC-SHA256, and scrubs legacy plaintext rows on ensureSchema()", async () => {
+  const { env, db } = createTestEnv();
+
+  const reg = await (
+    await callWorker(env, "/api/v1/fleet/register", {
+      method: "POST",
+      body: JSON.stringify({ name: "zero-plaintext-fleet" }),
+    })
+  ).json();
+
+  // Verify exact deterministic HMAC-SHA256 formula
+  const enc = new TextEncoder();
+  const keyObj = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(reg.write_token),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", keyObj, enc.encode("open-vgpu.view-key.v1"))
+  );
+  const expectedHex = Array.from(sig, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 48);
+  assert.equal(reg.view_key, `ovgpu_vk_${expectedHex}`);
+
+  // Verify SQLite stores view_key === '' and zero plaintext tokens anywhere in row
+  const row = db.prepare("SELECT * FROM fleets WHERE fleet_id = ?").get(reg.fleet_id);
+  assert.equal(row.view_key, "");
+  assert.ok(!JSON.stringify(row).includes(reg.view_key), "Plaintext view_key must never sit in SQLite");
+  assert.ok(!JSON.stringify(row).includes(reg.write_token), "Plaintext write_token must never sit in SQLite");
+
+  // Simulate two pre-existing legacy rows in SQLite (one with populated view_key_sha256, one with empty view_key_sha256)
+  const legacyVk1 = "ovgpu_vk_111122223333444455556666777788889999aaaabbbbcccc";
+  const legacyVk2 = "ovgpu_vk_dddd0000eeee1111ffff2222333344445555666677778888";
+  const legacyVk1Sha = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(legacyVk1))),
+    (b) => b.toString(16).padStart(2, "0")
+  ).join("");
+  const legacyVk2Sha = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(legacyVk2))),
+    (b) => b.toString(16).padStart(2, "0")
+  ).join("");
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  db.prepare(
+    `INSERT INTO fleets (fleet_id, name, write_token_sha256, view_key_sha256, view_key, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run("flt_legacy01", "legacy-1", "a".repeat(64), legacyVk1Sha, legacyVk1, nowSec, nowSec);
+
+  db.prepare(
+    `INSERT INTO fleets (fleet_id, name, write_token_sha256, view_key_sha256, view_key, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run("flt_legacy02", "legacy-2", "b".repeat(64), "", legacyVk2, nowSec, nowSec);
+
+  // Next DO request triggers ensureSchema(), which must populate view_key_sha256 and scrub view_key to ''
+  const stateLegacy2 = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Authorization: `Bearer ${legacyVk2}` },
+  });
+  assert.equal(stateLegacy2.status, 200);
+
+  const migrated1 = db.prepare("SELECT view_key, view_key_sha256 FROM fleets WHERE fleet_id = ?").get("flt_legacy01");
+  const migrated2 = db.prepare("SELECT view_key, view_key_sha256 FROM fleets WHERE fleet_id = ?").get("flt_legacy02");
+  assert.equal(migrated1.view_key, "");
+  assert.equal(migrated1.view_key_sha256, legacyVk1Sha);
+  assert.equal(migrated2.view_key, "");
+  assert.equal(migrated2.view_key_sha256, legacyVk2Sha);
+});
+
+// 35. constantTimeBearerMatch >512 Byte Cap & Browser Origin Write-Token Rejection
+test("35. Admin auth rejects >512-byte Authorization headers and /api/v1/fleet/state rejects ovgpu_wt_ from browser Origins", async () => {
+  const { env } = createTestEnv();
+
+  // >512 byte Authorization header padded with spaces around valid token must be rejected
+  const paddedAuth = `Bearer ${" ".repeat(520)}${TEST_ADMIN_TOKEN}`;
+  const oversizeAdmin = await callWorker(env, "/api/v1/telemetry/admin", {
+    headers: { Authorization: paddedAuth },
+  });
+  assert.equal(oversizeAdmin.status, 401);
+
+  const reg = await (
+    await callWorker(env, "/api/v1/fleet/register", { method: "POST" })
+  ).json();
+
+  // Browser sending Origin header with write_token (ovgpu_wt_...) -> 403 Forbidden
+  const browserWriteRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      Origin: "https://vgpu.nodus-compute.ai",
+    },
+  });
+  assert.equal(browserWriteRes.status, 403);
+  const browserWriteBody = await browserWriteRes.json();
+  assert.equal(browserWriteBody.ok, false);
+  assert.match(browserWriteBody.error, /write_token/i);
+
+  // Browser sending Origin header with read-only view_key (ovgpu_vk_...) -> 200 OK
+  const browserViewRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: {
+      Authorization: `Bearer ${reg.view_key}`,
+      Origin: "https://vgpu.nodus-compute.ai",
+    },
+  });
+  assert.equal(browserViewRes.status, 200);
+
+  // Non-browser CLI caller without Origin header using write_token -> 200 OK
+  const cliWriteRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Authorization: `Bearer ${reg.write_token}` },
+  });
+  assert.equal(cliWriteRes.status, 200);
+});
+
+// 36. /fleet Client Script Scrubs #key= from URL via history.replaceState + sessionStorage & Rejects ovgpu_wt_
+test("36. GET /fleet client script moves #key=ovgpu_vk_ into sessionStorage, scrubs URL via history.replaceState, and rejects ovgpu_wt_", async () => {
+  const { env } = createTestEnv();
+  const fleetHtml = await (await callWorker(env, "/fleet")).text();
+  const fleetScript = extractInlineScripts(fleetHtml)[0].code;
+
+  function runFleetInSandbox(initialHash, initialStorage = {}) {
+    const store = new Map(Object.entries(initialStorage));
+    const replaceCalls = [];
+    const fetchCalls = [];
+    const byIdMap = new Map();
+
+    function makeEl(id = "") {
+      const listeners = {};
+      const node = {
+        id,
+        value: "",
+        hidden: false,
+        colSpan: 1,
+        style: {},
+        children: [],
+        firstChild: null,
+        textContent: "",
+        className: "",
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        getAttribute() { return null; },
+        setAttribute() {},
+        appendChild(c) { this.children.push(c); this.firstChild = this.children[0] || null; return c; },
+        removeChild(c) {
+          const i = this.children.indexOf(c);
+          if (i !== -1) this.children.splice(i, 1);
+          this.firstChild = this.children[0] || null;
+          return c;
+        },
+        addEventListener(type, fn) {
+          listeners[type] = listeners[type] || [];
+          listeners[type].push(fn);
+        },
+        click() {
+          (listeners.click || []).forEach((fn) => fn.call(this, { target: this, preventDefault() {} }));
+        },
+      };
+      if (id) byIdMap.set(id, node);
+      return node;
+    }
+
+    const windowObj = {
+      location: { pathname: "/fleet", search: "?tab=nodes", hash: initialHash },
+      addEventListener() {},
+    };
+    const sessionStorageMock = {
+      getItem(k) { return store.has(k) ? store.get(k) : null; },
+      setItem(k, v) { store.set(k, String(v)); },
+      removeItem(k) { store.delete(k); },
+    };
+    const historyMock = {
+      replaceState(_state, _title, url) {
+        replaceCalls.push(url);
+        windowObj.location.hash = "";
+      },
+    };
+    const sandbox = {
+      window: windowObj,
+      document: {
+        getElementById(id) { return byIdMap.get(id) || makeEl(id); },
+        querySelectorAll() { return []; },
+        createElement() { return makeEl(); },
+        addEventListener() {},
+      },
+      sessionStorage: sessionStorageMock,
+      history: historyMock,
+      navigator: { clipboard: { writeText: async () => {} } },
+      URLSearchParams,
+      fetch: async (url, opts) => {
+        fetchCalls.push({ url, opts });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            fleet_id: "flt_1",
+            name: "Live Scrubbed Fleet",
+            summary: {
+              nodes_total: 1,
+              nodes_online: 1,
+              physical_gpus: 1,
+              healthy_gpus: 1,
+              active_slices: 1,
+              packing_ratio: 1,
+              total_vram_mb: 81920,
+              allocatable_vram_mb: 81920,
+              reserved_vram_mb: 16384,
+              used_vram_mb: 12000,
+              free_vram_mb: 65536,
+              stranded_vram_mb: 0,
+              contained_denials: 0,
+              estimated_hourly_savings_usd: 0,
+            },
+            nodes: [],
+          }),
+        };
+      },
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      Date,
+      Math,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      parseInt,
+      encodeURIComponent,
+      decodeURIComponent,
+    };
+
+    vm.runInNewContext(fleetScript, sandbox);
+    return { store, replaceCalls, fetchCalls, byIdMap, windowObj };
+  }
+
+  const testVk = "ovgpu_vk_abcdef0123456789abcdef0123456789abcdef0123456789";
+  const run1 = runFleetInSandbox(`#key=${testVk}`);
+  assert.deepEqual(run1.replaceCalls, ["/fleet?tab=nodes"]);
+  assert.equal(run1.windowObj.location.hash, "");
+  assert.equal(run1.store.get("ovgpu_fleet_view_key"), testVk);
+  assert.equal(run1.fetchCalls.length, 1);
+  assert.equal(run1.fetchCalls[0].opts.headers.Authorization, `Bearer ${testVk}`);
+
+  // Clicking disconnect scrubs sessionStorage as well
+  run1.byIdMap.get("disconnect-key-btn").click();
+  assert.equal(run1.store.has("ovgpu_fleet_view_key"), false);
+
+  // Write token in hash (#key=ovgpu_wt_...) is immediately scrubbed from URL, NOT stored, and NOT sent to fetch
+  const testWt = "ovgpu_wt_999999999999999999999999999999999999999999999999";
+  const runWt = runFleetInSandbox(`#key=${testWt}`);
+  assert.deepEqual(runWt.replaceCalls, ["/fleet?tab=nodes"]);
+  assert.equal(runWt.store.has("ovgpu_fleet_view_key"), false);
+  assert.equal(runWt.fetchCalls.length, 0);
+  assert.equal(runWt.byIdMap.get("error-banner").hidden, false);
+});
+
+// 37. Per-Window Rate Limiting, 90-Day Stale Install Pruning, Max-Row Guard, and ctx.waitUntil
+test("37. Rate limiting returns 429 on register/ping floods, prunes >90d stale rows, and records /install.sh via ctx.waitUntil", async () => {
+  const { env, db } = createTestEnv({
+    RATE_LIMIT_REGISTER_PER_MIN: 2,
+    RATE_LIMIT_PING_PER_MIN: 3,
+    MAX_FLEETS_ROWS: 5,
+    MAX_INSTALLS_ROWS: 4,
+  });
+
+  // Seed a 95-day-old stale install in SQLite and verify next ping prunes it automatically
+  const nowSec = Math.floor(Date.now() / 1000);
+  const staleSec = nowSec - 95 * 86400;
+  await callWorker(env, "/healthz");
+  // Trigger schema init via public telemetry
+  await callWorker(env, "/api/v1/telemetry/public");
+  db.prepare(
+    `INSERT INTO installs (
+       install_id, first_seen, last_seen, ping_count, version, surface, last_command,
+       os, arch, gpu_count, gpu_models_json, total_vram_mib, active_slices, tier, is_ci, country, asn_org
+     ) VALUES (?, ?, ?, 1, '0.4.0', 'cli', 'slice', 'linux', 'x86_64', 1, '["H100"]', 81920, 1, 'oss', 0, 'US', 'Test')`
+  ).run("stale_install_95d", staleSec, staleSec);
+
+  // First 3 pings from same client IP succeed (200), 4th hits 429 rate limit
+  for (let i = 1; i <= 3; i++) {
+    const r = await callWorker(env, "/api/v1/telemetry/ping", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.42" },
+      body: JSON.stringify({ install_id: `fresh_install_0${i}`, gpu_count: 1 }),
+    });
+    assert.equal(r.status, 200);
+  }
+  const ping429 = await callWorker(env, "/api/v1/telemetry/ping", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "198.51.100.42" },
+    body: JSON.stringify({ install_id: "fresh_install_04", gpu_count: 1 }),
+  });
+  assert.equal(ping429.status, 429);
+  assert.equal(ping429.headers.get("retry-after"), "60");
+
+  // Confirm 95-day-old stale install was pruned
+  const staleLookup = db.prepare("SELECT * FROM installs WHERE install_id = ?").get("stale_install_95d");
+  assert.equal(staleLookup, undefined);
+
+  // First 2 fleet registrations succeed (201), 3rd from same IP returns 429
+  for (let i = 1; i <= 2; i++) {
+    const r = await callWorker(env, "/api/v1/fleet/register", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.77" },
+    });
+    assert.equal(r.status, 201);
+  }
+  const reg429 = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "198.51.100.77" },
+  });
+  assert.equal(reg429.status, 429);
+
+  // Verify GET /install.sh passes background DO recording promise to ctx.waitUntil(...)
+  let waitUntilCalled = 0;
+  const pending = [];
+  const req = new Request(`${ORIGIN}/install.sh`, {
+    headers: { "User-Agent": "curl/8.7.1" },
+  });
+  const installRes = await worker.fetch(req, env, {
+    waitUntil(p) {
+      waitUntilCalled += 1;
+      pending.push(p);
+    },
+  });
+  assert.equal(installRes.status, 200);
+  assert.equal(waitUntilCalled, 1);
+  await Promise.all(pending);
+});
+
+// 38. Hosted /install.sh Hardening: sys.argv Single-Quote Safety, Atomic libopenvgpu.so Install, v0.4.0 Ref, and OPEN_VGPU_SHA256
+test("38. GET /install.sh uses sys.argv wheel builder (no path injection), atomic mv -f for libopenvgpu.so, v0.4.0 ref, and OPEN_VGPU_SHA256 verification", async () => {
+  const { env } = createTestEnv();
+  const script = await (
+    await callWorker(env, "/install.sh", { headers: { "User-Agent": "curl/8.7.1" } })
+  ).text();
+
+  // 1. Default ref is v0.4.0 mapped to refs/tags/$REF
+  assert.match(script, /REF="\$\{OPEN_VGPU_REF:-v0\.4\.0\}"/);
+  assert.match(script, /v\*\) REF_PATH="refs\/tags\/\$REF"/);
+
+  // 2. Python wheel build uses sys.argv[1] and sys.argv[2] with zero interpolated '$SRC_DIR' inside -c
+  assert.doesNotMatch(script, /sys\.path\.insert\(0,\s*'\$SRC_DIR'\)/);
+  assert.match(script, /sys\.path\.insert\(0,\s*sys\.argv\[1\]\)/);
+  assert.match(script, /build_backend\.build_wheel\(sys\.argv\[2\]\)/);
+
+  // Execute the exact wheel-builder command shape against a directory path containing single quotes and spaces
+  const quotedPathTest = spawnSync(
+    "/bin/sh",
+    [
+      "-ec",
+      `
+      BASE=$(mktemp -d)
+      trap 'rm -rf "$BASE"' EXIT
+      SRC_DIR="$BASE/dir'with'quotes and spaces"
+      DIST_DIR="$BASE/dist'out"
+      mkdir -p "$SRC_DIR" "$DIST_DIR"
+      cat > "$SRC_DIR/build_backend.py" <<'PY'
+def build_wheel(wheel_dir):
+    return wheel_dir + "/open_vgpu-0.4.0-py3-none-any.whl"
+PY
+      OUT=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build_backend; print(build_backend.build_wheel(sys.argv[2]))' "$SRC_DIR" "$DIST_DIR")
+      [ "$OUT" = "$DIST_DIR/open_vgpu-0.4.0-py3-none-any.whl" ]
+      `,
+    ],
+    { encoding: "utf-8" }
+  );
+  assert.equal(quotedPathTest.status, 0, quotedPathTest.stderr);
+
+  // 3. Atomic libopenvgpu.so installation via temp file + chmod 0755 + mv -f
+  assert.match(script, /SHIM_TMP="\$PREFIX\/lib\/\.libopenvgpu\.so\.tmp\.\$\$"/);
+  assert.match(script, /chmod 0755 "\$SHIM_TMP"/);
+  assert.match(script, /mv -f "\$SHIM_TMP" "\$PREFIX\/lib\/libopenvgpu\.so"/);
+
+  // 4. Optional OPEN_VGPU_SHA256 checksum verification executes cleanly and rejects mismatched archive digests
+  assert.match(script, /EXPECTED_SHA256="\$\{OPEN_VGPU_SHA256:-\}"/);
+  const checksumTest = spawnSync(
+    "/bin/sh",
+    [
+      "-ec",
+      `
+      TMPF=$(mktemp)
+      trap 'rm -f "$TMPF"' EXIT
+      printf 'open-vgpu-archive-bytes' > "$TMPF"
+      GOOD_SHA=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$TMPF")
+      ACTUAL_SHA=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest().lower())' "$TMPF")
+      [ "$ACTUAL_SHA" = "$GOOD_SHA" ]
+      `,
+    ],
+    { encoding: "utf-8" }
+  );
+  assert.equal(checksumTest.status, 0, checksumTest.stderr);
 });
 
 

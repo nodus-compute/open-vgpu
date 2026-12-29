@@ -1,5 +1,5 @@
 // GET /fleet & GET /telemetry — Live Fractional-GPU Fleet Console & Zero-PII Telemetry Documentation
-// Pure zero-dependency ESM; strict DOM textContent rendering (zero innerHTML for fleet data); zero external CDNs.
+// Pure zero-dependency ESM with strict DOM textContent rendering (zero innerHTML for fleet data) and zero external CDNs.
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -15,7 +15,8 @@ function safeInt(value, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : fallback;
 }
 
-export function renderFleetHTML() {
+export function renderFleetHTML(nonce = "") {
+  const nonceAttr = nonce ? ` nonce="${escapeHtml(nonce)}"` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -764,7 +765,7 @@ table.slices-tbl {
   </div>
 </div>
 
-<script>
+<script${nonceAttr}>
 (function () {
   var PALETTE = ['#38bdf8', '#8b5cf6', '#10b981', '#f59e0b', '#f472b6', '#60a5fa', '#34d399', '#fb923c'];
 
@@ -797,7 +798,7 @@ table.slices-tbl {
           node_id: 'node-hopper-01',
           hostname: 'hopper-prod-01.us-west',
           surface: 'daemon',
-          version: '0.3.3',
+          version: '0.4.0',
           tier: 'fabric_shared',
           updated_at: nowSec - 2,
           age_seconds: 2,
@@ -894,7 +895,7 @@ table.slices-tbl {
           node_id: 'node-ampere-k8s-04',
           hostname: 'k8s-ampere-worker-04',
           surface: 'k8s_plugin',
-          version: '0.3.3',
+          version: '0.4.0',
           tier: 'oss',
           updated_at: nowSec - 4,
           age_seconds: 4,
@@ -949,7 +950,7 @@ table.slices-tbl {
           node_id: 'node-ada-edge-02',
           hostname: 'edge-ada-infer-02',
           surface: 'cli',
-          version: '0.3.3',
+          version: '0.4.0',
           tier: 'oss',
           updated_at: nowSec - 5,
           age_seconds: 5,
@@ -1001,6 +1002,7 @@ table.slices-tbl {
     };
   }
 
+  var SESSION_STORAGE_KEY = 'ovgpu_fleet_view_key';
   var fleetKey = '';
   var fleetData = null;
   var pollingEnabled = true;
@@ -1023,6 +1025,34 @@ table.slices-tbl {
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
+  function readStoredKey() {
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
+        return String(sessionStorage.getItem(SESSION_STORAGE_KEY) || '').trim();
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  function writeStoredKey(val) {
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+        if (val && typeof sessionStorage.setItem === 'function') {
+          sessionStorage.setItem(SESSION_STORAGE_KEY, val);
+        } else if (!val && typeof sessionStorage.removeItem === 'function') {
+          sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function scrubLocationHash() {
+    var cleanUrl = (window.location.pathname || '/fleet') + (window.location.search || '');
+    if (typeof history !== 'undefined' && history && typeof history.replaceState === 'function') {
+      history.replaceState(null, '', cleanUrl);
+    }
+  }
+
   function parseHashKey() {
     var raw = window.location.hash ? window.location.hash.slice(1) : '';
     if (!raw) return '';
@@ -1038,6 +1068,29 @@ table.slices-tbl {
     if (k) return k.trim();
     if (raw.indexOf('ovgpu_') === 0) return raw.trim();
     return '';
+  }
+
+  function consumeFleetKey(explicitKey) {
+    var candidate = explicitKey !== undefined ? String(explicitKey || '').trim() : '';
+    var hashKey = parseHashKey();
+    if (hashKey) {
+      scrubLocationHash();
+      candidate = hashKey;
+    }
+    if (candidate) {
+      if (candidate.indexOf('ovgpu_wt_') === 0) {
+        writeStoredKey('');
+        return { key: '', rejectedWriteToken: true };
+      }
+      writeStoredKey(candidate);
+      return { key: candidate, rejectedWriteToken: false };
+    }
+    var stored = readStoredKey();
+    if (stored.indexOf('ovgpu_wt_') === 0) {
+      writeStoredKey('');
+      return { key: '', rejectedWriteToken: true };
+    }
+    return { key: stored, rejectedWriteToken: false };
   }
 
   function formatGibFromMb(mb) {
@@ -1290,7 +1343,7 @@ table.slices-tbl {
       titleRow.appendChild(el('span', 'chip', node.surface || 'daemon'));
       var isFabric = String(node.tier || '').indexOf('fabric') === 0;
       titleRow.appendChild(el('span', 'chip' + (isFabric ? ' fabric' : ''), isFabric ? 'Nodus Fabric' : 'Apache-2.0 Core'));
-      titleRow.appendChild(el('span', 'chip', 'v' + (node.version || '0.3.3')));
+      titleRow.appendChild(el('span', 'chip', 'v' + (node.version || '0.4.0')));
 
       var rightChips = el('div', 'node-title-row');
       rightChips.appendChild(el('span', 'chip denials', Number(node.denials || 0) + ' OOM denials contained'));
@@ -1473,7 +1526,9 @@ table.slices-tbl {
         byId('error-banner-text').textContent =
           res.status === 401
             ? 'Fleet key rejected (401 Unauthorized). Check your ovgpu_vk_... view key or run "open-vgpu link" again.'
-            : 'Failed to load fleet state (HTTP ' + res.status + ').';
+            : res.status === 403
+              ? 'Write tokens (ovgpu_wt_...) are forbidden in browser sessions (403). Use your read-only ovgpu_vk_... view key.'
+              : 'Failed to load fleet state (HTTP ' + res.status + ').';
         byId('error-banner').hidden = false;
         if (!fleetData) {
           fleetData = makeDemoState();
@@ -1492,9 +1547,19 @@ table.slices-tbl {
     });
   }
 
-  function startOrResetMode() {
+  function startOrResetMode(explicitKey) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    fleetKey = parseHashKey();
+    var resolved = consumeFleetKey(explicitKey);
+    fleetKey = resolved.key;
+    if (resolved.rejectedWriteToken) {
+      byId('error-banner-text').textContent =
+        'Write tokens (ovgpu_wt_...) are rejected in browser sessions. Paste your read-only ovgpu_vk_... view key instead.';
+      byId('error-banner').hidden = false;
+      fleetData = makeDemoState();
+      updateFreshnessLabel();
+      renderFleet();
+      return;
+    }
     if (fleetKey) {
       lastFetchedMs = 0;
       updateFreshnessLabel();
@@ -1511,7 +1576,9 @@ table.slices-tbl {
   }
 
   // Event Listeners
-  window.addEventListener('hashchange', startOrResetMode);
+  window.addEventListener('hashchange', function () {
+    startOrResetMode();
+  });
 
   byId('fleet-search').addEventListener('input', renderFleet);
   byId('node-filter').addEventListener('change', renderFleet);
@@ -1533,12 +1600,16 @@ table.slices-tbl {
   });
 
   byId('disconnect-key-btn').addEventListener('click', function () {
-    history.replaceState(null, '', window.location.pathname);
+    writeStoredKey('');
+    fleetKey = '';
+    scrubLocationHash();
     startOrResetMode();
   });
 
   byId('fallback-demo-btn').addEventListener('click', function () {
-    history.replaceState(null, '', window.location.pathname);
+    writeStoredKey('');
+    fleetKey = '';
+    scrubLocationHash();
     startOrResetMode();
   });
 
@@ -1566,9 +1637,13 @@ table.slices-tbl {
     // Allow pasting full dashboard URL or raw key
     var hashIdx = val.indexOf('#key=');
     if (hashIdx !== -1) val = val.slice(hashIdx + 5).trim();
+    try {
+      val = decodeURIComponent(val).trim();
+    } catch (e) {}
     byId('fleet-key-input').value = '';
     byId('connect-modal').hidden = true;
-    window.location.hash = 'key=' + encodeURIComponent(val);
+    scrubLocationHash();
+    startOrResetMode(val);
   });
 
   // Launcher modal listeners
@@ -1605,7 +1680,8 @@ table.slices-tbl {
 </html>`;
 }
 
-export function renderTelemetryDocsHTML(publicStats = {}) {
+export function renderTelemetryDocsHTML(publicStats = {}, nonce = "") {
+  const nonceAttr = nonce ? ` nonce="${escapeHtml(nonce)}"` : "";
   const stats = {
     human_installs_total: safeInt(publicStats.human_installs_total, 0),
     active_installs_7d: safeInt(publicStats.active_installs_7d, 0),
@@ -1790,7 +1866,7 @@ pre.schema {
       <pre class="schema">{
   "schema": "open_vgpu.telemetry.v1",
   "install_id": "a1b2c3d4e5f60718",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "surface": "cli | k8s_plugin | daemon | ui | fleet_link",
   "command": "slice.run",
   "os": "linux",
@@ -1830,7 +1906,7 @@ helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\
   --set telemetry.enabled=false</pre>
   </section>
 </main>
-<script>
+<script${nonceAttr}>
 (function () {
   function byId(id) { return document.getElementById(id); }
   fetch('/api/v1/telemetry/public').then(function (r) {

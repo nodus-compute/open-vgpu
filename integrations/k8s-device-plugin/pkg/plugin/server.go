@@ -2,7 +2,10 @@ package plugin
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,6 +17,36 @@ import (
 	"sync"
 	"time"
 )
+
+const (
+	DefaultHTTPReadHeaderTimeout = 5 * time.Second
+	DefaultHTTPReadTimeout       = 10 * time.Second
+	DefaultHTTPWriteTimeout      = 10 * time.Second
+	DefaultHTTPIdleTimeout       = 60 * time.Second
+	DefaultHTTPMaxHeaderBytes    = 64 << 10
+	maxAllocatePayloadBytes      = 1 << 20
+)
+
+// NewHardenedHTTPServer constructs an http.Server with explicit header, read, write, and idle bounds.
+func NewHardenedHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: DefaultHTTPReadHeaderTimeout,
+		ReadTimeout:       DefaultHTTPReadTimeout,
+		WriteTimeout:      DefaultHTTPWriteTimeout,
+		IdleTimeout:       DefaultHTTPIdleTimeout,
+		MaxHeaderBytes:    DefaultHTTPMaxHeaderBytes,
+	}
+}
+
+func generateCSPNonce() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "ovgpu-fallback-nonce"
+	}
+	return base64.StdEncoding.EncodeToString(buf[:])
+}
 
 // Server exposes open-vgpu's production node runtime surface:
 //   1. Atomic CDI v0.6.0 spec generation (/etc/cdi/open-vgpu.json) for containerd/Docker/K8s DRA
@@ -188,8 +221,8 @@ func (s *Server) AllocateSafe(deviceIDs []string) (AllocationSpec, error) {
 		s.mu.Unlock()
 		return AllocationSpec{}, err
 	}
-	// Add HAMi-core global drop-in env compatibility on single-GPU allocations;
-	// multi-GPU allocations already set exact per-ordinal CUDA_DEVICE_MEMORY_LIMIT_<0..k-1>.
+	// Add HAMi-core global drop-in env compatibility on single-GPU allocations,
+	// while multi-GPU allocations already set exact per-ordinal CUDA_DEVICE_MEMORY_LIMIT_<0..k-1>.
 	if singleLim := spec.Env["VGPU_MEM_LIMIT_MB"]; singleLim != "" {
 		spec.Env["CUDA_DEVICE_MEMORY_LIMIT"] = singleLim + "m"
 	}
@@ -281,10 +314,16 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxAllocatePayloadBytes)
 		var req struct {
 			DeviceIDs []string `json:"device_ids"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "allocate payload exceeds 1 MiB limit", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
@@ -295,6 +334,26 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(spec)
+	})
+	mux.HandleFunc("/v1/release", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		var req struct {
+			PodUID string `json:"pod_uid"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.PodUID) == "" {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		released := false
+		if s.sched != nil {
+			released = s.sched.ReleasePod(strings.TrimSpace(req.PodUID))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"released": released})
 	})
 	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
 	return mux
@@ -354,8 +413,16 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 		_ = json.NewEncoder(w).Encode(s.BuildFleetNodeSnapshot(r.URL.Query().Get("node")))
 	})
 	mux.HandleFunc("/ui", func(w http.ResponseWriter, _ *http.Request) {
+		nonce := generateCSPNonce()
+		w.Header().Set("Content-Security-Policy", fmt.Sprintf(
+			"default-src 'self'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+			nonce,
+		))
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(s.RenderDashboardHTML()))
+		_, _ = w.Write([]byte(s.RenderDashboardHTMLWithNonce(nonce)))
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		devs := s.SnapshotDevices()
@@ -409,7 +476,7 @@ func (s *Server) ServeUnix(ctx context.Context, sockPath string) error {
 		return err
 	}
 	_ = os.Chmod(sockPath, 0o600)
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := NewHardenedHTTPServer("", s.Handler())
 	go func() {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
