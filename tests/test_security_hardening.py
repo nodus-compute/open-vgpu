@@ -373,10 +373,11 @@ class TestSecurityAuditAndCLI(unittest.TestCase):
             bad_manifest = base / "unsafe.yaml"
             bad_manifest.write_text(UNSAFE_MANIFEST_YAML, encoding="utf-8")
 
-            clean_env = {k: v for k, v in os.environ.items() if k not in {
-                "LD_PRELOAD", "LD_AUDIT", "CUDA_INJECTION64_PATH", "NV_COMPUTE_SANITIZER_LOCAL_CONNECTION_OVERRIDE",
-            }}
-            clean_env["OPEN_VGPU_NO_ANALYTICS"] = "1"
+            clean_env = {
+                "PATH": str(base),
+                "HOME": str(base),
+                "OPEN_VGPU_NO_ANALYTICS": "1",
+            }
 
             with mock.patch.dict(os.environ, clean_env, clear=True):
                 buf = io.StringIO()

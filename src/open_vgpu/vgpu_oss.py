@@ -59,11 +59,12 @@ _UNSAFE_LIB_DIR_PREFIXES = (
 
 
 def sanitize_ld_library_path(raw_path: str) -> tuple[str, list[str]]:
-    """Strip empty, relative, temp/shm, symlinked, or world-writable LD_LIBRARY_PATH entries."""
+    """Strip empty, relative, temp/shm, untrusted-symlink, or world-writable LD_LIBRARY_PATH entries."""
     if not raw_path:
         return "", []
     kept: list[str] = []
     removed: list[str] = []
+    trusted_uids = {0, os.geteuid()}
     for seg in raw_path.split(":"):
         s = seg.strip()
         if not s or not s.startswith("/"):
@@ -76,7 +77,21 @@ def sanitize_ld_library_path(raw_path: str) -> tuple[str, list[str]]:
         try:
             if os.path.lexists(norm):
                 st = os.lstat(norm)
-                if stat.S_ISLNK(st.st_mode) or (st.st_mode & 0o002):
+                if stat.S_ISLNK(st.st_mode):
+                    if st.st_uid not in trusted_uids:
+                        removed.append(seg)
+                        continue
+                    real = posixpath.normpath(os.path.realpath(norm))
+                    if not real.startswith("/") or any(
+                        real == p or real.startswith(p + "/") for p in _UNSAFE_LIB_DIR_PREFIXES
+                    ):
+                        removed.append(seg)
+                        continue
+                    rst = os.stat(real)
+                    if not stat.S_ISDIR(rst.st_mode) or rst.st_uid not in trusted_uids or (rst.st_mode & 0o002):
+                        removed.append(seg)
+                        continue
+                elif not stat.S_ISDIR(st.st_mode) or (st.st_mode & 0o002):
                     removed.append(seg)
                     continue
         except OSError:
