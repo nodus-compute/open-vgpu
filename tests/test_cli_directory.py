@@ -26,7 +26,8 @@ from tests.test_telemetry_and_fleet import _MockFleetHub
 class TestCLIDirectoryAndErgonomics(unittest.TestCase):
     def _run_cli(self, argv: list[str]) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        env_override = {} if "OPEN_VGPU_NO_ANALYTICS" in os.environ else {"OPEN_VGPU_NO_ANALYTICS": "1"}
+        with mock.patch.dict(os.environ, env_override), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli_main(argv)
         return rc, out.getvalue(), err.getvalue()
 
@@ -203,10 +204,12 @@ class TestCLIDirectoryAndErgonomics(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 base = Path(td)
                 state = base / "state"
-                state.mkdir()
+                state.mkdir(mode=0o700)
+                os.chmod(state, 0o700)
 
                 shim_dir = base / "lib"
                 shim_dir.mkdir(mode=0o700)
+                os.chmod(shim_dir, 0o700)
                 shim = shim_dir / "libopenvgpu.so"
                 shim.write_bytes(b"\x7fELF-stub")
                 os.chmod(shim, 0o755)
@@ -254,36 +257,45 @@ class TestCLIDirectoryAndErgonomics(unittest.TestCase):
                 self.assertEqual(populated_mig["partition_count"], 2)
 
                 # 3. audit -f <manifest> -j and legacy security-audit
-                rc, out, err = self._run_cli(
-                    [
-                        "--state-dir",
-                        str(state),
-                        "audit",
-                        "-f",
-                        str(manifest),
-                        "--shim-path",
-                        str(shim),
-                        "-j",
-                    ]
-                )
-                self.assertEqual(rc, 0, err)
-                audit_doc = json.loads(out)
-                self.assertEqual(audit_doc["checks_by_id"]["k8s_manifest_posture"]["status"], "PASS")
+                clean_audit_env = {
+                    "PATH": str(base),
+                    "HOME": str(base),
+                    "OPEN_VGPU_NO_ANALYTICS": "1",
+                }
+                with mock.patch.dict(os.environ, clean_audit_env, clear=True):
+                    rc, out, err = self._run_cli(
+                        [
+                            "--state-dir",
+                            str(state),
+                            "audit",
+                            "-f",
+                            str(manifest),
+                            "--shim-path",
+                            str(shim),
+                            "-j",
+                        ]
+                    )
+                    self.assertEqual(rc, 0, f"stdout={out}\nstderr={err}")
+                    audit_doc = json.loads(out)
+                    self.assertEqual(audit_doc["checks_by_id"]["k8s_manifest_posture"]["status"], "PASS")
 
-                rc_leg_audit, out_leg_audit, _ = self._run_cli(
-                    [
-                        "--state-dir",
-                        str(state),
-                        "security-audit",
-                        "--manifest",
-                        str(manifest),
-                        "--shim-path",
-                        str(shim),
-                        "--json",
-                    ]
-                )
-                self.assertEqual(rc_leg_audit, 0)
-                self.assertEqual(json.loads(out_leg_audit)["checks_by_id"]["k8s_manifest_posture"]["status"], "PASS")
+                    rc_leg_audit, out_leg_audit, err_leg_audit = self._run_cli(
+                        [
+                            "--state-dir",
+                            str(state),
+                            "security-audit",
+                            "--manifest",
+                            str(manifest),
+                            "--shim-path",
+                            str(shim),
+                            "--json",
+                        ]
+                    )
+                    self.assertEqual(rc_leg_audit, 0, f"stdout={out_leg_audit}\nstderr={err_leg_audit}")
+                    self.assertEqual(
+                        json.loads(out_leg_audit)["checks_by_id"]["k8s_manifest_posture"]["status"],
+                        "PASS",
+                    )
 
                 # 4. ui link, ui status, ui unlink and legacy link
                 rc, out, err = self._run_cli(
