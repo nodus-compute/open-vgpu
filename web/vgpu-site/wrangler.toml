@@ -1,12 +1,12 @@
-name = "open-vgpu-site"
+name = "nodus-vgpu"
 main = "src/worker.mjs"
 compatibility_date = "2025-02-01"
 workers_dev = true
 
-# Production custom domain route for https://vgpu.nodus-compute.ai
-# routes = [
-#   { pattern = "vgpu.nodus-compute.ai", custom_domain = true }
-# ]
+# Production zone route for https://vgpu.nodus-compute.ai (overrides *.nodus-compute.ai/* wildcard)
+routes = [
+  { pattern = "vgpu.nodus-compute.ai/*", zone_name = "nodus-compute.ai" }
+]
 
 # Configure operator admin token out-of-band via Wrangler secrets (never commit secrets):
 #   wrangler secret put ADMIN_BEARER_TOKEN

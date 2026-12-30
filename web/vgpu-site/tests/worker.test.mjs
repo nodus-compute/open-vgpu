@@ -1964,6 +1964,64 @@ test("39. Public HTML routes tuck dense CLI/YAML, agent prompts, and JSON schema
   assert.match(telemetry, /<details class="schema-drawer">/);
 });
 
+// 40. Canonical nodus-compute-hub Self-Hosted Assets (/marks/nodus.svg, /fonts/*.woff2, /fonts/OFL.txt) & Design Tokens
+test("40. Worker serves canonical nodus-compute-hub SVG mark, WOFF2 variable fonts, OFL license, and shell tokens", async () => {
+  const { env } = createTestEnv();
+
+  // Brand SVG mark & favicon alias
+  for (const svgPath of ["/marks/nodus.svg", "/favicon.svg"]) {
+    const svgRes = await callWorker(env, svgPath);
+    assert.equal(svgRes.status, 200);
+    assert.match(svgRes.headers.get("content-type") || "", /image\/svg\+xml/);
+    assert.match(svgRes.headers.get("cache-control") || "", /immutable/);
+    const svgBody = await svgRes.text();
+    assert.match(svgBody, /<svg\b/);
+
+    const headSvg = await callWorker(env, svgPath, { method: "HEAD" });
+    assert.equal(headSvg.status, 200);
+    assert.equal(await headSvg.text(), "");
+  }
+
+  // Self-hosted variable WOFF2 fonts with valid wOF2 magic bytes
+  for (const fontName of ["instrument-sans.woff2", "inter.woff2", "jetbrains-mono.woff2"]) {
+    const fontRes = await callWorker(env, `/fonts/${fontName}`);
+    assert.equal(fontRes.status, 200, `Expected 200 for /fonts/${fontName}`);
+    assert.equal(fontRes.headers.get("content-type"), "font/woff2");
+    assert.match(fontRes.headers.get("cache-control") || "", /immutable/);
+    const bytes = new Uint8Array(await fontRes.arrayBuffer());
+    assert.ok(bytes.byteLength > 20000, `Unexpectedly small WOFF2 for ${fontName}: ${bytes.byteLength}`);
+    const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    assert.equal(magic, "wOF2", `Invalid WOFF2 magic header for ${fontName}`);
+
+    const headFont = await callWorker(env, `/fonts/${fontName}`, { method: "HEAD" });
+    assert.equal(headFont.status, 200);
+    assert.equal((await headFont.arrayBuffer()).byteLength, 0);
+  }
+
+  // SIL Open Font License & 404 on unknown font
+  const oflRes = await callWorker(env, "/fonts/OFL.txt");
+  assert.equal(oflRes.status, 200);
+  assert.match(oflRes.headers.get("content-type") || "", /text\/plain/);
+  assert.match(await oflRes.text(), /SIL OPEN FONT LICENSE/i);
+
+  const missingFont = await callWorker(env, "/fonts/nonexistent.woff2");
+  assert.equal(missingFont.status, 404);
+
+  // Verify canonical nodus-landing & nodus-console shell structures on /, /guides, /fleet, and /telemetry
+  const landing = await (await callWorker(env, "/")).text();
+  assert.match(landing, /--purple:\s*#654a7d/);
+  assert.match(landing, /\/fonts\/instrument-sans\.woff2/);
+  assert.match(landing, /\/marks\/nodus\.svg/);
+
+  const fleet = await (await callWorker(env, "/fleet")).text();
+  assert.match(fleet, /id="nd-app-shell"/);
+  assert.match(fleet, /id="nd-sidebar"/);
+  assert.match(fleet, /id="theme-toggle-btn"/);
+  assert.match(fleet, /--nd-action-primary:\s*#edf7e9/);
+  assert.match(fleet, /\/fonts\/inter\.woff2/);
+});
+
+
 
 
 

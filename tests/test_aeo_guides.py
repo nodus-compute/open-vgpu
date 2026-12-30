@@ -49,22 +49,32 @@ EXPECTED_GUIDE_SLUGS = (
     "agent-swarm-autonomous-migration",
 )
 
-NODUS_BRAND_TOKENS = (
+NODUS_LANDING_TOKENS = (
     "color-scheme: light",
-    "--bg: #fbfbf8",
-    "--paper: #ffffff",
-    "--bg-elev: #ffffff",
-    "--bg-well: #f2f4ef",
-    "--line: #dfe3da",
-    "--line-bright: #91998a",
-    "--ink: #161916",
-    "--ink-dim: #2f352e",
-    "--muted: #555c52",
-    "--accent: #2f6e18",
-    "--accent-soft: #eff8e9",
-    "--emerald: #1f6b41",
-    "--amber: #945300",
-    "--rose: #b42318",
+    "--ink: #211c29",
+    "--purple: #654a7d",
+    "--lav: #b9a0cf",
+    "--tint: #e8dbf0",
+    "--white: #fbfafa",
+    "--line: #dfdae2",
+    "--quiet: #625b69",
+    "/fonts/instrument-sans.woff2",
+    "/fonts/jetbrains-mono.woff2",
+    "/marks/nodus.svg",
+)
+
+NODUS_CONSOLE_TOKENS = (
+    "--nd-bg-canvas: #ffffff",
+    "--nd-bg-shell: #fafafa",
+    "--nd-border-default: #e5e5e5",
+    "--nd-text-primary: #171717",
+    "--nd-accent: #2c7a1b",
+    "--nd-action-primary: #edf7e9",
+    "--nd-action-primary-fg: #1d5f14",
+    "--nd-action-primary-border: #2c7a1b",
+    "/fonts/inter.woff2",
+    "/fonts/jetbrains-mono.woff2",
+    "/marks/nodus.svg",
 )
 
 HTML_ENTITY_RE = re.compile(r"&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
@@ -344,9 +354,9 @@ class TestAEOMigrationGuides(unittest.TestCase):
         for rp in found_repo_paths:
             self.assertTrue((ROOT / rp).is_file(), f"ui_guides.mjs repoDocPath does not exist: {rp}")
 
-        # Verify Nodus brand CSS custom properties & zero external CDN assets
-        for token in NODUS_BRAND_TOKENS:
-            self.assertIn(token, src, f"ui_guides.mjs missing Nodus brand token {token!r}")
+        # Verify canonical nodus-landing CSS custom properties & zero external CDN assets
+        for token in NODUS_LANDING_TOKENS:
+            self.assertIn(token, src, f"ui_guides.mjs missing Nodus landing token {token!r}")
         self.assertIsNone(re.search(r'<script[^>]+src=["\']https?://', src, re.I))
         self.assertIsNone(re.search(r'<link[^>]+href=["\']https?://', src, re.I))
 
@@ -401,7 +411,9 @@ class TestAEOMigrationGuides(unittest.TestCase):
     def test_worker_routes_landing_nav_tests_and_wrangler_observability(self) -> None:
         for rel_js in (
             "web/vgpu-site/src/worker.mjs",
+            "web/vgpu-site/src/ui_assets.mjs",
             "web/vgpu-site/src/ui_landing.mjs",
+            "web/vgpu-site/src/ui_fleet.mjs",
             "web/vgpu-site/tests/worker.test.mjs",
         ):
             js_text = (ROOT / rel_js).read_text(encoding="utf-8")
@@ -416,14 +428,18 @@ class TestAEOMigrationGuides(unittest.TestCase):
             'pathname === "/sitemap.xml"',
             'pathname === "/llms.txt"',
             'pathname === "/llms-full.txt"',
+            'pathname === "/marks/nodus.svg"',
+            'pathname.startsWith("/fonts/")',
         ):
             self.assertIn(route, worker_src, f"worker.mjs missing route check {route}")
 
         landing_src = (ROOT / "web/vgpu-site/src/ui_landing.mjs").read_text(encoding="utf-8")
         fleet_src = (ROOT / "web/vgpu-site/src/ui_fleet.mjs").read_text(encoding="utf-8")
-        for token in NODUS_BRAND_TOKENS:
-            self.assertIn(token, landing_src, f"ui_landing.mjs missing Nodus light brand token {token!r}")
-            self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus light brand token {token!r}")
+        for token in NODUS_LANDING_TOKENS:
+            self.assertIn(token, landing_src, f"ui_landing.mjs missing Nodus landing token {token!r}")
+            self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus landing token {token!r}")
+        for token in NODUS_CONSOLE_TOKENS:
+            self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus console token {token!r}")
         self.assertNotIn('content="dark"', landing_src)
         self.assertNotIn('content="dark"', fleet_src)
         self.assertGreaterEqual(

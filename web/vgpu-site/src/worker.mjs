@@ -2,6 +2,7 @@
 // Pure zero-dependency ES Module (.mjs). Never stores raw client IP addresses.
 
 import { INSTALL_SH } from "./install_script.mjs";
+import { NODUS_MARK_SVG, NODUS_FONTS_OFL_TXT, getFontBytes } from "./ui_assets.mjs";
 import { renderLandingHTML } from "./ui_landing.mjs";
 import { renderFleetHTML, renderTelemetryDocsHTML } from "./ui_fleet.mjs";
 import {
@@ -1887,11 +1888,54 @@ export default {
       });
     }
 
+    if (
+      (method === "GET" || method === "HEAD") &&
+      (pathname === "/marks/nodus.svg" || pathname === "/favicon.svg")
+    ) {
+      return new Response(method === "HEAD" ? null : NODUS_MARK_SVG, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          ...BASE_SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname === "/fonts/OFL.txt") {
+      return new Response(method === "HEAD" ? null : NODUS_FONTS_OFL_TXT, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          ...BASE_SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname.startsWith("/fonts/")) {
+      const fontName = pathname.slice("/fonts/".length);
+      const fontBytes = fontName && !fontName.includes("/") ? getFontBytes(fontName) : null;
+      if (fontBytes) {
+        return new Response(method === "HEAD" ? null : fontBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": "font/woff2",
+            "Cache-Control": "public, max-age=31536000, immutable",
+            ...BASE_SECURITY_HEADERS,
+          },
+        });
+      }
+      return jsonResponse({ ok: false, error: "Font not found" }, 404, {
+        "Cache-Control": "no-store",
+      });
+    }
+
     if ((method === "GET" || method === "HEAD") && pathname === "/") {
       const nonce = generateCspNonce();
       const publicStats = await fetchPublicStatsFromHub(env, origin);
       return htmlResponse(
-        renderLandingHTML(publicStats, nonce),
+        method === "HEAD" ? null : renderLandingHTML(publicStats, nonce),
         200,
         {
           "Cache-Control": "public, max-age=60",
@@ -1903,7 +1947,7 @@ export default {
     if ((method === "GET" || method === "HEAD") && (pathname === "/fleet" || pathname === "/fleet/")) {
       const nonce = generateCspNonce();
       return htmlResponse(
-        renderFleetHTML(nonce),
+        method === "HEAD" ? null : renderFleetHTML(nonce),
         200,
         {
           "Cache-Control": "no-store",
@@ -1919,7 +1963,7 @@ export default {
       const nonce = generateCspNonce();
       const publicStats = await fetchPublicStatsFromHub(env, origin);
       return htmlResponse(
-        renderTelemetryDocsHTML(publicStats, nonce),
+        method === "HEAD" ? null : renderTelemetryDocsHTML(publicStats, nonce),
         200,
         {
           "Cache-Control": "public, max-age=60",
