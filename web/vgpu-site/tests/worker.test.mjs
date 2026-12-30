@@ -144,9 +144,15 @@ test("2. GET / renders landing portal with self-contained CSP, no-referrer, slic
   assert.match(html, /Whisper-v3 Voice/);
   assert.match(html, /PyTorch Dev Sandbox/);
   assert.match(html, /Simulate out-of-memory error/);
+  assert.match(html, /open-vgpu run -g 0 -m 12g/);
+  assert.match(html, /id="comparison"/);
+  assert.match(html, /Project-HAMi/);
+  assert.match(html, /KAI Scheduler/);
   assert.match(html, /SkyPilot/);
   assert.match(html, /dstack/);
   assert.match(html, /HAMi/);
+  assert.match(html, /https:\/\/github\.com\/nodus-compute\/open-vgpu\/blob\/main\/ROADMAP\.md/);
+  assert.match(html, /https:\/\/github\.com\/nodus-compute\/open-vgpu\/blob\/main\/CONTRIBUTING\.md/);
   // Verify zero external CDN stylesheets or scripts
   assert.doesNotMatch(html, /<script[^>]+src=["']https?:\/\//i);
   assert.doesNotMatch(html, /<link[^>]+href=["']https?:\/\//i);
@@ -1186,7 +1192,7 @@ test("24. Client scripts on GET / and GET /fleet execute interactively without r
   const landingDom = buildMinimalDomFromHtml(landingHtml);
   vm.runInNewContext(landingScript, landingDom.sandbox);
 
-  assert.match(landingDom.byIdMap.get("cfg-output").textContent, /open-vgpu slice run/);
+  assert.match(landingDom.byIdMap.get("cfg-output").textContent, /open-vgpu run -g 0 -m/);
   // Toggle Nodus Fabric mode + Kubernetes YAML tab + Add Slice + Simulate Rogue OOM Spike
   const fabricBtn = landingDom.allElements.find((e) => e.getAttribute("data-mode") === "fabric");
   fabricBtn.click();
@@ -1449,6 +1455,11 @@ test("31. GET /llms.txt and GET /llms-full.txt serve machine-readable agent migr
   const shortTxt = await resShort.text();
   assert.match(shortTxt, /https:\/\/vgpu\.nodus-compute\.ai\/llms-full\.txt/);
   assert.match(shortTxt, /open-vgpu security-audit/);
+  assert.match(shortTxt, /open-vgpu run -g 0 -m 12g/);
+  assert.match(shortTxt, /CUDA_DEVICE_SM_LIMIT/);
+  assert.match(shortTxt, /glibc 2\.31\+/);
+  assert.match(shortTxt, /ROADMAP\.md/);
+  assert.match(shortTxt, /docs\/cli\.md/);
 
   const resFull = await callWorker(env, "/llms-full.txt");
   assert.equal(resFull.status, 200);
@@ -1456,6 +1467,10 @@ test("31. GET /llms.txt and GET /llms-full.txt serve machine-readable agent migr
   assert.equal(resFull.headers.get("cache-control"), "public, max-age=300");
   const fullTxt = await resFull.text();
   assert.match(fullTxt, /CUDA_DEVICE_MEMORY_LIMIT_0/);
+  assert.match(fullTxt, /CUDA_DEVICE_SM_LIMIT/);
+  assert.match(fullTxt, /VGPU_SM_LIMIT/);
+  assert.match(fullTxt, /open-vgpu run -g 0 -m 12g/);
+  assert.match(fullTxt, /ROADMAP\.md/);
   assert.match(fullTxt, /oci:\/\/ghcr\.io\/nodus-compute\/charts\/open-vgpu/);
   assert.match(fullTxt, /open-vgpu security-audit --manifest/);
   for (const g of GUIDES) {

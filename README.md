@@ -9,7 +9,7 @@
 </a>
 
 <h3 align="center">
-  Sub-GPU virtualization and fractional memory scheduling for AI workloads
+  Sub-GPU virtualization, fractional memory fencing, and SM compute pacing for AI workloads
 </h3>
 
 <p align="center">
@@ -28,14 +28,15 @@
 
 <p align="center">
   <a href="#quickstart"><b>Quickstart</b></a> ·
+  <a href="docs/cli.md"><b>8-Command CLI</b></a> ·
   <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb"><b>Free Colab GPU Demo</b></a> ·
   <a href="#local-ui--live-fleet-sync"><b>Local UI &amp; Fleet Sync</b></a> ·
   <a href="#kubernetes--helm"><b>Kubernetes &amp; DRA</b></a> ·
+  <a href="#ecosystem--competitor-comparison"><b>Comparison</b></a> ·
   <a href="#benchmarks"><b>Benchmarks</b></a> ·
-  <a href="#drop-in-hami-migration"><b>HAMi Migration</b></a> ·
   <a href="docs/migrate/README.md"><b>Migration Guides</b></a> ·
+  <a href="ROADMAP.md"><b>Roadmap</b></a> ·
   <a href="#contribute-in-15-minutes"><b>Contribute</b></a> ·
-  <a href="#open-vgpu-vs-nodus-fabric"><b>Nodus Fabric</b></a> ·
   <a href="https://vgpu.nodus-compute.ai"><b>Fleet Hub</b></a>
 </p>
 
@@ -45,12 +46,13 @@
 
 ---
 
-**`open-vgpu`** slices any NVIDIA GPU into exact, isolated VRAM partitions across PyTorch, vLLM, SGLang, Triton, and raw CUDA workloads on **Kubernetes**, **Docker**, or **bare-metal Linux** — with zero CUDA SDK headers and zero application changes.
+**`open-vgpu`** slices any NVIDIA GPU into exact, isolated VRAM partitions with optional SM compute duty-cycle pacing across PyTorch, vLLM, SGLang, Triton, and raw CUDA workloads on **Kubernetes**, **Docker**, or **bare-metal Linux** — with zero CUDA SDK headers and zero application changes.
 
 **AI teams** run multiple training, vision, and LLM serving jobs side by side on the GPUs they already own without OOM collisions. **Infra teams** get a drop-in Kubernetes Device Plugin, K8s 1.32+ DRA driver, MutatingWebhook, Kueue/Volcano gang scheduler, hardware MIG manager, and Prometheus/Grafana metrics under **Apache-2.0**.
 
 :fire: **Highlights**
-- **[v0.4.0] RFC 8439 ChaCha20-Poly1305 Vault, TLS 1.3 Webhook & Ecosystem CVE Security Audit**: Zero-dependency `open-vgpu crypto` AEAD secret and checkpoint sealing (`PBKDF2-HMAC-SHA256` 600k iterations + `HKDF-SHA256`), hardened TLS 1.3 dynamic cert hot-reload on `:8443`, expanded C11 VMM/IPC/sparse-array/ABI-v1 interposition, and deterministic `open-vgpu security-audit --manifest` CVE rules across HAMi, SkyPilot, Ray, MPS, vLLM, SGLang, Triton, Ollama, and NVIDIAScape.
+- **Simplified 8-Command CLI, OSS SM Duty-Cycle Limiter & `glibc 2.31+` Portability**: One-line `open-vgpu run -g 0 -m 12g -- python3 train.py` execution, built-in OSS SM compute duty-cycle throttling (`--sm 50%`, `VGPU_SM_LIMIT`, `CUDA_DEVICE_SM_LIMIT`, `nvidia.com/gpucores`, `open-vgpu.ai/gpucores`), and Ubuntu 20.04 `glibc 2.31+` K8s shim portability across Debian 11/12, Ubuntu 20.04/22.04/24.04, RHEL 8/9, Talos, and Bottlerocket.
+- **[v0.4.0] RFC 8439 ChaCha20-Poly1305 Vault, TLS 1.3 Webhook & Ecosystem CVE Security Audit**: Zero-dependency `open-vgpu crypto` AEAD secret and checkpoint sealing (`PBKDF2-HMAC-SHA256` 600k iterations + `HKDF-SHA256`), hardened TLS 1.3 dynamic cert hot-reload on `:8443`, expanded C11 VMM/IPC/sparse-array/ABI-v1 interposition, and deterministic `open-vgpu audit -f` (`open-vgpu security-audit --manifest`) CVE rules across HAMi, SkyPilot, Ray, MPS, vLLM, SGLang, Triton, Ollama, and NVIDIAScape.
 - **Live Fleet Console (`vgpu.nodus-compute.ai`), `open-vgpu ui` & `open-vgpu link`**: Interactive silicon slicer & zero-Prometheus segmented-GPU dashboard locally (`open-vgpu ui` / K8s `:9400/ui`) or synced live across hosts (`open-vgpu link` $\rightarrow$ [vgpu.nodus-compute.ai/fleet](https://vgpu.nodus-compute.ai/fleet)), plus transparent zero-PII opt-out telemetry (`open-vgpu telemetry status|disable`).
 - **Full Kubernetes stack**: Kubelet `v1beta1` gRPC Device Plugin, K8s 1.32+ DRA (`DeviceClass` / `ResourceSlice`), `MutatingAdmissionWebhook`, Kueue/Volcano atomic `ScheduleGang`, and built-in `/ui` operator console (`integrations/k8s-device-plugin/`).
 - **Verified across 4 NVIDIA silicon generations**: Clean-room receipts checked in for **Ampere** (`A100 80GB`), **Ada** (`1× & 2× RTX 4090` NCCL), **Hopper** (`H100 80GB HBM3`), and **Blackwell** (`RTX PRO 6000 96GB`, CC `12.0`).
@@ -61,35 +63,45 @@
 
 ## Quickstart
 
-Install on any Linux host (Ubuntu 22.04/24.04, Debian 12, RHEL 9, Python 3.10+, zero external dependencies):
+Install on any Linux host (Ubuntu 20.04/22.04/24.04, Debian 11/12, RHEL 8/9, `glibc 2.31+`, Python 3.10+, zero external dependencies):
 
 ```bash
-# Option A: Python / uv CLI install from PyPI (auto-compiles bundled libopenvgpu.so on first slice run)
-uv tool install open-vgpu
-# or: pip install open-vgpu
-
-# Option B: System-wide host installer (installs into /opt/open-vgpu/lib)
+# Option A: System-wide host installer (installs into /opt/open-vgpu/lib)
 curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh
 
-open-vgpu quickstart
+# Option B: Python / uv CLI install from PyPI (auto-compiles bundled libopenvgpu.so on first run)
+uv tool install open-vgpu
 ```
 
-Run workloads inside hard-fenced GPU slices, manage hardware MIG, or burst overflow jobs:
+Run any CUDA, PyTorch, vLLM, or SGLang process inside an exact VRAM and SM slice in one line:
 
 ```bash
-# Run any CUDA / PyTorch / vLLM process inside a hard 12 GiB slice (+0.08% launch overhead)
-open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py
+# 1. Run inside a hard-fenced 12 GiB VRAM slice (+0.08% launch overhead, exact virtualized cuMemGetInfo)
+open-vgpu run -g 0 -m 12g -- python3 train.py
 
-# Serve a local LLM on loopback with vLLM or SGLang
-open-vgpu --allocation-authority standalone serve-model \
-  --gpu 0 --engine vllm --model-dir /srv/models/qwen3-8b --port 18000
+# 2. Enforce 50% VRAM + 50% OSS SM compute duty-cycle pacing for co-located LLM serving
+open-vgpu run -g 0 -m 50% --sm 50% -- vllm serve Qwen/Qwen3-8B --port 8000
 
-# Split or reset hardware NVIDIA MIG partitions on A100 / H100 / B200
-open-vgpu --allocation-authority standalone mig split --gpu 0 --profiles 3g.20gb,3g.20gb
-
-# Native <2 ms Rust CLI for container entrypoints & Prometheus node scraping
-open-vgpu-rs exec --gpu 0 --mem 8192 -- python3 infer.py
+# 3. Inspect live GPU slices, audit Kubernetes YAML posture, or generate OCI CDI v0.6.0 specs
+open-vgpu status --table
+open-vgpu audit -f deploy.yaml
+open-vgpu slice cdi
 ```
+
+### The 8-Command CLI Directory
+
+Every workflow maps to 8 intuitive daily commands (with 100% backward compatibility for `open-vgpu slice run`, `open-vgpu security-audit --manifest`, and `open-vgpu link`). See the full **[CLI Reference (`docs/cli.md`)](docs/cli.md)**:
+
+| Command | Example | Purpose |
+| :--- | :--- | :--- |
+| **`run`** | `open-vgpu run -g 0 -m 12g --sm 50% -- python3 train.py` | Execute any workload inside a hard VRAM cap and optional OSS SM duty-cycle limit |
+| **`status`** | `open-vgpu status --table` | View physical GPUs, active fractional slices, and host runtime health |
+| **`audit`** | `open-vgpu audit -f deploy.yaml` | Audit host posture and Kubernetes manifests (`open-vgpu security-audit` alias) |
+| **`slice`** | `open-vgpu slice cdi` | Manage persistent slice reservations and emit OCI CDI v0.6.0 container specs |
+| **`mig`** | `open-vgpu mig split --gpu 0 --profiles 3g.20gb,3g.20gb` | Partition or reset hardware NVIDIA MIG instances on A100, H100, H200, and B200 |
+| **`ui`** | `open-vgpu ui --port 8484` | Launch the zero-Prometheus local segmented-GPU silicon console on loopback |
+| **`share`** | `open-vgpu share on --token nodus_et_...` | Unlock `Nodus Fabric` elasticity with idle-window sharing (plus `open-vgpu link` fleet sync) |
+| **`cloud`** | `open-vgpu cloud submit --gpu h100 -- ...` | Burst overflow training and inference jobs to Nodus Cloud (`login`, `submit`, `jobs`) |
 
 To use `open-vgpu` with your coding agent (**Claude Code**, **Codex**, **OpenCode**, **Cursor**), paste:
 
@@ -127,7 +139,7 @@ open-vgpu telemetry disable   # or export OPEN_VGPU_NO_ANALYTICS=1 / DO_NOT_TRAC
 
 ## Kubernetes & Helm
 
-Deploy directly from GHCR's OCI registry — no `git clone` or manual node setup required (the chart's `initContainer` stages `libopenvgpu.so` onto each GPU worker automatically):
+Deploy directly from GHCR's OCI registry — no `git clone` or manual node setup required (the chart's `initContainer` stages a portable `glibc 2.31+` `libopenvgpu.so` binary onto Ubuntu 20.04+, Debian 11+, RHEL 8+, Talos, and Bottlerocket workers automatically):
 
 ```bash
 helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
@@ -139,21 +151,42 @@ helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \
 The mutating webhook is optional and requires a TLS secret (`open-vgpu-webhook-tls`). See `webhook` in [charts/open-vgpu/values.yaml](charts/open-vgpu/values.yaml) before passing `--set webhook.enabled=true`.
 
 - **Kubelet gRPC Device Plugin (`open-vgpu.ai/gpu`)**: Single-GPU fault isolation (one unhealthy card never takes down sibling GPUs on an 8-GPU node) and automatic re-registration across kubelet restarts.
-- **Arbitrary MB & compute-% pod annotations**: Annotate pods with `open-vgpu.ai/gpumem: "12288"` and topology policy (`binpack`, `spread`, NVLink, NUMA) via the mutating webhook.
+- **Arbitrary MB & SM compute-% pod annotations**: Annotate pods with `open-vgpu.ai/gpumem: "12288"`, `open-vgpu.ai/gpucores: "50"` (enforcing OSS SM duty-cycle throttling via `VGPU_SM_LIMIT`), and topology policy (`binpack`, `spread`, NVLink, NUMA) via the mutating webhook.
 - **Kubernetes 1.32+ DRA & Gang Scheduling**: Native `ResourceSlice` / `DeviceClass` driver plus atomic all-or-nothing multi-GPU `ScheduleGang` for Kueue and Volcano distributed jobs.
 - **Observability**: Built-in Prometheus `/metrics`, read-only `/ui` operator console, and ready-to-import [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json).
 
 ---
 
+## Ecosystem & Competitor Comparison
+
+`open-vgpu` replaces heavyweight CMake hooks and crash-coupled MPS daemons while composing directly with cluster queue schedulers (`KAI Scheduler`, `Kueue`, `Volcano`) and multi-cloud orchestrators (`SkyPilot`, `dstack`):
+
+| Platform / Stack | Hard Sub-GPU VRAM Cap & `cuMemGetInfo` | SM Compute Control | Fault Isolation & Portability | Over-100% VRAM & Cross-Org Isolation |
+| :--- | :--- | :--- | :--- | :--- |
+| **`open-vgpu` (Apache-2.0)** | **Exact MiB cap across `24/24` CUDA doors + exact slice `cuMemGetInfo`** | **OSS SM duty-cycle limiter (`--sm`, `VGPU_SM_LIMIT`, `CUDA_DEVICE_SM_LIMIT`, `gpucores`)** | **Separate CUDA contexts · ~600 LOC zero-header C11 · Ubuntu 20.04 `glibc 2.31+`** | Static up to 100% HBM (`trusted_host`) |
+| **`Project-HAMi` (`libvgpu.so`)** | Partial (~22.7k LOC CMake, leaks `80 GiB` host `cuMemGetInfo` $\rightarrow$ `vLLM` OOMs) | Token-bucket core throttling (`+9.6%` launch tax, `32×` slower `cuGetProcAddress`) | Separate CUDA contexts · CUDA SDK & host `glibc` build-coupled | Static up to 100% HBM (`trusted_host`) |
+| **`NVIDIA Time-Slicing & MPS`** | Time-slicing: **0 VRAM cap** · MPS: Volta+ env cap only | Time-slicing: equal quantum · MPS: static thread-% (`wastes lull SMs`) | **MPS shares 1 fault domain** (1 fatal fault kills every client on card) | Static up to 100% HBM |
+| **`NVIDIA MIG + DRA`** | Hardware silicon partition (`max 7` fixed profiles on A100/H100/B200 only) | Fixed hardwareGPC/SM slice (no RTX 4090 / L40S / A10 support) | Hardware fault boundary · `open-vgpu mig` + `gpu.open-vgpu.ai` DRA manages both | Fixed hardware slices (pair with `Nodus Fabric` for cross-org) |
+| **`KAI Scheduler`** | Control-plane queue scheduler only (no CUDA driver VRAM fence by itself) | Queue quota accounting (delegates node enforcement to device layer) | **Complementary:** keep `KAI` PodGroups and use `open-vgpu` for node VRAM + SM caps | Pair with `Nodus Fabric` on worker nodes |
+| **`SkyPilot` (& `dstack`)** | Multi-cloud VM & job provisioner (1 task = whole GPU unless sliced inside VM) | Cloud instance selection (no sub-GPU SM limiter) | **Complementary:** run `open-vgpu run -g 0 -m 12g` in `SkyPilot` `run:` blocks for `4×–8×` density | Pair with `Nodus Fabric` inside cloud VMs |
+| **`Nodus Fabric` (Upgrade)** | **Exact slice cap + dynamic `2 MiB` CUDA VMM physical page remap** | **`5 ns` CUDA 12.8 Dual Green Contexts (`32 ↔ 132 SMs`, 93% lull recovery)** | Separate contexts + `glibc 2.31+` compatibility across Ampere, Ada, Hopper, Blackwell | **`135.6%` VMM ballooning (`0 OOMs`) + 4-layer `runsc`/microVM security** |
+
+Explore what we are shipping next — and claim one of our **4 starter contributor tracks** — in **[ROADMAP.md](ROADMAP.md)** and **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+---
+
 ## Drop-in HAMi Migration
 
-`libopenvgpu.so` natively honors HAMi-core's `CUDA_DEVICE_MEMORY_LIMIT`, per-ordinal `CUDA_DEVICE_MEMORY_LIMIT_0..15`, and `CUDA_DEVICE_MEMORY_SHARED_CACHE` environment variables — swap one library path with zero pod manifest rewrites:
+`libopenvgpu.so` natively honors HAMi-core's `CUDA_DEVICE_MEMORY_LIMIT`, per-ordinal `CUDA_DEVICE_MEMORY_LIMIT_0..15`, `CUDA_DEVICE_SM_LIMIT`, and `CUDA_DEVICE_MEMORY_SHARED_CACHE` environment variables — swap one library path with zero pod manifest rewrites:
 
 ```bash
-LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so CUDA_DEVICE_MEMORY_LIMIT=12g python3 train.py
+LD_PRELOAD=/opt/open-vgpu/lib/libopenvgpu.so \
+  CUDA_DEVICE_MEMORY_LIMIT=12g \
+  CUDA_DEVICE_SM_LIMIT=50 \
+  python3 train.py
 ```
 
-Unlike HAMi-core (`libvgpu.so`), `libopenvgpu.so` returns the **exact virtual slice limit** from `cuMemGetInfo` and NVML instead of leaking physical 80 GiB host memory (preventing `vLLM` and `SGLang` startup OOMs). For complete step-by-step diffs across **HAMi**, **NVIDIA MPS & Time-Slicing**, **Run:ai & KAI Scheduler**, **Kubernetes 1.32+ DRA**, **Docker / vLLM / SGLang**, and **Ray / SkyPilot / Slurm / JupyterHub**—plus `open-vgpu security-audit` posture checks—see the **[Migration Guides (`docs/migrate/`)](docs/migrate/README.md)** and **[vgpu.nodus-compute.ai/guides](https://vgpu.nodus-compute.ai/guides)**.
+Unlike HAMi-core (`libvgpu.so`), `libopenvgpu.so` returns the **exact virtual slice limit** from `cuMemGetInfo` and NVML instead of leaking physical 80 GiB host memory (preventing `vLLM` and `SGLang` startup OOMs) while enforcing OSS SM compute duty-cycle throttling. For complete step-by-step diffs across **HAMi**, **NVIDIA MPS & Time-Slicing**, **Run:ai & KAI Scheduler**, **Kubernetes 1.32+ DRA**, **Docker / vLLM / SGLang**, and **Ray / SkyPilot / Slurm / JupyterHub** — plus `open-vgpu audit -f` (`open-vgpu security-audit`) posture checks — see the **[Migration Guides (`docs/migrate/`)](docs/migrate/README.md)** and **[vgpu.nodus-compute.ai/guides](https://vgpu.nodus-compute.ai/guides)**.
 
 ---
 
@@ -203,7 +236,7 @@ Apples-to-apples run on the same **NVIDIA H100 80GB HBM3** serving live `vLLM` (
 
 | Edition | License & Price | Network / Air-Gap | Best For |
 | :--- | :--- | :---: | :--- |
-| **`open-vgpu` (Core)** | **[Apache-2.0](LICENSE) — Free forever** | 100% offline | Single-org static VRAM slicing, drop-in HAMi replacement, Kubernetes Device Plugin / DRA / Helm, hardware MIG. |
+| **`open-vgpu` (Core)** | **[Apache-2.0](LICENSE) — Free forever** | 100% offline | Single-org static VRAM slicing, OSS SM duty-cycle pacing, drop-in HAMi replacement, Kubernetes Device Plugin / DRA / Helm, hardware MIG. |
 | **`Nodus Fabric` (Idle-Sharing)** | **Free** (`open-vgpu share on --token ...`) | Outbound mTLS only (`IPAddressDeny` LAN firewall) | Startups & AI labs unlocking **Dual Green Contexts + VMM Ballooning** for free while earning payouts on idle GPU windows (`<50 ms` local owner reclaim). |
 | **`Nodus Fabric Enterprise`** | **Per-GPU / month** ([`enterprise@nodus-compute.ai`](mailto:enterprise@nodus-compute.ai)) | 100% offline (`nodus_lic_v1` Ed25519 key) | Regulated & large enterprise fleets needing full `Nodus Fabric` elasticity and 4-layer security with **zero external idle sharing**, RBAC, `CC=ON` receipts, and 24/7 SLA. |
 
@@ -211,21 +244,22 @@ Apples-to-apples run on the same **NVIDIA H100 80GB HBM3** serving live `vLLM` (
 
 ## Documentation
 
+- **CLI & Public Roadmap**: [8-Command CLI Reference (`docs/cli.md`)](docs/cli.md) · [Open-Source Roadmap (`ROADMAP.md`)](ROADMAP.md) · [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md)
 - **Migration Guides**: [Agent-Swarm Master Runbook](docs/migrate/README.md) · [From HAMi-core](docs/migrate/from-hami-core.md) · [From NVIDIA MPS & Time-Slicing](docs/migrate/from-nvidia-mps-and-timeslicing.md) · [From Run:ai & KAI](docs/migrate/from-runai-and-kai-scheduler.md) · [From K8s Device Plugin & DRA](docs/migrate/from-k8s-device-plugin-and-dra.md) · [From Docker / vLLM / SGLang](docs/migrate/from-docker-vllm-sglang-pytorch.md) · [From Ray / SkyPilot / Slurm / JupyterHub](docs/migrate/from-ray-skypilot-slurm-jupyterhub.md) · [Multi-Tenant Security Hardening](docs/migrate/multi-tenant-gpu-security-hardening.md) · [Web Guides Hub](https://vgpu.nodus-compute.ai/guides)
 - **Deployment & K8s**: [Operator workflows](docs/operator-workflows.md) · [Kubernetes manifests](kubernetes/README.md) · [Helm chart](charts/open-vgpu/Chart.yaml) · [Grafana dashboard](deploy/grafana/open-vgpu-dashboard.json) · [SGLang LLM + embeddings on one GPU](deploy/examples/sglang-multi-model/README.md)
 - **Workloads**: [vLLM & SGLang serving profiles](docs/serving-profiles.md) · [PyTorch training & checkpoints](docs/training.md) · [Hardware qualification matrix](docs/support-matrix.md)
-- **Security & Governance**: [Multi-tenant security architecture](SECURITY_ARCHITECTURE.md) · [Threat model](docs/threat-model.md) · `open-vgpu security-audit` · [Licensing (Model A)](LICENSING.md) · [Governance](GOVERNANCE.md) · [CLA](CLA.md)
+- **Security & Governance**: [Multi-tenant security architecture](SECURITY_ARCHITECTURE.md) · [Threat model](docs/threat-model.md) · `open-vgpu security-audit` (`open-vgpu audit -f`) · [Licensing (Model A)](LICENSING.md) · [Governance](GOVERNANCE.md) · [CLA](CLA.md)
 - **For Agents**: [`llms.txt`](llms.txt) · [`llms-full.txt`](https://vgpu.nodus-compute.ai/llms-full.txt) · [`AGENTS.md`](AGENTS.md) · [REST & Unix-socket API](docs/api.md)
 
 ## Contribute in 15 Minutes
 
-We review community pull requests daily and keep the core stack tiny (~600 LOC C11, zero-dependency Python 3.10+, Go K8s plugin, pure-`std` Rust) so you can build and test everything in seconds:
+We review community pull requests daily and keep the core stack tiny (~600 LOC C11, zero-dependency Python 3.10+, Go K8s plugin, pure-`std` Rust) so you can build and test everything in seconds. Jump straight into one of our **4 starter tracks** (3 of 4 require no GPU!) in **[ROADMAP.md](ROADMAP.md)** and **[CONTRIBUTING.md](CONTRIBUTING.md)**:
 
 1. **★ Star the repository** at [github.com/nodus-compute/open-vgpu](https://github.com/nodus-compute/open-vgpu) so more AI & Kubernetes engineers discover Apache-2.0 sub-GPU slicing.
-2. **Add your GPU to the Community Silicon Matrix ([Issue #50](https://github.com/nodus-compute/open-vgpu/issues/50)):** Run `PYTHONPATH=src python3 benchmarks/workload_grid.py --out receipt.json` on any NVIDIA card (RTX 30/40/50-series, L4, L40S, A10, A100, H100, H200, B200, Jetson, or WSL2) or run the [1-Click Free Google Colab GPU Notebook](https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb) and post your JSON receipt to earn credit in the Hardware Matrix.
-3. **Pick a scoped [`good first issue`](https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue) or [`help wanted`](https://github.com/nodus-compute/open-vgpu/labels/help%20wanted) ticket:** Framework packing examples (`vLLM`, `SGLang`, `Ollama`, `ComfyUI`, `Triton`), Kubernetes/DRA recipes, Prometheus/Grafana alerts, and AMD ROCm/HIP exploration ([Issue #52](https://github.com/nodus-compute/open-vgpu/issues/52)).
+2. **Track 1 — Silicon Benchmark Receipts ([Issue #50](https://github.com/nodus-compute/open-vgpu/issues/50)):** Run `PYTHONPATH=src python3 benchmarks/workload_grid.py --out receipt.json` on any NVIDIA card (`RTX 3090/4090/5090`, `L4`, `A10G`, `L40S`, `A100`, `H100`, `H200`, `B200`) or run the [1-Click Free Google Colab GPU Notebook](https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb) and post your JSON receipt.
+3. **Tracks 2–4 — Stack Recipes, Security Audit Rules & Core C11 / Rust / Go (No GPU Required):** Pick a scoped [`good first issue`](https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue) or [`help wanted`](https://github.com/nodus-compute/open-vgpu/labels/help%20wanted) ticket across `SkyPilot` / `KAI Scheduler` / `Kueue` / `vLLM` / `SGLang` packing blueprints (**Track 2**), `open-vgpu audit -f` CVE static checks (**Track 3**), or C11 shim, `open-vgpu-rs`, Go DRA/scheduler, and AMD ROCm exploration (**Track 4**, [Issue #52](https://github.com/nodus-compute/open-vgpu/issues/52)).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md) for local test commands. Report security vulnerabilities via [SECURITY.md](SECURITY.md).
+See [ROADMAP.md](ROADMAP.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [CLA.md](CLA.md) for architecture milestones and local test commands. Report security vulnerabilities via [SECURITY.md](SECURITY.md).
 
 ## License
 

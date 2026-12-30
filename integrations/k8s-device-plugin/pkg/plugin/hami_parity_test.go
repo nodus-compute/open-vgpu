@@ -68,6 +68,9 @@ func TestSchedulerBinpackSpreadNVLinkTopologyAndVolcanoKueueGang(t *testing.T) {
 	if err != nil || d1.GPUIndices[0] != 0 {
 		t.Fatalf("seed placement failed: dec=%+v err=%v", d1, err)
 	}
+	if d1.Spec.Env["VGPU_SM_LIMIT"] != "40" || d1.Spec.Env["VGPU_COMPUTE_PCT"] != "40" || d1.Spec.Env["CUDA_DEVICE_SM_LIMIT"] != "40" {
+		t.Fatalf("expected VGPU_SM_LIMIT=40 injected for ComputePctPerGPU=40, got %+v", d1.Spec.Env)
+	}
 
 	// 2. Binpack MUST pack next 20 GiB pod onto GPU 0 (tightest remaining free VRAM = 39,936 MiB)!
 	d2, err := sched.SchedulePod(PodGPURequest{
@@ -127,6 +130,38 @@ func TestSchedulerBinpackSpreadNVLinkTopologyAndVolcanoKueueGang(t *testing.T) {
 	if err != nil || len(admitted) != 3 {
 		t.Fatalf("expected 3-member gang to succeed, got len=%d err=%v", len(admitted), err)
 	}
+	for _, dec := range admitted {
+		sched.ReleasePod(dec.PodUID)
+	}
+
+	// 6. Native open-vgpu.ai/gpucores < 100 injects VGPU_SM_LIMIT, whereas 100 leaves it unset.
+	reqSub, matched, err := ParsePodGPURequest("pod-sm-35", "native-sm", map[string]string{
+		"open-vgpu.ai/gpu":      "1",
+		"open-vgpu.ai/gpumem":   "4096",
+		"open-vgpu.ai/gpucores": "35",
+	}, nil)
+	if err != nil || !matched {
+		t.Fatalf("ParsePodGPURequest(gpucores=35) failed: matched=%v err=%v", matched, err)
+	}
+	decSub, err := sched.SchedulePod(reqSub)
+	if err != nil || decSub.Spec.Env["VGPU_SM_LIMIT"] != "35" {
+		t.Fatalf("expected VGPU_SM_LIMIT=35 for open-vgpu.ai/gpucores=35, got dec=%+v err=%v", decSub, err)
+	}
+	sched.ReleasePod("pod-sm-35")
+
+	reqFull, matched, err := ParsePodGPURequest("pod-sm-100", "native-full", map[string]string{
+		"open-vgpu.ai/gpu":      "1",
+		"open-vgpu.ai/gpumem":   "4096",
+		"open-vgpu.ai/gpucores": "100",
+	}, nil)
+	if err != nil || !matched {
+		t.Fatalf("ParsePodGPURequest(gpucores=100) failed: matched=%v err=%v", matched, err)
+	}
+	decFull, err := sched.SchedulePod(reqFull)
+	if err != nil || decFull.Spec.Env["VGPU_SM_LIMIT"] != "" {
+		t.Fatalf("expected no VGPU_SM_LIMIT when gpucores=100, got dec=%+v err=%v", decFull, err)
+	}
+	sched.ReleasePod("pod-sm-100")
 }
 
 func TestMutatingWebhookHAMiDropInDRAResourceSliceAndDashboardUI(t *testing.T) {
@@ -196,7 +231,9 @@ func TestMutatingWebhookHAMiDropInDRAResourceSliceAndDashboardUI(t *testing.T) {
 	for _, want := range []string{
 		"libopenvgpu.so",
 		"12288",
+		"VGPU_SM_LIMIT",
 		"VGPU_COMPUTE_PCT",
+		"CUDA_DEVICE_SM_LIMIT",
 		"45",
 		"open-vgpu.ai~1assigned-gpus",
 	} {

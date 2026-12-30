@@ -94,10 +94,7 @@ def quickstart(state_dir: Path, *, extension_socket: str = DEFAULT_EXTENSION_SOC
     return out
 
 
-def resolve_gpu_resource(service, selector: str) -> dict[str, Any]:
-    """Resolve a GPU index ('0'), GPU UUID ('GPU-...'), or MIG UUID ('MIG-...') from live inventory."""
-    inv = service.inventory()
-    resources = inv["resources"]
+def _match_gpu_resource(resources: list[dict[str, Any]], selector: str) -> dict[str, Any]:
     for r in resources:
         if r["id"] == selector or r.get("device_uuid") == selector:
             return r
@@ -110,6 +107,54 @@ def resolve_gpu_resource(service, selector: str) -> dict[str, Any]:
         if 0 <= idx < len(gpus):
             return gpus[idx]
     raise Error("resource_not_found", f"could not match GPU/MIG selector {selector!r} in live inventory", 404)
+
+
+def resolve_gpu_resource(service, selector: str) -> dict[str, Any]:
+    """Resolve a GPU index ('0'), GPU UUID ('GPU-...'), or MIG UUID ('MIG-...') from live inventory."""
+    inv = service.inventory()
+    return _match_gpu_resource(inv["resources"], selector)
+
+
+def mig_list(service, *, gpu_selector: str | None = None) -> dict[str, Any]:
+    """Summarize physical GPUs and active hardware MIG partitions from live inventory."""
+    inv = service.inventory()
+    resources = inv["resources"]
+    all_gpus = [r for r in resources if r["kind"] == "gpu"]
+    all_partitions = [r for r in resources if r["kind"] == "partition"]
+    if gpu_selector is not None:
+        matched = _match_gpu_resource(resources, str(gpu_selector))
+        if matched["kind"] != "gpu":
+            raise Error("invalid_request", f"MIG list requires a physical GPU selector, got {matched['kind']}", 400)
+        selected_gpus = [matched]
+        selected_partitions = [p for p in all_partitions if p.get("parent") == matched["id"]]
+    else:
+        selected_gpus = all_gpus
+        selected_partitions = all_partitions
+
+    by_gpu: dict[str, list[dict[str, Any]]] = {g["id"]: [] for g in selected_gpus}
+    for part in selected_partitions:
+        parent_id = part.get("parent")
+        if parent_id in by_gpu:
+            by_gpu[parent_id].append(part)
+
+    gpu_summaries = [
+        {
+            "id": g["id"],
+            "device_uuid": g.get("device_uuid"),
+            "name": g.get("name", ""),
+            "memory_bytes": g.get("memory_bytes", 0),
+            "healthy": g.get("healthy", False),
+            "mig_mode": g.get("details", {}).get("mig_mode", "unknown"),
+            "partitions": by_gpu.get(g["id"], []),
+        }
+        for g in selected_gpus
+    ]
+    return {
+        "gpu_count": len(gpu_summaries),
+        "partition_count": len(selected_partitions),
+        "gpus": gpu_summaries,
+        "partitions": selected_partitions,
+    }
 
 
 def mig_split(service, *, gpu_selector: str, profiles: list[str], ttl_seconds: int = 300) -> dict[str, Any]:

@@ -38,6 +38,7 @@ PACKAGING_EXACT: frozenset[str] = frozenset({
 
 DOC_EXACT_FILES: frozenset[str] = frozenset({
     "README.md",
+    "ROADMAP.md",
     "AGENTS.md",
     "llms.txt",
     "CLA.md",

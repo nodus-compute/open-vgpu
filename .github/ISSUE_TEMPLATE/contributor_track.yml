@@ -1,0 +1,42 @@
+name: Claim a Contributor Track
+description: Pick 1 of the 4 open-vgpu contributor tracks (3 of 4 require no NVIDIA GPU)
+title: "[Track]: "
+labels: ["help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome to **`open-vgpu`**! Three of our four contributor tracks run entirely on a standard macOS or Linux laptop with **zero `pip` dependencies and no NVIDIA GPU required**. See `ROADMAP.md` and `CONTRIBUTING.md` for file pointers and local verification with `./tools/check.sh`.
+  - type: dropdown
+    id: track
+    attributes:
+      label: Contributor Track
+      description: Choose the track you want to work on.
+      options:
+        - "Track 1 — Silicon Benchmark Receipt (benchmarks/workload_grid.py or Free Colab T4)"
+        - "Track 2 — Stack Integration Recipe (SkyPilot, KAI Scheduler, Helm, Compose, Ray, JupyterHub — No GPU Required)"
+        - "Track 3 — Security Audit Rule (src/open_vgpu/security_audit.py — No GPU Required)"
+        - "Track 4 — Core Systems Enhancement (C11 shim, Rust CLI/metrics, or Go K8s/DRA — No GPU Required)"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you plan to build, verify, or benchmark?
+      description: Brief summary of the GPU model, stack recipe, security check, or systems improvement you are targeting.
+      placeholder: |
+        Example: Add a Kubernetes YAML security audit rule in src/open_vgpu/security_audit.py flagging pods that mount host /dev/nvidiactl without read-only CDI injection, plus unit tests in tests/test_security_hardening.py.
+    validations:
+      required: true
+  - type: input
+    id: target_files
+    attributes:
+      label: Target files or GPU hardware (optional)
+      placeholder: "e.g., src/open_vgpu/security_audit.py, docs/migrate/, or NVIDIA L40S 48GB"
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Contributor Readiness
+      options:
+        - label: I will verify my changes locally with `./tools/check.sh` before opening a Pull Request.
+        - label: I understand `open-vgpu` core stays zero-dependency Apache-2.0 and first-time PRs sign `CLA.md`.

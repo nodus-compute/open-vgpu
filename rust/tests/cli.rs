@@ -62,3 +62,33 @@ fn valid_commands_still_work_and_each_exec_gets_its_own_cap() {
     assert!(first.starts_with("4096\n1\n/dev/shm/open-vgpu-slice-0-"), "{first}");
     assert_ne!(first, second, "two runs must not share one cap");
 }
+
+#[test]
+fn run_subcommand_supports_short_flags_gib_units_and_sm_limit() {
+    let out = Command::new(env!("CARGO_BIN_EXE_open-vgpu-rs"))
+        .env("CUDA_DEVICE_SM_LIMIT", "99")
+        .env("VGPU_SM_LIMIT", "99")
+        .args([
+            "run",
+            "-m",
+            "4g",
+            "-g",
+            "2",
+            "--sm",
+            "45%",
+            "--shim",
+            "/bin/sh",
+            "--",
+            "/bin/sh",
+            "-c",
+            "printf '%s:%s:%s:%s' \"$VGPU_MEM_LIMIT_MB\" \"$CUDA_VISIBLE_DEVICES\" \"$VGPU_SM_LIMIT\" \"$CUDA_DEVICE_SM_LIMIT\"",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "4096:2:45:45");
+
+    let (help_code, _, help_err) = run(&["--help"]);
+    assert_eq!(help_code, 0);
+    assert!(help_err.contains("open-vgpu-rs run"), "{help_err}");
+}

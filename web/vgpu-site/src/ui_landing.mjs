@@ -275,6 +275,9 @@ em { font-style: normal; color: var(--purple); }
   padding: 16px;
   background: #fff;
 }
+.install-cmd-row + .install-cmd-row {
+  border-top: 1px solid #e6dfec;
+}
 .cmd-prompt {
   color: var(--purple);
   user-select: none;
@@ -757,26 +760,46 @@ details[open].disclosure-drawer > summary::after {
 }
 .inline-link:hover { text-decoration-color: currentColor; }
 
-/* Ecosystem comparison table */
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Ecosystem comparison table (modern-web-guidance sticky + @container responsive cards) */
 .table-wrap {
   background: #fff;
   border: 1px solid var(--line);
   overflow-x: auto;
+  container-type: inline-size;
 }
 table.compare-table {
   width: 100%;
-  border-collapse: collapse;
-  min-width: 580px;
-  font-size: 15px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14.5px;
+  --col-2: "VRAM & cuMemGetInfo";
+  --col-3: "SM Compute Control";
+  --col-4: "Fault Isolation & Portability";
+  --col-5: "Elasticity & Fit";
 }
 .compare-table th, .compare-table td {
-  padding: 15px 20px;
+  padding: 14px 18px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
   color: var(--quiet);
 }
 .compare-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
   background: #f5f1f9;
   font: 500 11px/1.3 var(--mono);
   text-transform: uppercase;
@@ -786,16 +809,80 @@ table.compare-table {
 .compare-table tbody tr:last-child th,
 .compare-table tbody tr:last-child td { border-bottom: 0; }
 .compare-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: #fff;
+  border-right: 1px solid var(--line);
   font-weight: 580;
-  font-size: 17px;
+  font-size: 16px;
   letter-spacing: -0.03em;
   color: var(--ink);
   white-space: nowrap;
 }
-.compare-table tr.row-highlight {
+.compare-table tr.row-highlight,
+.compare-table tr.row-highlight th {
   background: #f4eff8;
 }
 .compare-table tr.row-highlight td { color: var(--ink); }
+@container (width < 760px) {
+  table.compare-table, .compare-table thead, .compare-table tbody, .compare-table tr, .compare-table th, .compare-table td {
+    display: block;
+  }
+  .compare-table thead { display: none; }
+  .compare-table tr { border-bottom: 2px solid var(--line); }
+  .compare-table tr:last-child { border-bottom: 0; }
+  .compare-table tbody th {
+    position: static;
+    border-right: 0;
+    background: #f5f1f9;
+  }
+  .compare-table tr.row-highlight th { background: #eae4f6; }
+  .compare-table td { padding: 10px 16px; }
+  .compare-table td::before {
+    display: block;
+    font: 500 10.5px/1.3 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #513963;
+    margin-bottom: 3px;
+  }
+  .compare-table td:nth-child(2)::before { content: var(--col-2) ": "; }
+  .compare-table td:nth-child(3)::before { content: var(--col-3) ": "; }
+  .compare-table td:nth-child(4)::before { content: var(--col-4) ": "; }
+  .compare-table td:nth-child(5)::before { content: var(--col-5) ": "; }
+}
+
+.roadmap-callout {
+  margin-top: 22px;
+  border: 1px solid #d4c8df;
+  background: #fcfbfd;
+  padding: clamp(20px, 2.6vw, 30px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px 32px;
+  align-items: center;
+}
+.roadmap-callout h3 {
+  font-size: clamp(24px, 2.2vw, 30px);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  margin: 8px 0 10px;
+}
+.roadmap-callout p { color: var(--quiet); font-size: 15.5px; line-height: 1.52; }
+.roadmap-tracks {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.58;
+}
+.roadmap-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
 
 .specs-body {
   padding: 4px 0 18px;
@@ -881,6 +968,7 @@ footer {
   .steps-grid { grid-template-columns: 1fr; }
   .step-card + .step-card { border-left: 0; border-top: 1px solid var(--line); }
   .specs-body { grid-template-columns: 1fr; }
+  .roadmap-callout { grid-template-columns: 1fr; }
 }
 @media (max-width: 860px) {
   .mast { gap: 13px; }
@@ -948,6 +1036,7 @@ footer {
     </a>
     <nav id="navigation" aria-label="Main">
       <a href="#slicer">Slicer</a>
+      <a href="#comparison">Roadmap &amp; Comparison</a>
       <a href="/guides">Migration Guides</a>
       <a href="/fleet">Fleet Console</a>
       <a href="/telemetry">Privacy</a>
@@ -978,34 +1067,48 @@ footer {
 
       <div class="install-panel" role="region" aria-label="Install open-vgpu">
         <div class="install-panel-head">
-          <span>Quickstart · Linux, Docker &amp; Kubernetes</span>
-          <span>libopenvgpu.so</span>
+          <span>Quickstart · 1-Line Run &amp; 8-Command CLI</span>
+          <span>libopenvgpu.so · glibc 2.31+</span>
         </div>
         <div class="install-cmd-row">
           <code class="install-code"><span class="cmd-prompt">$</span><span id="install-cmd-text">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh</span></code>
           <button type="button" class="copy-btn" id="install-copy-btn">Copy</button>
+        </div>
+        <div class="install-cmd-row">
+          <code class="install-code"><span class="cmd-prompt">$</span><span id="quickstart-run-cmd">open-vgpu run -g 0 -m 12g -- python3 train.py</span></code>
+          <button type="button" class="copy-btn alt-copy-btn" data-copy-id="quickstart-run-cmd">Copy</button>
         </div>
         <div class="install-shares">
           <span>Ampere · Ada · Hopper · Blackwell</span>
           <span class="stat-dot" id="live-community-stat">${stats.physical_gpus_7d > 0 ? escapeHtml(String(stats.physical_gpus_7d)) + " active community GPUs" : "v0.4.0 release"}</span>
         </div>
         <details class="install-more">
-          <summary>More install options (PyPI, uv, Helm, Docker CDI)</summary>
+          <summary>8-command CLI directory, SM duty-cycle pacing &amp; Helm</summary>
           <div class="alt-installs">
             <div class="alt-row">
+              <span class="alt-label">VRAM + SM Cap</span>
+              <code class="alt-code" id="alt-cmd-sm">open-vgpu run -g 0 -m 50% --sm 50% -- vllm serve Qwen/Qwen3-8B</code>
+              <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-sm">Copy</button>
+            </div>
+            <div class="alt-row">
+              <span class="alt-label">8-Command CLI</span>
+              <code class="alt-code" id="alt-cmd-dir">open-vgpu status --table &amp;&amp; open-vgpu audit -f deploy.yaml &amp;&amp; open-vgpu slice cdi</code>
+              <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-dir">Copy</button>
+            </div>
+            <div class="alt-row">
+              <span class="alt-label">MIG / UI / Cloud</span>
+              <code class="alt-code" id="alt-cmd-ops">open-vgpu mig · open-vgpu ui · open-vgpu share · open-vgpu cloud</code>
+              <a class="underline" href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI Docs</a>
+            </div>
+            <div class="alt-row">
               <span class="alt-label">Python / uv</span>
-              <code class="alt-code" id="alt-cmd-pypi">uv tool install open-vgpu &amp;&amp; open-vgpu quickstart</code>
+              <code class="alt-code" id="alt-cmd-pypi">uv tool install open-vgpu &amp;&amp; open-vgpu status --table</code>
               <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-pypi">Copy</button>
             </div>
             <div class="alt-row">
               <span class="alt-label">Kubernetes Helm</span>
               <code class="alt-code" id="alt-cmd-helm">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true</code>
               <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-helm">Copy</button>
-            </div>
-            <div class="alt-row">
-              <span class="alt-label">Docker CDI</span>
-              <code class="alt-code" id="alt-cmd-cdi">open-vgpu cdi generate --output /etc/cdi/open-vgpu.yaml</code>
-              <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-cdi">Copy</button>
             </div>
           </div>
         </details>
@@ -1119,56 +1222,107 @@ footer {
     </div>
   </section>
 
-  <!-- 03 ECOSYSTEM COMPARISON -->
-  <section class="frame chapter" id="compare" aria-labelledby="compare-heading">
+  <!-- 03 ECOSYSTEM COMPARISON & OPEN ROADMAP -->
+  <section class="frame chapter" id="comparison" aria-labelledby="comparison-heading">
     <div class="heading-row">
       <div>
-        <span class="section-index">03 · Ecosystem</span>
-        <h2 id="compare-heading">Works alongside your <em>existing stack</em></h2>
+        <span class="section-index">03 · Ecosystem Comparison &amp; Open Roadmap</span>
+        <h2 id="comparison-heading">How <code>open-vgpu</code> fits your <em>GPU stack</em></h2>
       </div>
-      <p>Replace legacy sharing hooks on Kubernetes, or run inside GPU nodes launched by your orchestrator.</p>
+      <p>Replace brittle CMake hooks and shared-fault MPS daemons on Kubernetes, or run inside GPU VMs provisioned by your cloud orchestrator.</p>
     </div>
 
-    <div class="table-wrap" role="region" aria-labelledby="compare-heading" tabindex="0">
+    <div class="table-wrap" role="region" aria-labelledby="comparison-heading" tabindex="0">
       <table class="compare-table">
+        <caption class="visually-hidden">Ecosystem feature comparison across open-vgpu, Project-HAMi, NVIDIA MPS and Time-Slicing, MIG and DRA, KAI Scheduler, SkyPilot and dstack, and Nodus Fabric</caption>
         <thead>
           <tr>
-            <th>Tool</th>
-            <th>Role</th>
-            <th>How it pairs</th>
+            <th scope="col">Platform</th>
+            <th scope="col">VRAM &amp; cuMemGetInfo</th>
+            <th scope="col">SM Compute Control</th>
+            <th scope="col">Fault Isolation &amp; Portability</th>
+            <th scope="col">Elasticity &amp; Fit</th>
           </tr>
         </thead>
         <tbody>
           <tr class="row-highlight">
-            <th scope="row">open-vgpu</th>
-            <td>Per-job GPU memory limits for CLI, Docker, and Kubernetes</td>
-            <td>Run several AI workloads reliably on one NVIDIA GPU</td>
+            <th scope="row">open-vgpu (Apache-2.0)</th>
+            <td>Exact MiB cap across 24/24 CUDA doors + virtualized slice <code>cuMemGetInfo</code></td>
+            <td>OSS SM duty-cycle limiter (<code>--sm</code>, <code>VGPU_SM_LIMIT</code>, <code>CUDA_DEVICE_SM_LIMIT</code>, <code>gpucores</code>)</td>
+            <td>Separate CUDA contexts · ~600 LOC zero-header C11 · Ubuntu 20.04 <code>glibc 2.31+</code></td>
+            <td>Drop-in CLI, Docker CDI v0.6.0, K8s Device Plugin &amp; 1.32+ DRA up to 100% HBM</td>
           </tr>
           <tr>
-            <th scope="row">HAMi</th>
-            <td>Kubernetes GPU sharing scheduler and hook</td>
-            <td>Drop-in upgrade with accurate per-slice memory visibility for <code>vLLM</code></td>
+            <th scope="row">Project-HAMi</th>
+            <td>Leaks physical 80 GiB host <code>cuMemGetInfo</code> (causes <code>vLLM</code> startup OOMs)</td>
+            <td>Token-bucket core throttle (+9.6% launch overhead, 32× slower symbol lookup)</td>
+            <td>Separate CUDA contexts · ~22.7k LOC CMake + CUDA Toolkit SDK coupling</td>
+            <td>Migrate to <code>open-vgpu</code> with zero Pod YAML edits</td>
           </tr>
           <tr>
-            <th scope="row">SkyPilot</th>
-            <td>Launches GPU VMs and batch jobs across clouds</td>
-            <td>Run <code>open-vgpu</code> inside <code>SkyPilot</code> nodes to pack multiple jobs per GPU</td>
+            <th scope="row">NVIDIA MPS / Time-Slicing</th>
+            <td>Time-slicing enforces 0 VRAM cap · MPS supports Volta+ env cap only</td>
+            <td>Time-slicing uses equal quanta · MPS static thread-% wastes serving lull SMs</td>
+            <td>MPS merges clients into 1 shared fault domain where 1 crash kills all neighbors</td>
+            <td>Replace with <code>open-vgpu</code> for per-process fault containment</td>
           </tr>
           <tr>
-            <th scope="row">dstack</th>
-            <td>Runs AI dev environments and services across clouds</td>
-            <td>Add <code>open-vgpu</code> on <code>dstack</code> hosts when containers share a card</td>
+            <th scope="row">MIG / DRA</th>
+            <td>Hardware silicon partitions (max 7 fixed profiles on A100/H100/B200 only)</td>
+            <td>Fixed hardware GPC/SM partition (unsupported on RTX 4090, L40S, or A10)</td>
+            <td>Hardware fault boundary · managed directly via <code>open-vgpu mig</code> &amp; <code>gpu.open-vgpu.ai</code></td>
+            <td>Combine hardware MIG with <code>open-vgpu</code> software slices &amp; K8s 1.32+ DRA</td>
+          </tr>
+          <tr>
+            <th scope="row">KAI Scheduler</th>
+            <td>Control-plane queue scheduler only (no CUDA driver VRAM wall by itself)</td>
+            <td>Cluster fair-share queue quotas without node-level kernel pacing</td>
+            <td>Standard Kubernetes PodGroups (composes with Kueue &amp; Volcano)</td>
+            <td>Pair <code>KAI Scheduler</code> queues with <code>open-vgpu</code> node VRAM + SM enforcement</td>
+          </tr>
+          <tr>
+            <th scope="row">SkyPilot &amp; dstack</th>
+            <td>Provisions cloud GPU VMs and containers (1 task = whole GPU by default)</td>
+            <td>Cloud accelerator selection without sub-GPU SM throttling</td>
+            <td>VM / container orchestrator across cloud and on-prem providers</td>
+            <td>Run <code>open-vgpu run -g 0 -m 12g</code> inside <code>SkyPilot</code> or <code>dstack</code> nodes for 4×–8× density</td>
+          </tr>
+          <tr>
+            <th scope="row">Nodus Fabric</th>
+            <td>Exact slice cap + dynamic 2 MiB CUDA VMM physical page ballooning</td>
+            <td>5 ns CUDA 12.8 Dual-Green-Context hardware SM switching (<code>32 ↔ 132 SMs</code>)</td>
+            <td>4-layer isolation (systemd eBPF, <code>netns</code> firewall, <code>runsc</code>/microVMs, HBM scrub)</td>
+            <td>135.6% verified VRAM (0 OOMs), 93% lull speed recovery &amp; cross-org multi-tenancy</td>
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div class="roadmap-callout" aria-labelledby="roadmap-callout-heading">
+      <div>
+        <span class="tag">Open Governance · 4 Starter Contributor Tracks (3 Require No GPU)</span>
+        <h3 id="roadmap-callout-heading">Build the open-source GPU virtualization layer with us</h3>
+        <p>The Apache-2.0 core stays small (~600 LOC C11, zero-dependency Python stdlib, Go K8s plugin, pure-<code>std</code> Rust) so you can compile and verify changes on any laptop in seconds.</p>
+        <ul class="roadmap-tracks">
+          <li><strong>Track 1 · Silicon Benchmark Receipts:</strong> Add your NVIDIA GPU or free Colab T4 run to the qualification matrix.</li>
+          <li><strong>Track 2 · Stack &amp; Scheduler Recipes:</strong> Copy-paste packing blueprints for <code>SkyPilot</code>, <code>KAI Scheduler</code>, <code>Kueue</code>, <code>vLLM</code>, and <code>SGLang</code>.</li>
+          <li><strong>Track 3 · GPU &amp; K8s Security Audit Rules:</strong> Pure-stdlib static CVE and loader-hygiene checks in <code>open-vgpu audit -f</code>.</li>
+          <li><strong>Track 4 · Core C11, Rust &amp; Go Systems:</strong> Mock-tested C11 interposer, <code>open-vgpu-rs</code> metrics, and Go K8s 1.32+ DRA enhancements.</li>
+        </ul>
+      </div>
+      <div class="roadmap-actions">
+        <a class="action" href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noreferrer">Read Public ROADMAP.md</a>
+        <a class="action secondary" href="https://github.com/nodus-compute/open-vgpu/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contribute on GitHub</a>
+        <a class="underline" href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">Browse 8-Command CLI Reference →</a>
+      </div>
     </div>
 
     <details class="disclosure-drawer">
       <summary>Technical specifications &amp; benchmark details</summary>
       <div class="specs-body">
         <div><strong>Overhead:</strong> +0.08% kernel launch latency and 0.088 µs symbol lookup across 24 CUDA allocation paths.</div>
-        <div><strong>Footprint:</strong> ~600 lines of zero-header C11 (<code>libopenvgpu.so</code>), zero Python or Rust runtime dependencies.</div>
-        <div><strong>Kubernetes:</strong> Device Plugin, K8s 1.32+ DRA driver, TLS 1.3 admission webhook, and OCI CDI v0.6.0 specs.</div>
+        <div><strong>Footprint &amp; Portability:</strong> ~600 lines of zero-header C11 (<code>libopenvgpu.so</code>, Ubuntu 20.04 <code>glibc 2.31+</code>), zero Python or Rust runtime dependencies.</div>
+        <div><strong>Kubernetes:</strong> Device Plugin, K8s 1.32+ DRA driver, TLS 1.3 admission webhook, OSS SM duty-cycle <code>gpucores</code>, and OCI CDI v0.6.0 specs.</div>
         <div><strong>GPUs supported:</strong> NVIDIA Ampere, Ada, Hopper, and Blackwell on Linux driver 535+.</div>
       </div>
     </details>
@@ -1227,9 +1381,11 @@ footer {
       <p class="foot-tagline">Apache-2.0 open-source GPU memory virtualization core by Nodus Compute.</p>
     </div>
     <nav aria-label="Footer">
+      <a href="#comparison">Comparison &amp; Roadmap</a>
       <a href="/guides">Migration Guides</a>
       <a href="/fleet">Fleet Console</a>
       <a href="/telemetry">Privacy</a>
+      <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noreferrer">ROADMAP.md</a>
       <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Platform</a>
       <a href="https://research.nodus-compute.ai" target="_blank" rel="noreferrer">Research</a>
       <a href="/llms-full.txt">llms-full.txt</a>
@@ -1358,7 +1514,7 @@ footer {
       }
       for (var c = 0; c < state.slices.length; c++) {
         var s = state.slices[c];
-        lines.push('open-vgpu slice run --gpu 0 --mem ' + s.gib + 'g -- ' + s.cmd);
+        lines.push('open-vgpu run -g 0 -m ' + s.gib + 'g -- ' + s.cmd);
       }
       return lines.join('\\n');
     }

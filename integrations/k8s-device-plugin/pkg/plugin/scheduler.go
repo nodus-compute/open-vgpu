@@ -542,9 +542,11 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 		}
 	}
 	if req.ComputePctPerGPU > 0 && req.ComputePctPerGPU < 100 {
-		env["VGPU_COMPUTE_PCT"] = strconv.Itoa(req.ComputePctPerGPU)
+		pct := strconv.Itoa(req.ComputePctPerGPU)
+		env["VGPU_SM_LIMIT"] = pct
+		env["VGPU_COMPUTE_PCT"] = pct
 		env["VGPU_COMPUTE_ENFORCE"] = "1"
-		env["CUDA_DEVICE_SM_LIMIT"] = strconv.Itoa(req.ComputePctPerGPU)
+		env["CUDA_DEVICE_SM_LIMIT"] = pct
 	}
 
 	dec := PodScheduleDecision{

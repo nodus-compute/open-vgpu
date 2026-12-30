@@ -290,7 +290,15 @@ class TestAEOMigrationGuides(unittest.TestCase):
                 self.assertIn(metric, text, f"{rel} missing verified metric/architecture {metric!r}")
 
     def test_zero_semicolons_in_markdown_prose_and_agent_prompts(self) -> None:
-        checked_files = list(EXPECTED_MIGRATE_DOCS) + ["llms.txt", "AGENTS.md", "README.md"]
+        checked_files = list(EXPECTED_MIGRATE_DOCS) + [
+            "llms.txt",
+            "AGENTS.md",
+            "README.md",
+            "ROADMAP.md",
+            "CONTRIBUTING.md",
+            "FRONTIER_ROADMAP.md",
+            "docs/cli.md",
+        ]
         for rel in checked_files:
             text = (ROOT / rel).read_text(encoding="utf-8")
             violations = find_markdown_prose_semicolons(text)
@@ -301,7 +309,15 @@ class TestAEOMigrationGuides(unittest.TestCase):
             )
 
     def test_internal_markdown_links_resolve_and_root_docs_wired(self) -> None:
-        checked_files = list(EXPECTED_MIGRATE_DOCS) + ["llms.txt", "AGENTS.md", "README.md"]
+        checked_files = list(EXPECTED_MIGRATE_DOCS) + [
+            "llms.txt",
+            "AGENTS.md",
+            "README.md",
+            "ROADMAP.md",
+            "CONTRIBUTING.md",
+            "FRONTIER_ROADMAP.md",
+            "docs/cli.md",
+        ]
         for rel in checked_files:
             src_path = ROOT / rel
             text = src_path.read_text(encoding="utf-8")

@@ -19,46 +19,172 @@ from . import __version__
 from .api import BridgeUnixServer, LocalUnixServer, Server, token_file
 from .backend import NvidiaDockerBackend
 from .errors import Error
+from .privacy import REQUIREMENTS
 from .service import Service
 from .store import Store
-from .privacy import REQUIREMENTS
+
+
+def _format_root_directory() -> str:
+    return (
+        f"open-vgpu {__version__} — open-source fractional GPU slicing and hardware MIG authority\n\n"
+        "Usage:\n"
+        "  open-vgpu [global-options] <command> [args...]\n\n"
+        "Primary Commands:\n"
+        "  run       Run any command inside a fractional GPU slice (-g/--gpu, -m/--mem, --sm, --)\n"
+        "  status    Inspect local GPUs, active slices, MIG state, and runtime tier (-j/--json, --table, --doctor)\n"
+        "  slice     Manage persistent software vGPU slices and CDI specs (run, create, list, stop, cdi)\n"
+        "  mig       Manage hardware NVIDIA MIG partitions (list, split, reset)\n"
+        "  audit     Audit shim integrity, loader hygiene, permissions, and K8s manifests (-f/--manifest, -j/--json, --strict)\n"
+        "  ui        Open local loopback silicon console or sync a live fleet link (link, unlink, status)\n"
+        "  share     Toggle Nodus Fabric idle-GPU sharing (on, off, status)\n"
+        "  cloud     Authenticate, burst overflow jobs, or manage enterprise licenses (login, connect, submit, jobs, license)\n\n"
+        "Global Options:\n"
+        "  -h, --help            Show this command directory and exit\n"
+        "  --version             Show open-vgpu version and exit\n"
+        "  --state-dir DIR       Local state directory (default: ~/.local/state/open-vgpu)\n\n"
+        "Quick Examples:\n"
+        "  open-vgpu run -g 0 -m 12g -- python3 train.py\n"
+        "  open-vgpu audit -f deploy.yaml\n"
+        "  open-vgpu status --table\n\n"
+        "For host daemon, crypto vault, telemetry, and lease RPC plumbing, run `open-vgpu daemon --help`.\n"
+    )
+
+
+def _format_daemon_directory() -> str:
+    return (
+        f"open-vgpu daemon ({__version__}) — host allocation daemon, crypto vault, telemetry, and lease RPC plumbing\n\n"
+        "Usage:\n"
+        "  open-vgpu [global-options] daemon <plumbing-command> [args...]\n\n"
+        "Host Daemon & Diagnostics:\n"
+        "  serve             Run the local and bridge allocation daemon listeners\n"
+        "  doctor            Read live daemon health and capacity without changing state\n"
+        "  inventory         Sample live host GPU and MIG hardware inventory\n"
+        "  reconcile         Reconcile persisted lease state against container runtime\n\n"
+        "Security Vault, Telemetry & Bridge Connection:\n"
+        "  crypto            ChaCha20-Poly1305 AEAD secret vault and checkpoint integrity sealer\n"
+        "  telemetry         Inspect or configure zero-PII opt-out usage telemetry\n"
+        "  connection        Review, connect, sync, or disconnect bridge node participation\n\n"
+        "Lease Lifecycle & Partition RPCs:\n"
+        "  reserve           Reserve a host, GPU, MIG partition, or trusted MPS lease\n"
+        "  start             Start a container workload inside a reserved lease\n"
+        "  drain             Drain active workloads on a lease\n"
+        "  release           Verify cleanup and release a lease\n"
+        "  configure         Apply a hardware MIG configuration plan under a maintenance lease\n"
+        "  adopt-partitions  Adopt newly created MIG child partitions into authority inventory\n"
+        "  recover           Recover an interrupted or degraded lease\n"
+        "  native-handoff    Record sticky local-only native handoff intent on a lease\n"
+        "  native-return     Retire connection credentials and complete native return\n"
+    )
+
+
+class _RootArgumentParser(argparse.ArgumentParser):
+    def format_help(self) -> str:
+        return _format_root_directory()
+
+
+def _configure_slice_run_parser(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-g", "--gpu", type=int, default=0, help="GPU index (default: 0)")
+    p.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
+    p.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100, e.g. 50 or 50%%)")
+    p.add_argument("--name", default="", help="optional human-readable slice name")
+    p.add_argument("--gpu-total-mb", type=int, default=None, help="override physical GPU total MiB")
+    p.add_argument("slice_cmd", nargs=argparse.REMAINDER, help="command to run after --")
+
+
+def _configure_audit_parser(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-j", "--json", action="store_true", dest="json_output", help="emit machine-readable JSON audit report")
+    p.add_argument("--strict", action="store_true", help="exit non-zero on WARN as well as FAIL")
+    p.add_argument("--shim-path", default=None, help="explicit path to libopenvgpu.so to inspect")
+    p.add_argument("-f", "--manifest", default=None, help="optional Kubernetes YAML or JSON manifest to audit")
+
+
+def _configure_connect_parser(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--token", required=True, help="BYOC enrollment token (nodus_et_...) from console.nodus-compute.ai")
+    p.add_argument("--platform-url", default="https://api.nodus-compute.ai")
+    p.add_argument("--share-idle", action="store_true", help="enable encrypted idle-capacity monetization")
+
+
+def _configure_login_parser(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--api-key", required=True)
+    p.add_argument("--api-url", default="https://api.nodus-compute.ai")
+    p.add_argument("--namespace", default="default")
+
+
+def _configure_submit_parser(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--name", required=True, help="job name")
+    p.add_argument("--image", required=True, help="container image")
+    p.add_argument("--gpu", default="a100", help="target accelerator class (e.g. a100, h100, l40s)")
+    p.add_argument("--count", type=int, default=1, help="number of GPUs")
+    p.add_argument("--interruptible", action="store_true", help="opt into cheaper interruptible idle capacity")
+    p.add_argument("--dry-run", action="store_true", help="print job manifest without submitting")
+    p.add_argument("job_cmd", nargs=argparse.REMAINDER, help="command to run after --")
+
+
+def _configure_license_parser(lic_p: argparse.ArgumentParser) -> None:
+    lic_sub = lic_p.add_subparsers(dest="license_action", required=True)
+    lic_sub.add_parser("status", help="show active open-core / Nodus Fabric entitlement tier")
+    for act in ("verify", "activate"):
+        lp = lic_sub.add_parser(act, help=f"{act} an offline Ed25519 Nodus Fabric Enterprise license key")
+        src_grp = lp.add_mutually_exclusive_group(required=True)
+        src_grp.add_argument("--token", help="inline nodus_lic_v1.<payload>.<sig> token")
+        src_grp.add_argument("--file", help="path to license key file")
+        if act == "verify":
+            lp.add_argument("--gpu-count", type=int, default=0, help="validate license against host GPU count")
+        if act == "activate":
+            lp.add_argument("--system", action="store_true", help="install system-wide enterprise license key")
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="open-vgpu")
+    p = _RootArgumentParser(prog="open-vgpu", usage="open-vgpu [global-options] <command> [args...]")
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("--state-dir", default=str(Path.home() / ".local/state/open-vgpu"))
     p.add_argument("--allocation-authority", choices=["observe", "standalone", "kubernetes"], default="observe",
-                   help="standalone explicitly makes this service allocation owner; observe is read-only")
+                   help="standalone explicitly makes this service allocation owner, observe is read-only")
     p.add_argument("--enable-trusted-mps", action="store_true", help="allow cooperative MPS pools (no tenant isolation)")
-    sub = p.add_subparsers(dest="command", required=True)
-    for command in ("inventory", "status", "reconcile"):
-        sub.add_parser(command)
+    sub = p.add_subparsers(dest="command", metavar="<command>", required=True, parser_class=argparse.ArgumentParser)
+
+    sub.add_parser("inventory")
+    status_p = sub.add_parser("status", help="inspect local GPUs, active slices, MIG state, and runtime tier")
+    status_p.add_argument("-j", "--json", action="store_true", dest="json_output", help="emit JSON status output")
+    status_p.add_argument("--table", "--summary", action="store_true", dest="table",
+                          help="print human-readable GPU, active slice, and runtime tier table")
+    status_p.add_argument("--doctor", action="store_true", help="inspect live daemon health without mutating state")
+    status_p.add_argument("--port", type=int, default=7441, help="daemon port for --doctor (default: 7441)")
+    status_p.add_argument("--local-token-file", default=None, help="daemon local read token for --doctor")
+    sub.add_parser("reconcile")
+
+    run_p = sub.add_parser("run", help="run any command inside a hard-fenced fractional GPU slice")
+    _configure_slice_run_parser(run_p)
+    exec_p = sub.add_parser("exec", help="alias for `open-vgpu run`")
+    _configure_slice_run_parser(exec_p)
+
     doctor = sub.add_parser("doctor", help="read live daemon health and capacity without changing state")
     doctor.add_argument("--port", type=int, default=7441)
-    doctor.add_argument("--local-token-file", help="daemon's local read token; defaults to STATE_DIR/local.token")
+    doctor.add_argument("--local-token-file", help="daemon local read token, defaults to STATE_DIR/local.token")
 
     sub.add_parser("quickstart", help="inspect local GPUs, OSS status, and optional Nodus Fabric runtime")
 
     sec_p = sub.add_parser("security-audit", help="audit shim integrity, loader hygiene, permissions, K8s posture, and isolation boundaries")
-    sec_p.add_argument("--json", action="store_true", dest="json_output", help="emit machine-readable JSON audit report")
-    sec_p.add_argument("--strict", action="store_true", help="exit non-zero on WARN as well as FAIL")
-    sec_p.add_argument("--shim-path", default=None, help="explicit path to libopenvgpu.so to inspect")
-    sec_p.add_argument("--manifest", default=None, help="optional Kubernetes YAML or JSON manifest to audit")
+    _configure_audit_parser(sec_p)
+    audit_p = sub.add_parser("audit", help="audit shim integrity, loader hygiene, permissions, and K8s manifests")
+    _configure_audit_parser(audit_p)
 
     mig_p = sub.add_parser("mig", help="one-command hardware MIG partitioning")
     mig_sub = mig_p.add_subparsers(dest="mig_action", required=True)
+    mig_ls = mig_sub.add_parser("list", help="list physical GPUs and active hardware MIG partitions")
+    mig_ls.add_argument("-g", "--gpu", default=None, help="optional GPU index or GPU-... UUID filter")
     mig_sp = mig_sub.add_parser("split", help="split a MIG-capable GPU into hardware partitions")
-    mig_sp.add_argument("--gpu", default="0", help="GPU index or GPU-... UUID")
-    mig_sp.add_argument("--profiles", required=True, help="comma-separated MIG profiles, e.g. 3g.20gb,3g.20gb")
+    mig_sp.add_argument("-g", "--gpu", default="0", help="GPU index or GPU-... UUID")
+    mig_sp.add_argument("-p", "--profiles", required=True, help="comma-separated MIG profiles, e.g. 3g.20gb,3g.20gb")
     mig_rs = mig_sub.add_parser("reset", help="disable MIG and restore whole-GPU mode")
-    mig_rs.add_argument("--gpu", default="0", help="GPU index or GPU-... UUID")
+    mig_rs.add_argument("-g", "--gpu", default="0", help="GPU index or GPU-... UUID")
 
     sl_p = sub.add_parser("slice", help="software fractional vGPU memory slicing on any NVIDIA GPU (libopenvgpu.so)")
     sl_sub = sl_p.add_subparsers(dest="slice_action", required=True)
     sl_c = sl_sub.add_parser("create", help="reserve a software vGPU memory slice")
-    sl_c.add_argument("--gpu", type=int, default=0)
-    sl_c.add_argument("--mem", required=True, help="VRAM cap, e.g. 12g, 8192m")
+    sl_c.add_argument("-g", "--gpu", type=int, default=0)
+    sl_c.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
+    sl_c.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100)")
     sl_c.add_argument("--name", default="")
     sl_c.add_argument("--gpu-total-mb", type=int, default=None)
     sl_l = sl_sub.add_parser("list", help="list software vGPU slices")
@@ -66,10 +192,13 @@ def parser():
     sl_s = sl_sub.add_parser("stop", help="release a software vGPU slice")
     sl_s.add_argument("slice_id")
     sl_r = sl_sub.add_parser("run", help="run any command inside a hard-fenced software vGPU slice")
-    sl_r.add_argument("--gpu", type=int, default=0)
-    sl_r.add_argument("--mem", required=True, help="VRAM cap, e.g. 12g, 8192m")
-    sl_r.add_argument("--gpu-total-mb", type=int, default=None)
-    sl_r.add_argument("slice_cmd", nargs=argparse.REMAINDER, help="command to run after --")
+    _configure_slice_run_parser(sl_r)
+    sl_cdi = sl_sub.add_parser("cdi", help="generate a CDI v0.6.0 specification for equal GPU slices")
+    sl_cdi.add_argument("-g", "--gpu", type=int, default=0, help="GPU index (default: 0)")
+    sl_cdi.add_argument("--slices", type=int, default=4, help="number of equal slices between 1 and 16 (default: 4)")
+    sl_cdi.add_argument("--total-mb", type=int, default=None, help="physical GPU total MiB (queries nvidia-smi if omitted)")
+    sl_cdi.add_argument("--shim", default="/opt/open-vgpu/lib/libopenvgpu.so", help="host path to libopenvgpu.so")
+    sl_cdi.add_argument("-o", "--output", default=None, help="optional output path for CDI JSON file")
 
     train_p = sub.add_parser("train", help="one-command local PyTorch training on a whole GPU or MIG partition")
     train_p.add_argument("--gpu", default="0", help="GPU index, GPU-... UUID, or MIG-... UUID")
@@ -92,25 +221,23 @@ def parser():
     serve_p.add_argument("--ttl", type=int, default=3600)
 
     conn_p = sub.add_parser("connect", help="connect this host to Nodus and install the Nodus Fabric runtime")
-    conn_p.add_argument("--token", required=True, help="BYOC enrollment token (nodus_et_...) from console.nodus-compute.ai")
-    conn_p.add_argument("--platform-url", default="https://api.nodus-compute.ai")
-    conn_p.add_argument("--share-idle", action="store_true", help="enable encrypted idle-capacity monetization")
+    _configure_connect_parser(conn_p)
 
     login_p = sub.add_parser("login", help="save a Nodus API key so you can submit overflow jobs to Nodus Cloud")
-    login_p.add_argument("--api-key", required=True)
-    login_p.add_argument("--api-url", default="https://api.nodus-compute.ai")
-    login_p.add_argument("--namespace", default="default")
+    _configure_login_parser(login_p)
 
     sub_p = sub.add_parser("submit", help="submit a training or inference job directly to Nodus Cloud")
-    sub_p.add_argument("--name", required=True, help="job name")
-    sub_p.add_argument("--image", required=True, help="container image")
-    sub_p.add_argument("--gpu", default="a100", help="target accelerator class (e.g. a100, h100, l40s)")
-    sub_p.add_argument("--count", type=int, default=1, help="number of GPUs")
-    sub_p.add_argument("--interruptible", action="store_true", help="opt into cheaper interruptible idle capacity")
-    sub_p.add_argument("--dry-run", action="store_true", help="print job manifest without submitting")
-    sub_p.add_argument("job_cmd", nargs=argparse.REMAINDER, help="command to run after --")
+    _configure_submit_parser(sub_p)
 
     sub.add_parser("jobs", help="list jobs submitted to Nodus Cloud")
+
+    cloud_p = sub.add_parser("cloud", help="authenticate, burst overflow jobs, or manage enterprise licenses")
+    cloud_sub = cloud_p.add_subparsers(dest="cloud_action", required=True)
+    _configure_login_parser(cloud_sub.add_parser("login", help="save a Nodus API key for Nodus Cloud overflow jobs"))
+    _configure_connect_parser(cloud_sub.add_parser("connect", help="connect this host to Nodus and install Nodus Fabric"))
+    _configure_submit_parser(cloud_sub.add_parser("submit", help="submit a training or inference job to Nodus Cloud"))
+    cloud_sub.add_parser("jobs", help="list jobs submitted to Nodus Cloud")
+    _configure_license_parser(cloud_sub.add_parser("license", help="inspect tier or activate an offline Nodus Fabric Enterprise license"))
 
     share_p = sub.add_parser("share", help="one-command toggle to route Nodus demand onto your idle GPUs")
     share_sub = share_p.add_subparsers(dest="share_action", required=True)
@@ -121,17 +248,7 @@ def parser():
     share_sub.add_parser("status", help="show idle-sharing and Nodus Fabric status")
 
     lic_p = sub.add_parser("license", help="inspect Model A tier or activate an offline Nodus Fabric Enterprise license")
-    lic_sub = lic_p.add_subparsers(dest="license_action", required=True)
-    lic_sub.add_parser("status", help="show active open-core / Nodus Fabric entitlement tier")
-    for act in ("verify", "activate"):
-        lp = lic_sub.add_parser(act, help=f"{act} an offline Ed25519 Nodus Fabric Enterprise license key")
-        src_grp = lp.add_mutually_exclusive_group(required=True)
-        src_grp.add_argument("--token", help="inline nodus_lic_v1.<payload>.<sig> token")
-        src_grp.add_argument("--file", help="path to license key file")
-        if act == "verify":
-            lp.add_argument("--gpu-count", type=int, default=0, help="validate license against host GPU count")
-        if act == "activate":
-            lp.add_argument("--system", action="store_true", help="install system-wide at /etc/nodus/enterprise-license.key")
+    _configure_license_parser(lic_p)
 
     tel_p = sub.add_parser("telemetry", help="inspect or configure transparent zero-PII opt-out usage telemetry")
     tel_sub = tel_p.add_subparsers(dest="telemetry_action", required=True)
@@ -151,7 +268,9 @@ def parser():
     link_p.add_argument("--status", action="store_true", help="print saved link status without network mutation")
     link_p.add_argument("--unlink", action="store_true", help="remove local saved fleet_link.json")
 
-    ui_p = sub.add_parser("ui", help="launch standalone local fractional-GPU silicon console on loopback")
+    ui_p = sub.add_parser("ui", help="launch standalone local fractional-GPU silicon console or manage fleet link")
+    ui_p.add_argument("ui_action", nargs="?", choices=["console", "link", "status", "unlink"], default="console",
+                      help="UI action: console (default), link, status, or unlink")
     ui_p.add_argument("--host", default="127.0.0.1", help="loopback bind address (default: 127.0.0.1)")
     ui_p.add_argument("--port", type=int, default=8484, help="listen port (default: 8484)")
     ui_p.add_argument("--open", action="store_true", dest="open_browser", help="open local console in browser")
@@ -159,6 +278,11 @@ def parser():
     ui_p.add_argument("--dump-json", action="store_true", help="print /v1/local-fleet JSON snapshot and exit")
     ui_p.add_argument("--node-id", default=None, help="optional override for hostname")
     ui_p.add_argument("--allow-remote", action="store_true", help="explicitly permit binding local UI to a non-loopback address")
+    ui_p.add_argument("--hub-url", default=None, help="fleet hub URL for `ui link`")
+    ui_p.add_argument("--token", default=None, help="existing fleet write token (ovgpu_wt_...) for `ui link`")
+    ui_p.add_argument("--name", default=None, help="fleet name on initial creation for `ui link`")
+    ui_p.add_argument("--watch", action="store_true", help="continuous sync loop for `ui link`")
+    ui_p.add_argument("--interval", type=float, default=10.0, help="sync interval in seconds for `ui link --watch`")
 
     cry_p = sub.add_parser("crypto", help="RFC 8439 ChaCha20-Poly1305 AEAD secret vault and checkpoint integrity sealer")
     cry_sub = cry_p.add_subparsers(dest="crypto_action", required=True)
@@ -228,20 +352,24 @@ def parser():
         if command == "native-return":
             q.add_argument("--api-key-name", required=True, help="exact current connection API key to irreversibly retire")
             q.add_argument("--recover", action="store_true", help="reconcile an existing frozen journal through exact normal API retirement evidence")
-            q.add_argument("--recovery-token-file", help="private file for a temporary same-org recovery key; it must also be retired")
+            q.add_argument("--recovery-token-file", help="private file for a temporary same-org recovery key, which must also be retired")
             q.add_argument("--recovery-api-key-name", help="exact temporary recovery key name")
         if command == "start":
             q.add_argument("--workload", required=True, help="JSON file, or - for stdin")
         if command == "configure":
             q.add_argument("--plan", required=True, help="MIG JSON plan file")
         if command == "native-handoff":
-            q.add_argument("--provisioner-reference", required=True, help="sticky local-only intent; native return is unsupported")
+            q.add_argument("--provisioner-reference", required=True, help="sticky local-only intent, native return is unsupported")
     server = sub.add_parser("serve")
     server.add_argument("--port", type=int, default=7441)
     server.add_argument("--local-token-file")
     server.add_argument("--bridge-token-file")
     server.add_argument("--bridge-socket", default="/run/open-vgpu/bridge.sock")
     server.add_argument("--local-socket", default="/run/open-vgpu/local.sock")
+
+    daemon_p = sub.add_parser("daemon", help="internal host daemon, crypto vault, telemetry, and lease plumbing")
+    daemon_p.add_argument("daemon_args", nargs=argparse.REMAINDER, help="internal daemon or lease plumbing command")
+    daemon_p.format_help = _format_daemon_directory  # type: ignore[method-assign]
     return p
 
 
@@ -336,7 +464,92 @@ def _resolve_crypto_key_material(
     return load_or_create_host_master_key(state), None
 
 
+def _format_status_table(qs: dict, active_slices: list[dict]) -> str:
+    entitlement = qs.get("entitlement") or {}
+    tier = entitlement.get("tier", "open_vgpu_core")
+    edition = qs.get("edition", "open_source_core")
+    gpus = qs.get("gpus") or []
+    lines = [
+        f"open-vgpu status — edition: {edition} (tier: {tier})",
+        f"State directory: {qs.get('state_dir', '')}",
+        f"Detected GPUs: {len(gpus)}  |  Active software slices: {len(active_slices)}",
+        "",
+        "GPUs:",
+    ]
+    if not gpus:
+        lines.append("  (no local NVIDIA GPUs detected via nvidia-smi)")
+    else:
+        lines.append("  IDX  NAME                          VRAM (USED/TOTAL)    UTIL   MIG")
+        for g in gpus:
+            vram = f"{g.get('memory_used_mb', 0)}/{g.get('memory_total_mb', 0)} MiB"
+            lines.append(
+                f"  {g.get('index', 0):<3}  {str(g.get('name', ''))[:28]:<28}  {vram:<19}  "
+                f"{g.get('util_pct', 0):>3}%   {g.get('mig_mode', 'N/A')}"
+            )
+    lines.append("")
+    lines.append("Active Software Slices:")
+    if not active_slices:
+        lines.append("  (no active software slices)")
+    else:
+        lines.append("  SLICE ID          NAME                  GPU  VRAM CAP    SM CAP  STATE")
+        for s in active_slices:
+            sm_val = s.get("sm_limit_pct")
+            sm_txt = f"{sm_val}%" if sm_val is not None else "100%"
+            lines.append(
+                f"  {str(s.get('slice_id', '')):<16}  {str(s.get('name', ''))[:20]:<20}  "
+                f"{s.get('gpu_index', 0):<3}  {str(s.get('mem_limit_mb', 0)) + ' MiB':<10}  "
+                f"{sm_txt:<6}  {s.get('state', '')}"
+            )
+    return "\n".join(lines)
+
+
+def _handle_fleet_link(
+    state: Path,
+    *,
+    action: str,
+    hub_url: str | None,
+    token: str | None,
+    name: str | None,
+    node_id: str | None,
+    watch: bool,
+    interval: float,
+) -> int:
+    from .fleet_link import fleet_link_status, fleet_link_sync, fleet_link_unlink
+    if action == "unlink":
+        res = fleet_link_unlink(state)
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+        return 0
+    if action == "status":
+        res = fleet_link_status(state)
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+        return 0
+    if interval <= 0:
+        raise Error("invalid_request", "--interval must be positive", 400)
+    res = fleet_link_sync(state, hub_url=hub_url, token=token, name=name, node_id=node_id)
+    print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
+    if watch:
+        try:
+            while True:
+                time.sleep(interval)
+                res = fleet_link_sync(state, hub_url=hub_url, token=None, name=name, node_id=node_id)
+                print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
 def _telemetry_command_name(args) -> str:
+    if args.command == "cloud":
+        cloud_act = getattr(args, "cloud_action", None)
+        if cloud_act == "license" and getattr(args, "license_action", None):
+            return f"cloud.license.{args.license_action}"
+        if cloud_act:
+            return f"cloud.{cloud_act}"
+    if args.command == "ui":
+        ui_act = getattr(args, "ui_action", "console")
+        if ui_act and ui_act != "console":
+            return f"ui.{ui_act}"
+        return "ui"
     for attr in ("slice_action", "mig_action", "share_action", "license_action", "connection_action", "telemetry_action", "crypto_action"):
         sub_val = getattr(args, attr, None)
         if sub_val:
@@ -351,7 +564,9 @@ def _telemetry_command_name(args) -> str:
 
 
 def _run_cli_command(args, state: Path) -> int:
-    if args.command == "telemetry":
+    effective_cmd = args.cloud_action if args.command == "cloud" else args.command
+
+    if effective_cmd == "telemetry":
         from .telemetry import set_telemetry_enabled, telemetry_status
         if args.telemetry_action == "status":
             res = telemetry_status(state)
@@ -361,30 +576,33 @@ def _run_cli_command(args, state: Path) -> int:
             res = set_telemetry_enabled(state, True)
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "link":
-        from .fleet_link import fleet_link_status, fleet_link_sync, fleet_link_unlink
-        if args.unlink or args.link_action == "unlink":
-            res = fleet_link_unlink(state)
-            print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
-            return 0
-        if args.status or args.link_action == "status":
-            res = fleet_link_status(state)
-            print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
-            return 0
-        if args.interval <= 0:
-            raise Error("invalid_request", "--interval must be positive", 400)
-        res = fleet_link_sync(state, hub_url=args.hub_url, token=args.token, name=args.name, node_id=args.node_id)
-        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
-        if args.watch:
-            try:
-                while True:
-                    time.sleep(args.interval)
-                    res = fleet_link_sync(state, hub_url=args.hub_url, token=None, name=args.name, node_id=args.node_id)
-                    print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
-            except KeyboardInterrupt:
-                pass
-        return 0
-    if args.command == "ui":
+    if effective_cmd == "link":
+        action = "unlink" if (args.unlink or args.link_action == "unlink") else (
+            "status" if (args.status or args.link_action == "status") else "sync"
+        )
+        return _handle_fleet_link(
+            state,
+            action=action,
+            hub_url=args.hub_url,
+            token=args.token,
+            name=args.name,
+            node_id=args.node_id,
+            watch=args.watch,
+            interval=args.interval,
+        )
+    if effective_cmd == "ui":
+        ui_action = getattr(args, "ui_action", "console")
+        if ui_action in {"link", "status", "unlink"}:
+            return _handle_fleet_link(
+                state,
+                action="sync" if ui_action == "link" else ui_action,
+                hub_url=args.hub_url,
+                token=args.token,
+                name=args.name,
+                node_id=args.node_id,
+                watch=args.watch,
+                interval=args.interval,
+            )
         from .fleet_link import run_local_ui
         return run_local_ui(
             state,
@@ -396,7 +614,7 @@ def _run_cli_command(args, state: Path) -> int:
             node_id=args.node_id,
             allow_remote=args.allow_remote,
         )
-    if args.command == "crypto":
+    if effective_cmd == "crypto":
         from .crypto import (
             atomic_write_0600,
             open_aead_envelope,
@@ -462,16 +680,23 @@ def _run_cli_command(args, state: Path) -> int:
             }
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "doctor":
+    if effective_cmd == "doctor" or (effective_cmd == "status" and getattr(args, "doctor", False)):
         from .diagnostics import inspect_daemon
         result = inspect_daemon(port=args.port, token_path=args.local_token_file or state / "local.token")
         print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
         return 0 if result["ok"] else 1
-    if args.command == "quickstart":
+    if effective_cmd == "status" and getattr(args, "table", False) and not getattr(args, "json_output", False):
+        from .simple import quickstart
+        from .vgpu_oss import OpenVGPUManager
+        qs = quickstart(state)
+        active_slices = OpenVGPUManager(state).list_slices(active_only=True)
+        print(_format_status_table(qs, active_slices))
+        return 0
+    if effective_cmd == "quickstart":
         from .simple import quickstart
         print(json.dumps(quickstart(state), indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "security-audit":
+    if effective_cmd in {"security-audit", "audit"}:
         from .security_audit import format_security_audit_report, run_security_audit
         raw_state = Path(os.path.abspath(os.path.expanduser(args.state_dir)))
         shim_p = Path(os.path.abspath(os.path.expanduser(args.shim_path))) if args.shim_path else None
@@ -484,31 +709,79 @@ def _run_cli_command(args, state: Path) -> int:
         if args.strict:
             return 0 if report["strict_ok"] else 1
         return 0 if report["ok"] else 1
-    if args.command == "slice":
-        from .vgpu_oss import OpenVGPUManager, parse_mem_mb
+    if effective_cmd in {"run", "exec"}:
+        from .vgpu_oss import OpenVGPUManager, parse_mem_mb, parse_sm_pct
+        mgr = OpenVGPUManager(state)
+        mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+        sm_pct = parse_sm_pct(args.sm)
+        cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
+        return mgr.run_in_slice(
+            gpu_index=args.gpu,
+            mem_limit_mb=mem_mb,
+            command=cmd,
+            gpu_total_mb=args.gpu_total_mb,
+            sm_limit_pct=sm_pct,
+            name=args.name,
+        )
+    if effective_cmd == "slice":
+        from .vgpu_oss import OpenVGPUManager, parse_mem_mb, parse_sm_pct
+        if args.slice_action == "cdi":
+            from .cdi import build_cdi_spec, generate_equal_slices, write_cdi_spec
+            if args.slices < 1 or args.slices > 16:
+                raise Error("invalid_request", "--slices must be between 1 and 16", 400)
+            total_mb = args.total_mb if args.total_mb is not None else OpenVGPUManager.query_gpu_mem_mb(args.gpu)
+            slices = generate_equal_slices(
+                gpu_index=args.gpu,
+                total_vram_mb=total_mb,
+                count=args.slices,
+                lib_host_path=args.shim,
+            )
+            res = build_cdi_spec(slices)
+            if args.output:
+                out_path = Path(os.path.abspath(os.path.expanduser(args.output)))
+                write_cdi_spec(slices, out_path)
+            print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+            return 0
         mgr = OpenVGPUManager(state)
         if args.slice_action == "create":
-            res = mgr.create(gpu_index=args.gpu, mem_limit_mb=parse_mem_mb(args.mem), name=args.name, gpu_total_mb=args.gpu_total_mb)
+            mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+            sm_pct = parse_sm_pct(getattr(args, "sm", None))
+            res = mgr.create(
+                gpu_index=args.gpu,
+                mem_limit_mb=mem_mb,
+                name=args.name,
+                gpu_total_mb=args.gpu_total_mb,
+                sm_limit_pct=sm_pct,
+            )
         elif args.slice_action == "list":
             res = {"slices": mgr.list_slices(active_only=args.active)}
         elif args.slice_action == "stop":
             res = mgr.stop(args.slice_id)
         else:
+            mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+            sm_pct = parse_sm_pct(getattr(args, "sm", None))
             cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
-            return mgr.run_in_slice(gpu_index=args.gpu, mem_limit_mb=parse_mem_mb(args.mem), command=cmd, gpu_total_mb=args.gpu_total_mb)
+            return mgr.run_in_slice(
+                gpu_index=args.gpu,
+                mem_limit_mb=mem_mb,
+                command=cmd,
+                gpu_total_mb=args.gpu_total_mb,
+                sm_limit_pct=sm_pct,
+                name=getattr(args, "name", ""),
+            )
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "connect":
+    if effective_cmd == "connect":
         from .extension import prepare_connect
         res = prepare_connect(state, enrollment_token=args.token, platform_url=args.platform_url, share_idle=args.share_idle)
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "login":
+    if effective_cmd == "login":
         from .platform_jobs import PlatformClient
         res = PlatformClient(state).login(api_key=args.api_key, api_url=args.api_url, namespace=args.namespace)
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "submit":
+    if effective_cmd == "submit":
         from .platform_jobs import PlatformClient
         cmd = args.job_cmd[1:] if args.job_cmd[:1] == ["--"] else args.job_cmd
         res = PlatformClient(state).submit_job(
@@ -517,11 +790,11 @@ def _run_cli_command(args, state: Path) -> int:
         )
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "jobs":
+    if effective_cmd == "jobs":
         from .platform_jobs import PlatformClient
         print(json.dumps(PlatformClient(state).list_jobs(), indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "share":
+    if effective_cmd == "share":
         from .platform_jobs import PlatformClient
         client = PlatformClient(state)
         if args.share_action == "on":
@@ -532,7 +805,7 @@ def _run_cli_command(args, state: Path) -> int:
             res = client.share_status()
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    if args.command == "license":
+    if effective_cmd == "license":
         from .license import DEFAULT_SYSTEM_LICENSE_PATH, activate_enterprise_license, resolve_entitlement, verify_enterprise_license
         from .simple import _basic_gpu_summary
         if args.license_action == "status":
@@ -547,23 +820,25 @@ def _run_cli_command(args, state: Path) -> int:
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
     bridge_token = token_file(args.bridge_token_file) if getattr(args, "bridge_token_file", None) else None
-    if args.command == "serve" and (bridge_token or args.allocation_authority == "standalone") and os.geteuid() != 0:
+    if effective_cmd == "serve" and (bridge_token or args.allocation_authority == "standalone") and os.geteuid() != 0:
         raise Error("bridge_owner_required", "production allocation/bridge listeners must run as root", 403)
     service = Service(Store(state / "authority.sqlite3"),
                       NvidiaDockerBackend(allocation_authority=args.allocation_authority, enable_trusted_mps=args.enable_trusted_mps),
                       bridge_enabled=bridge_token is not None or
-                          args.command == "connection" and args.connection_action == "disconnect")
+                          effective_cmd == "connection" and args.connection_action == "disconnect")
     request_key = getattr(args, "request_key", None) or str(uuid.uuid4())
-    if args.command in {"inventory", "status", "reconcile"}:
-        result = getattr(service, args.command.replace("-", "_"))()
-    elif args.command == "mig":
-        from .simple import mig_reset, mig_split
-        if args.mig_action == "split":
+    if effective_cmd in {"inventory", "status", "reconcile"}:
+        result = getattr(service, effective_cmd.replace("-", "_"))()
+    elif effective_cmd == "mig":
+        from .simple import mig_list, mig_reset, mig_split
+        if args.mig_action == "list":
+            result = mig_list(service, gpu_selector=args.gpu)
+        elif args.mig_action == "split":
             profiles = [p.strip() for p in args.profiles.split(",") if p.strip()]
             result = mig_split(service, gpu_selector=args.gpu, profiles=profiles)
         else:
             result = mig_reset(service, gpu_selector=args.gpu)
-    elif args.command == "train":
+    elif effective_cmd == "train":
         from .simple import run_local_train
         targs = tuple(args.train_args[1:] if args.train_args[:1] == ["--"] else args.train_args)
         result = run_local_train(
@@ -577,7 +852,7 @@ def _run_cli_command(args, state: Path) -> int:
             arguments=targs,
             ttl_seconds=args.ttl,
         )
-    elif args.command == "serve-model":
+    elif effective_cmd == "serve-model":
         from .simple import run_local_serve
         result = run_local_serve(
             service,
@@ -590,24 +865,24 @@ def _run_cli_command(args, state: Path) -> int:
             max_model_length=args.max_model_len,
             ttl_seconds=args.ttl,
         )
-    elif args.command == "reserve":
+    elif effective_cmd == "reserve":
         host_resources = None
-        if any(v is not None for v in (args.cpu_millis,args.memory_bytes,args.scratch_bytes)):
-            if any(v is None for v in (args.cpu_millis,args.memory_bytes,args.scratch_bytes)):
+        if any(v is not None for v in (args.cpu_millis, args.memory_bytes, args.scratch_bytes)):
+            if any(v is None for v in (args.cpu_millis, args.memory_bytes, args.scratch_bytes)):
                 raise Error("invalid_request", "host budget requires CPU, memory and scratch values together", 400)
-            host_resources = {"cpu_millis":args.cpu_millis,"memory_bytes":args.memory_bytes,"scratch_bytes":args.scratch_bytes}
+            host_resources = {"cpu_millis": args.cpu_millis, "memory_bytes": args.memory_bytes, "scratch_bytes": args.scratch_bytes}
         result = service.reserve(resources=args.resource, mode=args.mode,
                                  expires_at=time.time() + args.ttl_seconds, request_key=request_key,
                                  required_privacy=args.required_privacy, host_resources=host_resources)
-    elif args.command == "start":
+    elif effective_cmd == "start":
         workload = json.load(sys.stdin) if args.workload == "-" else json.loads(Path(args.workload).read_text())
         result = service.start(args.lease_id, generation=args.generation, request_key=request_key, workload=workload)
-    elif args.command == "configure":
+    elif effective_cmd == "configure":
         result = service.configure(args.lease_id, generation=args.generation, request_key=request_key,
                                    plan=json.loads(Path(args.plan).read_text()))
-    elif args.command in {"drain", "release", "recover", "adopt-partitions"}:
-        result = getattr(service, args.command.replace("-", "_"))(args.lease_id, generation=args.generation, request_key=request_key)
-    elif args.command == "native-return":
+    elif effective_cmd in {"drain", "release", "recover", "adopt-partitions"}:
+        result = getattr(service, effective_cmd.replace("-", "_"))(args.lease_id, generation=args.generation, request_key=request_key)
+    elif effective_cmd == "native-return":
         if args.allocation_authority != "standalone":
             raise Error("observe_only", "native return requires standalone allocation authority", 403)
         from .handback import Handback
@@ -615,10 +890,10 @@ def _run_cli_command(args, state: Path) -> int:
                                              request_key=request_key, api_key_name=args.api_key_name, recover=args.recover,
                                              recovery_token_file=args.recovery_token_file,
                                              recovery_api_key_name=args.recovery_api_key_name)
-    elif args.command == "native-handoff":
+    elif effective_cmd == "native-handoff":
         result = service.native_handoff(args.lease_id, generation=args.generation, request_key=request_key,
                                         provisioner_reference=args.provisioner_reference)
-    elif args.command == "connection":
+    elif effective_cmd == "connection":
         from .connection import Connection
         connection = Connection(service, state)
         parameters = {}
@@ -706,7 +981,27 @@ def _run_cli_command(args, state: Path) -> int:
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    root = parser()
+    effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if not effective_argv or effective_argv in (["--help"], ["-h"]):
+        root.print_help()
+        return 0
+    args = root.parse_args(argv)
+    if args.command == "daemon":
+        daemon_cmd = list(args.daemon_args)
+        if daemon_cmd[:1] == ["--"]:
+            daemon_cmd = daemon_cmd[1:]
+        if not daemon_cmd or daemon_cmd in (["--help"], ["-h"]):
+            print(_format_daemon_directory(), end="")
+            return 0
+        if daemon_cmd[0] == "daemon":
+            print(json.dumps({"error": {"code": "invalid_request", "message": "nested daemon command is not valid"}}), file=sys.stderr)
+            return 1
+        forwarded = ["--state-dir", args.state_dir, "--allocation-authority", args.allocation_authority]
+        if args.enable_trusted_mps:
+            forwarded.append("--enable-trusted-mps")
+        forwarded.extend(daemon_cmd)
+        args = root.parse_args(forwarded)
     raw_state = Path(os.path.abspath(os.path.expanduser(args.state_dir)))
     state = raw_state if raw_state.is_symlink() else (raw_state.parent.resolve() / raw_state.name)
     cmd_name = _telemetry_command_name(args)

@@ -37,6 +37,7 @@ typedef unsigned long long CUdeviceptr;
 typedef unsigned long long CUmemHandle;
 typedef unsigned long long cuuint64_t;
 typedef void *CUstream;
+typedef void *CUfunction;
 typedef void *CUcontext;
 typedef void *CUpool;
 typedef void *CUarr;
@@ -167,6 +168,11 @@ enum {
 static uint64_t limit_b, reserve_b;
 static uint64_t dev_limit_b[MAXDEV];
 static int log_lvl;
+static int sm_limit_pct;
+static uint64_t sm_active_ns;
+static uint64_t sm_window_start_ns;
+static uint32_t sm_launches;
+static pthread_mutex_t sm_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t used_b[MAXDEV];
 
 static inline uint64_t limit_for(int dev) {
@@ -278,6 +284,10 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
     X(cuMemGetInfo_v2, "cuMemGetInfo", 3020, ANY_STREAM_MODE)                                                        \
     X(cuDeviceTotalMem, "cuDeviceTotalMem", 0, ANY_STREAM_MODE)                                                      \
     X(cuDeviceTotalMem_v2, "cuDeviceTotalMem", 3020, ANY_STREAM_MODE)                                                \
+    X(cuLaunchKernel, "cuLaunchKernel", 0, 0)                                                                        \
+    X(cuLaunchKernel_ptsz, "cuLaunchKernel", 0, 1)                                                                   \
+    X(cuLaunchCooperativeKernel, "cuLaunchCooperativeKernel", 0, 0)                                                  \
+    X(cuLaunchCooperativeKernel_ptsz, "cuLaunchCooperativeKernel", 0, 1)                                             \
     X(cuGetProcAddress, "cuGetProcAddress", 0, ANY_STREAM_MODE)                                                      \
     X(cuGetProcAddress_v2, "cuGetProcAddress", 11030, ANY_STREAM_MODE)                                               \
     X(nvmlDeviceGetMemoryInfo, "", 0, ANY_STREAM_MODE)                                                               \
@@ -296,6 +306,8 @@ enum {
     F_cuMemGetAllocationPropertiesFromHandle,
     F_cuMemGetAddressRange_v2,
     F_cuMemGetAddressRange,
+    F_cuStreamSynchronize,
+    F_cuStreamSynchronize_ptsz,
     F_nvmlDeviceGetIndex,
     F_N
 };
@@ -371,6 +383,23 @@ static uint64_t parse_mb(const char *s) {
     while (is_ascii_space((unsigned char)*end)) end++;
     if (*end != '\0') return 0;
     return scale_bytes(v, 1ULL << 20);
+}
+
+static int parse_pct_1_100(const char *s) {
+    if (!s) return 0;
+    const char *p = s;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (*p < '0' || *p > '9') return 0;
+    int val = 0;
+    while (*p >= '0' && *p <= '9') {
+        val = val * 10 + (*p - '0');
+        if (val > 100) return 0;
+        p++;
+    }
+    if (*p == '%') p++;
+    while (is_ascii_space((unsigned char)*p)) p++;
+    if (*p != '\0') return 0;
+    return (val >= 1 && val <= 100) ? val : 0;
 }
 
 #if defined(__linux__)
@@ -2413,6 +2442,134 @@ VIS nvmlReturn_t nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t d, nvmlMemory_v2_t *m) 
     return r;
 }
 
+/* SM compute duty-cycle limiter (VGPU_SM_LIMIT / VGPU_COMPUTE_PCT / CUDA_DEVICE_SM_LIMIT) */
+typedef CUresult (*launch_kernel_fn)(CUfunction, unsigned int, unsigned int, unsigned int,
+                                     unsigned int, unsigned int, unsigned int,
+                                     unsigned int, CUstream, void **, void **);
+typedef CUresult (*launch_coop_fn)(CUfunction, unsigned int, unsigned int, unsigned int,
+                                   unsigned int, unsigned int, unsigned int,
+                                   unsigned int, CUstream, void **);
+typedef CUresult (*stream_sync_fn)(CUstream);
+
+static uint64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static void sleep_ns_bounded(uint64_t ns) {
+    if (ns == 0) return;
+    struct timespec req, rem;
+    req.tv_sec = (time_t)(ns / 1000000000ULL);
+    req.tv_nsec = (long)(ns % 1000000000ULL);
+    while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+        req = rem;
+    }
+}
+
+static void sm_throttle_account(CUstream stream, int is_ptsz, uint64_t t0, int pct) {
+    int sync_idx = is_ptsz ? F_cuStreamSynchronize_ptsz : F_cuStreamSynchronize;
+    stream_sync_fn sync_fn = (stream_sync_fn)real(sync_idx);
+    if (!sync_fn && is_ptsz) sync_fn = (stream_sync_fn)real(F_cuStreamSynchronize);
+
+    uint64_t now = monotonic_ns();
+    int do_sync = 0;
+    if (sync_fn) {
+        pthread_mutex_lock(&sm_mu);
+        if (sm_window_start_ns == 0) sm_window_start_ns = t0;
+        uint32_t launches = ++sm_launches;
+        uint64_t win_ns = (now > sm_window_start_ns) ? (now - sm_window_start_ns) : 0;
+        if (launches >= 8 || win_ns >= 500000ULL) {
+            do_sync = 1;
+            sm_launches = 0;
+            sm_window_start_ns = 0;
+        }
+        pthread_mutex_unlock(&sm_mu);
+    }
+
+    uint64_t t1 = now;
+    if (do_sync) {
+        (void)sync_fn(stream);
+        t1 = monotonic_ns();
+    }
+
+    uint64_t dt = (t1 > t0) ? (t1 - t0) : 0;
+    uint64_t sleep_ns = 0;
+    pthread_mutex_lock(&sm_mu);
+    sm_active_ns = add_u64_sat(sm_active_ns, dt);
+    if (sm_active_ns >= 200000ULL) {
+        uint64_t active = sm_active_ns > (UINT64_MAX / 100ULL) ? (UINT64_MAX / 100ULL) : sm_active_ns;
+        sleep_ns = (active * (uint64_t)(100 - pct)) / (uint64_t)pct;
+        if (sleep_ns > 25000000ULL) sleep_ns = 25000000ULL;
+        sm_active_ns = 0;
+        sm_launches = 0;
+        sm_window_start_ns = 0;
+    }
+    pthread_mutex_unlock(&sm_mu);
+
+    if (sleep_ns > 0) sleep_ns_bounded(sleep_ns);
+}
+
+static CUresult launch_kernel_common(int idx, int is_ptsz, CUfunction fn,
+                                     unsigned int gx, unsigned int gy, unsigned int gz,
+                                     unsigned int bx, unsigned int by, unsigned int bz,
+                                     unsigned int shmem, CUstream stream,
+                                     void **params, void **extra) {
+    init();
+    launch_kernel_fn f = (launch_kernel_fn)real(idx);
+    if (!f) return CUDA_ERROR_NOT_INITIALIZED;
+    int pct = sm_limit_pct;
+    if (__builtin_expect(pct <= 0 || pct >= 100, 1))
+        return f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+    uint64_t t0 = monotonic_ns();
+    CUresult r = f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+    if (r != CUDA_SUCCESS) return r;
+    sm_throttle_account(stream, is_ptsz, t0, pct);
+    return r;
+}
+
+static CUresult launch_coop_common(int idx, int is_ptsz, CUfunction fn,
+                                   unsigned int gx, unsigned int gy, unsigned int gz,
+                                   unsigned int bx, unsigned int by, unsigned int bz,
+                                   unsigned int shmem, CUstream stream,
+                                   void **params) {
+    init();
+    launch_coop_fn f = (launch_coop_fn)real(idx);
+    if (!f) return CUDA_ERROR_NOT_INITIALIZED;
+    int pct = sm_limit_pct;
+    if (__builtin_expect(pct <= 0 || pct >= 100, 1))
+        return f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+    uint64_t t0 = monotonic_ns();
+    CUresult r = f(fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+    if (r != CUDA_SUCCESS) return r;
+    sm_throttle_account(stream, is_ptsz, t0, pct);
+    return r;
+}
+
+VIS CUresult cuLaunchKernel(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                            unsigned int bx, unsigned int by, unsigned int bz,
+                            unsigned int shmem, CUstream stream, void **params, void **extra) {
+    return launch_kernel_common(F_cuLaunchKernel, 0, fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+}
+
+VIS CUresult cuLaunchKernel_ptsz(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                 unsigned int bx, unsigned int by, unsigned int bz,
+                                 unsigned int shmem, CUstream stream, void **params, void **extra) {
+    return launch_kernel_common(F_cuLaunchKernel_ptsz, 1, fn, gx, gy, gz, bx, by, bz, shmem, stream, params, extra);
+}
+
+VIS CUresult cuLaunchCooperativeKernel(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                       unsigned int bx, unsigned int by, unsigned int bz,
+                                       unsigned int shmem, CUstream stream, void **params) {
+    return launch_coop_common(F_cuLaunchCooperativeKernel, 0, fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+}
+
+VIS CUresult cuLaunchCooperativeKernel_ptsz(CUfunction fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                                            unsigned int bx, unsigned int by, unsigned int bz,
+                                            unsigned int shmem, CUstream stream, void **params) {
+    return launch_coop_common(F_cuLaunchCooperativeKernel_ptsz, 1, fn, gx, gy, gz, bx, by, bz, shmem, stream, params);
+}
+
 /* 3-Door Interposition: cuGetProcAddress + RTLD_NEXT-hardened dlsym & dlvsym */
 static CUresult swap_proc(const char *sym, void **pfn, int ver, cuuint64_t flags, CUresult r) {
     if (r != CUDA_SUCCESS || !pfn || !*pfn || is_hook(*pfn)) return r;
@@ -2654,9 +2811,11 @@ static void free_heap_table_nodes(struct ent **tbl) {
 static void atfork_prepare(void) {
     pthread_mutex_lock(&shr_mu);
     pthread_mutex_lock(&mu);
+    pthread_mutex_lock(&sm_mu);
 }
 
 static void atfork_parent(void) {
+    pthread_mutex_unlock(&sm_mu);
     pthread_mutex_unlock(&mu);
     pthread_mutex_unlock(&shr_mu);
 }
@@ -2697,7 +2856,11 @@ static void atfork_child(void) {
     vmm_seq = 0;
     tls_cur_ctx = 0;
     tls_ctx_sp = 0;
+    sm_active_ns = 0;
+    sm_window_start_ns = 0;
+    sm_launches = 0;
 
+    pthread_mutex_unlock(&sm_mu);
     pthread_mutex_unlock(&mu);
     pthread_mutex_unlock(&shr_mu);
 
@@ -2742,6 +2905,8 @@ static struct fn F[F_N] = {
     [F_cuMemGetAllocationPropertiesFromHandle] = {"cuMemGetAllocationPropertiesFromHandle", "", 0, 0, NULL, NULL},
     [F_cuMemGetAddressRange_v2] = {"cuMemGetAddressRange_v2", "", 0, 0, NULL, NULL},
     [F_cuMemGetAddressRange] = {"cuMemGetAddressRange", "", 0, 0, NULL, NULL},
+    [F_cuStreamSynchronize] = {"cuStreamSynchronize", "", 0, 0, NULL, NULL},
+    [F_cuStreamSynchronize_ptsz] = {"cuStreamSynchronize_ptsz", "", 0, 0, NULL, NULL},
     [F_nvmlDeviceGetIndex] = {"nvmlDeviceGetIndex", "", 0, 0, NULL, NULL},
 };
 
@@ -2759,6 +2924,9 @@ static void real_init(void) {
         if (dl) dev_limit_b[d] = dl;
     }
     reserve_b = parse_size(getenv("VGPU_RESERVE"));
+    sm_limit_pct = parse_pct_1_100(getenv("VGPU_SM_LIMIT"));
+    if (!sm_limit_pct) sm_limit_pct = parse_pct_1_100(getenv("VGPU_COMPUTE_PCT"));
+    if (!sm_limit_pct) sm_limit_pct = parse_pct_1_100(getenv("CUDA_DEVICE_SM_LIMIT"));
     const char *sh = getenv("VGPU_SHARED");
     if (!sh || !*sh) sh = getenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
     if (sh && *sh && strcmp(sh, "none") && strcmp(sh, "0")) {
@@ -2770,11 +2938,18 @@ static void real_init(void) {
     for (int d = 0; d < MAXDEV; d++)
         if (dev_limit_b[d])
             vlog(1, "open-vgpu device %d cap %llu MiB", d, (unsigned long long)(dev_limit_b[d] >> 20));
+    if (sm_limit_pct > 0 && sm_limit_pct < 100)
+        vlog(1, "open-vgpu sm duty-cycle cap %d%%", sm_limit_pct);
 }
 
 VIS uint64_t openvgpu_limit_for_device(int dev) {
     init();
     return limit_for(dev);
+}
+
+VIS int openvgpu_sm_limit_pct(void) {
+    init();
+    return sm_limit_pct;
 }
 
 VIS int openvgpu_bind_real_for_test(const char *sym, void *fn) {

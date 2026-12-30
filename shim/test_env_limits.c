@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -86,6 +87,9 @@ static void clear_env_vars(void) {
     unsetenv("VGPU_RESERVE");
     unsetenv("VGPU_SHARED");
     unsetenv("CUDA_DEVICE_MEMORY_SHARED_CACHE");
+    unsetenv("VGPU_SM_LIMIT");
+    unsetenv("VGPU_COMPUTE_PCT");
+    unsetenv("CUDA_DEVICE_SM_LIMIT");
     unsetenv("VGPU_LOG");
     for (int d = 0; d <= MAXDEV; d++) {
         char k[40];
@@ -345,6 +349,222 @@ static int case_thread_safety(limit_fn_t fn, void *ctx) {
     return failed;
 }
 
+/* h) SM compute percentage parser, precedence, and duty-cycle kernel launch throttling */
+typedef int (*sm_pct_fn_t)(void);
+typedef int (*bind_real_fn_t)(const char *, void *);
+typedef int (*launch_kernel_fn_t)(void *, unsigned int, unsigned int, unsigned int,
+                                  unsigned int, unsigned int, unsigned int,
+                                  unsigned int, void *, void **, void **);
+typedef int (*getproc_fn_t)(const char *, void **, int, unsigned long long);
+
+#define PTDS_FLAG_TEST (1ULL << 1)
+
+static uint64_t test_mono_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static void test_sleep_ns(uint64_t ns) {
+    struct timespec req, rem;
+    req.tv_sec = (time_t)(ns / 1000000000ULL);
+    req.tv_nsec = (long)(ns % 1000000000ULL);
+    while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+        req = rem;
+    }
+}
+
+static int g_fake_launch_calls = 0;
+static uint64_t g_fake_launch_sleep_ns = 0;
+static uint64_t g_fake_work_accum_ns = 0;
+static int g_fake_sync_calls = 0;
+static uint64_t g_fake_sync_sleep_ns = 0;
+
+static int fake_cuLaunchKernel(void *fn, unsigned int gx, unsigned int gy, unsigned int gz,
+                               unsigned int bx, unsigned int by, unsigned int bz,
+                               unsigned int shmem, void *stream, void **params, void **extra) {
+    (void)fn; (void)gx; (void)gy; (void)gz;
+    (void)bx; (void)by; (void)bz; (void)shmem;
+    (void)stream; (void)params; (void)extra;
+    g_fake_launch_calls++;
+    if (g_fake_launch_sleep_ns > 0) {
+        uint64_t w0 = test_mono_ns();
+        test_sleep_ns(g_fake_launch_sleep_ns);
+        uint64_t w1 = test_mono_ns();
+        if (w1 > w0) g_fake_work_accum_ns += (w1 - w0);
+    }
+    return 0;
+}
+
+static int fake_cuStreamSynchronize(void *stream) {
+    (void)stream;
+    g_fake_sync_calls++;
+    if (g_fake_sync_sleep_ns > 0) {
+        uint64_t w0 = test_mono_ns();
+        test_sleep_ns(g_fake_sync_sleep_ns);
+        uint64_t w1 = test_mono_ns();
+        if (w1 > w0) g_fake_work_accum_ns += (w1 - w0);
+    }
+    return 0;
+}
+
+static int fake_cuGetProcAddress(const char *sym, void **pfn, int ver, unsigned long long flags) {
+    (void)ver;
+    (void)flags;
+    if (!pfn) return 0;
+    void *out = NULL;
+    if (sym && (!strcmp(sym, "cuLaunchKernel") || !strcmp(sym, "cuLaunchKernel_ptsz"))) {
+        launch_kernel_fn_t f = fake_cuLaunchKernel;
+        memcpy(&out, &f, sizeof out);
+    }
+    *pfn = out;
+    return 0;
+}
+
+static int load_test_sym(void *h, const char *name, void *out, size_t sz) {
+    dlerror();
+    void *s = dlsym(h, name);
+    const char *err = dlerror();
+    if (!s || err) {
+        fprintf(stderr, "  dlsym(%s) failed: %s\n", name, err ? err : "NULL");
+        return -1;
+    }
+    memcpy(out, &s, sz);
+    return 0;
+}
+
+static int case_sm_pct_expect(limit_fn_t fn, void *ctx) {
+    (void)fn;
+    int expected = *(const int *)ctx;
+    void *h = dlopen(g_so_path, RTLD_NOW | RTLD_NOLOAD);
+    if (!h) h = dlopen(g_so_path, RTLD_NOW | RTLD_LOCAL);
+    if (!h) return 1;
+    sm_pct_fn_t sm_fn = NULL;
+    if (load_test_sym(h, "openvgpu_sm_limit_pct", &sm_fn, sizeof sm_fn) != 0) return 1;
+    int got = sm_fn();
+    if (got != expected) {
+        fprintf(stderr, "  openvgpu_sm_limit_pct: got=%d expected=%d\n", got, expected);
+        return 1;
+    }
+    return 0;
+}
+
+struct sm_throttle_cfg {
+    int expected_pct;
+    int expect_throttled;
+    int test_async_sync;
+};
+
+static int case_sm_launch_throttle(limit_fn_t fn, void *ctx) {
+    (void)fn;
+    const struct sm_throttle_cfg *cfg = (const struct sm_throttle_cfg *)ctx;
+    void *h = dlopen(g_so_path, RTLD_NOW | RTLD_NOLOAD);
+    if (!h) h = dlopen(g_so_path, RTLD_NOW | RTLD_LOCAL);
+    if (!h) return 1;
+
+    sm_pct_fn_t sm_fn = NULL;
+    bind_real_fn_t bind_real = NULL;
+    launch_kernel_fn_t launch_hook = NULL;
+    launch_kernel_fn_t launch_ptsz_hook = NULL;
+    getproc_fn_t getproc = NULL;
+    if (load_test_sym(h, "openvgpu_sm_limit_pct", &sm_fn, sizeof sm_fn) != 0 ||
+        load_test_sym(h, "openvgpu_bind_real_for_test", &bind_real, sizeof bind_real) != 0 ||
+        load_test_sym(h, "cuLaunchKernel", &launch_hook, sizeof launch_hook) != 0 ||
+        load_test_sym(h, "cuLaunchKernel_ptsz", &launch_ptsz_hook, sizeof launch_ptsz_hook) != 0 ||
+        load_test_sym(h, "cuGetProcAddress", &getproc, sizeof getproc) != 0) {
+        return 1;
+    }
+    if (sm_fn() != cfg->expected_pct) {
+        fprintf(stderr, "  unexpected sm_limit_pct: got=%d expected=%d\n", sm_fn(), cfg->expected_pct);
+        return 1;
+    }
+
+    void *raw_launch = NULL, *raw_getproc = NULL;
+    launch_kernel_fn_t fl = fake_cuLaunchKernel;
+    getproc_fn_t fg = fake_cuGetProcAddress;
+    memcpy(&raw_launch, &fl, sizeof raw_launch);
+    memcpy(&raw_getproc, &fg, sizeof raw_getproc);
+    if (!bind_real("cuLaunchKernel", raw_launch) ||
+        !bind_real("cuLaunchKernel_ptsz", raw_launch) ||
+        !bind_real("cuGetProcAddress", raw_getproc)) {
+        fprintf(stderr, "  openvgpu_bind_real_for_test failed\n");
+        return 1;
+    }
+
+    /* Verify Door 3: cuGetProcAddress returns shim hooks for default and PTDS stream modes */
+    void *resolved_default = NULL, *resolved_ptsz = NULL;
+    void *exp_default = NULL, *exp_ptsz = NULL;
+    memcpy(&exp_default, &launch_hook, sizeof exp_default);
+    memcpy(&exp_ptsz, &launch_ptsz_hook, sizeof exp_ptsz);
+    if (getproc("cuLaunchKernel", &resolved_default, 12000, 0) != 0 || resolved_default != exp_default) {
+        fprintf(stderr, "  cuGetProcAddress(cuLaunchKernel, 0) did not return shim hook\n");
+        return 1;
+    }
+    if (getproc("cuLaunchKernel", &resolved_ptsz, 12000, PTDS_FLAG_TEST) != 0 || resolved_ptsz != exp_ptsz) {
+        fprintf(stderr, "  cuGetProcAddress(cuLaunchKernel, PTDS) did not return shim _ptsz hook\n");
+        return 1;
+    }
+
+    if (cfg->test_async_sync) {
+        int (*fs)(void *) = fake_cuStreamSynchronize;
+        void *raw_sync = NULL;
+        memcpy(&raw_sync, &fs, sizeof raw_sync);
+        if (!bind_real("cuStreamSynchronize", raw_sync)) return 1;
+        g_fake_launch_calls = 0;
+        g_fake_sync_calls = 0;
+        g_fake_launch_sleep_ns = 0;
+        g_fake_sync_sleep_ns = 4000000ULL;
+        g_fake_work_accum_ns = 0;
+        uint64_t t0 = test_mono_ns();
+        for (int i = 0; i < 8; i++) {
+            if (launch_hook((void *)0x1, 1, 1, 1, 32, 1, 1, 0, NULL, NULL, NULL) != 0) return 1;
+            if (i < 7 && g_fake_sync_calls != 0) {
+                fprintf(stderr, "  premature cuStreamSynchronize on launch %d\n", i + 1);
+                return 1;
+            }
+        }
+        uint64_t elapsed = test_mono_ns() - t0;
+        if (g_fake_launch_calls != 8 || g_fake_sync_calls != 1 || elapsed < 7000000ULL) {
+            fprintf(stderr, "  async sync batching failed: launches=%d syncs=%d elapsed_ns=%llu\n",
+                    g_fake_launch_calls, g_fake_sync_calls, (unsigned long long)elapsed);
+            return 1;
+        }
+        return 0;
+    }
+
+    /* 5 launches x 2 ms fake work = 10 ms active GPU work */
+    g_fake_launch_calls = 0;
+    g_fake_launch_sleep_ns = 2000000ULL;
+    g_fake_work_accum_ns = 0;
+    launch_kernel_fn_t via_getproc = NULL;
+    memcpy(&via_getproc, &resolved_default, sizeof via_getproc);
+
+    uint64_t t0 = test_mono_ns();
+    for (int i = 0; i < 5; i++) {
+        if (via_getproc((void *)0x1, 1, 1, 1, 64, 1, 1, 0, NULL, NULL, NULL) != 0) return 1;
+    }
+    uint64_t total_ns = test_mono_ns() - t0;
+    if (g_fake_launch_calls != 5) {
+        fprintf(stderr, "  expected 5 launch calls, got %d\n", g_fake_launch_calls);
+        return 1;
+    }
+    uint64_t extra_ns = (total_ns > g_fake_work_accum_ns) ? (total_ns - g_fake_work_accum_ns) : 0;
+    if (cfg->expect_throttled) {
+        if (total_ns < 16000000ULL || extra_ns < 6000000ULL) {
+            fprintf(stderr, "  expected >=16ms total with 50%% duty cycle, got total=%lluns work=%lluns\n",
+                    (unsigned long long)total_ns, (unsigned long long)g_fake_work_accum_ns);
+            return 1;
+        }
+    } else {
+        if (extra_ns >= 5000000ULL) {
+            fprintf(stderr, "  expected zero throttle sleep at pct=%d, got extra=%lluns\n",
+                    cfg->expected_pct, (unsigned long long)extra_ns);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0] != '\0') {
         g_so_path = argv[1];
@@ -575,6 +795,76 @@ int main(int argc, char **argv) {
             {NULL, NULL},
         };
         run_case("thread_safety_8_pthreads", envs, case_thread_safety);
+    }
+
+    /* h) SM compute limit precedence, parsing, and cuLaunchKernel duty-cycle pacing */
+    {
+        int exp50 = 50, exp35 = 35, exp25 = 25, exp100 = 100, exp0 = 0;
+
+        /* Precedence: VGPU_SM_LIMIT > VGPU_COMPUTE_PCT > CUDA_DEVICE_SM_LIMIT */
+        const struct kv sm_p1[] = {
+            {"VGPU_SM_LIMIT", "50"},
+            {"VGPU_COMPUTE_PCT", "35"},
+            {"CUDA_DEVICE_SM_LIMIT", "25"},
+            {NULL, NULL},
+        };
+        run_case_ctx("sm_precedence_vgpu_sm_limit", sm_p1, case_sm_pct_expect, &exp50);
+
+        const struct kv sm_p2[] = {
+            {"VGPU_COMPUTE_PCT", " 35% "},
+            {"CUDA_DEVICE_SM_LIMIT", "25"},
+            {NULL, NULL},
+        };
+        run_case_ctx("sm_precedence_vgpu_compute_pct_ws_pct", sm_p2, case_sm_pct_expect, &exp35);
+
+        const struct kv sm_p3[] = {
+            {"CUDA_DEVICE_SM_LIMIT", "\t25%\n"},
+            {NULL, NULL},
+        };
+        run_case_ctx("sm_precedence_cuda_device_sm_limit", sm_p3, case_sm_pct_expect, &exp25);
+
+        const struct kv sm_p100[] = {
+            {"VGPU_SM_LIMIT", "100%"},
+            {"VGPU_COMPUTE_PCT", "40"},
+            {NULL, NULL},
+        };
+        run_case_ctx("sm_explicit_100_overrides_lower_env", sm_p100, case_sm_pct_expect, &exp100);
+
+        const char *bad_sm_vals[] = {
+            "", "   ", "0", "0%", "101", "101%", "-5", "50.5", "50.5%", "abc", "50% extra", "50 %", "99999999",
+        };
+        for (size_t i = 0; i < sizeof bad_sm_vals / sizeof bad_sm_vals[0]; i++) {
+            char label[64];
+            snprintf(label, sizeof label, "sm_invalid_rejected_%zu", i);
+            const struct kv bad_only[] = {
+                {"VGPU_SM_LIMIT", bad_sm_vals[i]},
+                {NULL, NULL},
+            };
+            run_case_ctx(label, bad_only, case_sm_pct_expect, &exp0);
+
+            snprintf(label, sizeof label, "sm_invalid_fallback_%zu", i);
+            const struct kv bad_fb[] = {
+                {"VGPU_SM_LIMIT", bad_sm_vals[i]},
+                {"CUDA_DEVICE_SM_LIMIT", "25%"},
+                {NULL, NULL},
+            };
+            run_case_ctx(label, bad_fb, case_sm_pct_expect, &exp25);
+        }
+
+        /* Duty-cycle throttling: 5 x 2 ms = 10 ms work -> >= 16 ms at 50%, unthrottled at 100% or unset */
+        const struct kv throttle_50[] = {{"VGPU_SM_LIMIT", "50"}, {NULL, NULL}};
+        struct sm_throttle_cfg cfg_50 = {50, 1, 0};
+        run_case_ctx("sm_launch_throttle_50pct", throttle_50, case_sm_launch_throttle, &cfg_50);
+
+        const struct kv throttle_100[] = {{"VGPU_SM_LIMIT", "100"}, {NULL, NULL}};
+        struct sm_throttle_cfg cfg_100 = {100, 0, 0};
+        run_case_ctx("sm_launch_unthrottled_100pct", throttle_100, case_sm_launch_throttle, &cfg_100);
+
+        struct sm_throttle_cfg cfg_unset = {0, 0, 0};
+        run_case_ctx("sm_launch_unthrottled_unset", NULL, case_sm_launch_throttle, &cfg_unset);
+
+        struct sm_throttle_cfg cfg_async = {50, 1, 1};
+        run_case_ctx("sm_launch_async_stream_sync_batch", throttle_50, case_sm_launch_throttle, &cfg_async);
     }
 
     printf("test_env_limits: %d passed, %d failed\n", g_pass, g_fail);

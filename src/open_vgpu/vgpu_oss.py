@@ -46,6 +46,10 @@ SCRUBBED_SLICE_LIMIT_ENV_VARS = (
     "VGPU_RESERVE",
     "VGPU_MEM_LIMIT_MB",
     "VGPU_MEM_LIMIT",
+    "VGPU_SM_LIMIT",
+    "VGPU_COMPUTE_PCT",
+    "VGPU_COMPUTE_ENFORCE",
+    "CUDA_DEVICE_SM_LIMIT",
     "CUDA_MPS_ACTIVE_THREAD_PERCENTAGE",
     "CUDA_MPS_PINNED_DEVICE_MEM_LIMIT",
 )
@@ -118,14 +122,54 @@ def scrub_slice_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
-def parse_mem_mb(spec: str | int | float) -> int:
+_PCT_MEM_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$")
+_SM_PCT_RE = re.compile(r"^\s*([+-]?[0-9]+)\s*%?\s*$")
+
+
+def parse_sm_pct(spec: str | int | None) -> int | None:
+    if spec is None:
+        return None
+    if isinstance(spec, bool):
+        raise Error("invalid_request", "SM limit must be an integer percentage between 1 and 100", 400)
+    if isinstance(spec, int):
+        if 1 <= spec <= 100:
+            return spec
+        raise Error("invalid_request", f"SM limit must be between 1 and 100, got {spec!r}", 400)
+    if not isinstance(spec, str):
+        raise Error("invalid_request", f"invalid SM percentage: {spec!r}", 400)
+    if not spec.strip():
+        return None
+    m = _SM_PCT_RE.match(spec)
+    if not m:
+        raise Error("invalid_request", f"invalid SM percentage: {spec!r}", 400)
+    val = int(m.group(1), 10)
+    if not (1 <= val <= 100):
+        raise Error("invalid_request", f"SM limit must be between 1 and 100, got {spec!r}", 400)
+    return val
+
+
+def parse_mem_mb(spec: str | int | float, gpu_total_mb: int | None = None, *, gpu_index: int = 0) -> int:
     if isinstance(spec, (int, float)) and not isinstance(spec, bool):
         val = int(spec)
         if val <= 0 or val > MAX_SLICE_MEM_MB:
             raise Error("invalid_request", f"memory limit must be between 1 and {MAX_SLICE_MEM_MB} MiB", 400)
         return val
     if not isinstance(spec, str) or not spec.strip():
-        raise Error("invalid_request", "memory limit must be a size like 12g or 8192m", 400)
+        raise Error("invalid_request", "memory limit must be a size like 12g, 8192m, or 50%", 400)
+    pct_match = _PCT_MEM_RE.match(spec)
+    if pct_match or "%" in spec:
+        if not pct_match:
+            raise Error("invalid_request", f"invalid memory percentage: {spec!r}", 400)
+        pct = float(pct_match.group(1))
+        if pct <= 0.0 or pct > 100.0:
+            raise Error("invalid_request", f"memory percentage must be between 1% and 100%, got {spec!r}", 400)
+        total_mb = gpu_total_mb if gpu_total_mb is not None else OpenVGPUManager.query_gpu_mem_mb(gpu_index)
+        if isinstance(total_mb, bool) or not isinstance(total_mb, int) or total_mb <= 0:
+            raise Error("invalid_request", f"gpu_total_mb must be positive to resolve {spec!r}", 400)
+        mb = int((total_mb * pct) / 100.0)
+        if mb <= 0 or mb > MAX_SLICE_MEM_MB:
+            raise Error("invalid_request", f"memory limit must be between 1 and {MAX_SLICE_MEM_MB} MiB", 400)
+        return mb
     m = _MEM_RE.match(spec)
     if not m:
         raise Error("invalid_request", f"invalid memory size: {spec!r}", 400)
@@ -181,7 +225,7 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
         raise Error("insecure_shim_path", f"refusing symlinked shim path {lib}", 503)
     build_sh = src / "build.sh"
     sources = [p for p in (src / "openvgpu.c", build_sh) if p.is_file()]
-    # A package upgrade replaces the source; a library built from the old one is stale.
+    # A package upgrade replaces the source, so a library built from the old one is stale.
     if lib.is_file() and all(p.stat().st_mtime <= lib.stat().st_mtime for p in sources):
         return lib
     if not build_sh.is_file():
@@ -290,8 +334,17 @@ class OpenVGPUManager:
             if s.get("gpu_index") == gpu_index and s.get("state") in {"reserved", "running"}
         )
 
-    def create(self, *, gpu_index: int, mem_limit_mb: int, name: str = "", gpu_total_mb: int | None = None) -> dict[str, Any]:
+    def create(
+        self,
+        *,
+        gpu_index: int,
+        mem_limit_mb: int,
+        name: str = "",
+        gpu_total_mb: int | None = None,
+        sm_limit_pct: int | None = None,
+    ) -> dict[str, Any]:
         _validate_slice_bounds(gpu_index, mem_limit_mb)
+        resolved_sm = parse_sm_pct(sm_limit_pct)
         total = gpu_total_mb if gpu_total_mb is not None else self.query_gpu_mem_mb(gpu_index)
         with self._locked():
             committed = self.committed_mb(gpu_index)
@@ -307,7 +360,7 @@ class OpenVGPUManager:
             sdir = self.vgpu_dir / sid
             sdir.mkdir(parents=True, exist_ok=True, mode=0o700)
             os.chmod(sdir, 0o700)
-            rec = {
+            rec: dict[str, Any] = {
                 "slice_id": sid,
                 "name": name or sid,
                 "gpu_index": gpu_index,
@@ -317,6 +370,8 @@ class OpenVGPUManager:
                 "state": "reserved",
                 "created_at": time.time(),
             }
+            if resolved_sm is not None:
+                rec["sm_limit_pct"] = resolved_sm
             data = self._load()
             data[sid] = rec
             self._save(data)
@@ -339,18 +394,37 @@ class OpenVGPUManager:
             self._save(data)
             return data[slice_id]
 
-    def run_in_slice(self, *, gpu_index: int, mem_limit_mb: int, command: list[str], gpu_total_mb: int | None = None) -> int:
+    def run_in_slice(
+        self,
+        *,
+        gpu_index: int,
+        mem_limit_mb: int,
+        command: list[str],
+        gpu_total_mb: int | None = None,
+        sm_limit_pct: int | None = None,
+        name: str = "",
+    ) -> int:
         """Run a local command inside a hard-fenced open-vgpu memory slice."""
         _validate_slice_bounds(gpu_index, mem_limit_mb)
+        resolved_sm = parse_sm_pct(sm_limit_pct)
         if not command:
-            raise Error("invalid_request", "provide a command after -- (for example: open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py)", 400)
+            raise Error("invalid_request", "provide a command after -- (for example: open-vgpu run -g 0 -m 12g -- python3 train.py)", 400)
         lib = ensure_open_shim(self.state_dir / "bin")
-        rec = self.create(gpu_index=gpu_index, mem_limit_mb=mem_limit_mb, gpu_total_mb=gpu_total_mb)
+        rec = self.create(
+            gpu_index=gpu_index,
+            mem_limit_mb=mem_limit_mb,
+            name=name,
+            gpu_total_mb=gpu_total_mb,
+            sm_limit_pct=resolved_sm,
+        )
         env = scrub_slice_environment(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
         env["LD_PRELOAD"] = str(lib)
         env["VGPU_MEM_LIMIT_MB"] = str(mem_limit_mb)
         env["VGPU_SHARED"] = rec["shared_path"]
+        if resolved_sm is not None and resolved_sm < 100:
+            env["VGPU_SM_LIMIT"] = str(resolved_sm)
+            env["CUDA_DEVICE_SM_LIMIT"] = str(resolved_sm)
         proc = None
         previous = {}
         try:
