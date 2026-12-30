@@ -1,6 +1,5 @@
 # Multi-stage container image building BOTH zero-CUDA-header libopenvgpu.so AND static open-vgpu-k8s-plugin.
-FROM debian:bullseye-slim AS shim-builder
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev binutils && rm -rf /var/lib/apt/lists/*
+FROM gcc:12-bullseye AS shim-builder
 WORKDIR /src
 COPY shim/ shim/
 RUN sh shim/build.sh /out && \
