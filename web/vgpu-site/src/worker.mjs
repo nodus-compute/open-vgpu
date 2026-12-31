@@ -21,7 +21,10 @@ const FLEET_NODE_SCHEMA = "open_vgpu.fleet.node.v1";
 const MAX_TELEMETRY_BYTES = 32 * 1024;
 const MAX_FLEET_SYNC_BYTES = 256 * 1024;
 const MAX_REGISTER_BYTES = 16 * 1024;
+const MAX_CONTROL_BYTES = 16 * 1024;
 const MAX_NODES_PER_FLEET = 256;
+const MAX_WORKLOADS_PER_FLEET = 256;
+const MAX_EVENTS_PER_FLEET = 100;
 const NODE_ONLINE_WINDOW_SEC = 180;
 const STALE_RETENTION_SEC = 90 * 86400;
 const MODEL_SAMPLE_LIMIT = 10000;
@@ -31,6 +34,16 @@ const DEFAULT_PING_RATE_PER_MIN = 120;
 const DEFAULT_REGISTER_RATE_PER_MIN = 30;
 const RATE_WINDOW_SEC = 60;
 const VIEW_KEY_HMAC_DOMAIN = "open-vgpu.view-key.v1";
+const OPERATOR_KEY_HMAC_DOMAIN = "open-vgpu.operator-key.v1";
+
+const ALLOWED_FLEET_POLICIES = new Set([
+  "binpack",
+  "spread",
+  "hard_cap",
+  "green-context",
+  "vmm-balloon",
+]);
+const ALLOWED_NODE_SCHEDULABLE = new Set(["active", "cordoned", "draining"]);
 
 const ALLOWED_SURFACES = new Set(["cli", "k8s_plugin", "daemon", "ui", "fleet_link"]);
 const ALLOWED_TIERS = new Set(["oss", "fabric_shared", "fabric_enterprise"]);
@@ -240,6 +253,11 @@ async function hmacSha256Hex(secretKey, message) {
 async function deriveViewKey(writeToken) {
   const macHex = await hmacSha256Hex(writeToken, VIEW_KEY_HMAC_DOMAIN);
   return "ovgpu_vk_" + macHex.slice(0, 48);
+}
+
+async function deriveOperatorKey(writeToken) {
+  const macHex = await hmacSha256Hex(writeToken, OPERATOR_KEY_HMAC_DOMAIN);
+  return "ovgpu_op_" + macHex.slice(0, 48);
 }
 
 function timingSafeEqualBytes(a, b) {
@@ -777,16 +795,37 @@ export class OpenVGPUHub {
           name TEXT NOT NULL,
           write_token_sha256 TEXT NOT NULL UNIQUE,
           view_key_sha256 TEXT NOT NULL UNIQUE,
+          operator_key_sha256 TEXT NOT NULL DEFAULT '',
+          default_policy TEXT NOT NULL DEFAULT 'binpack',
           view_key TEXT NOT NULL DEFAULT '',
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )
       `);
 
+      const fleetCols = new Set(
+        sql
+          .exec("PRAGMA table_info(fleets)")
+          .toArray()
+          .map((c) => String(c.name || ""))
+      );
+      if (!fleetCols.has("operator_key_sha256")) {
+        sql.exec("ALTER TABLE fleets ADD COLUMN operator_key_sha256 TEXT NOT NULL DEFAULT ''");
+      }
+      if (!fleetCols.has("default_policy")) {
+        sql.exec("ALTER TABLE fleets ADD COLUMN default_policy TEXT NOT NULL DEFAULT 'binpack'");
+      }
+
       sql.exec(`
         CREATE INDEX IF NOT EXISTS idx_fleets_legacy_plaintext
         ON fleets (fleet_id)
         WHERE view_key != ''
+      `);
+
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_fleets_operator_key
+        ON fleets (operator_key_sha256)
+        WHERE operator_key_sha256 != ''
       `);
 
       sql.exec(`
@@ -799,14 +838,71 @@ export class OpenVGPUHub {
           tier TEXT NOT NULL,
           updated_at INTEGER NOT NULL,
           denials INTEGER NOT NULL DEFAULT 0,
+          schedulable TEXT NOT NULL DEFAULT 'active',
+          label TEXT NOT NULL DEFAULT '',
           gpus_json TEXT NOT NULL,
           PRIMARY KEY (fleet_id, node_id)
         )
       `);
 
+      const nodeCols = new Set(
+        sql
+          .exec("PRAGMA table_info(fleet_nodes)")
+          .toArray()
+          .map((c) => String(c.name || ""))
+      );
+      if (!nodeCols.has("schedulable")) {
+        sql.exec("ALTER TABLE fleet_nodes ADD COLUMN schedulable TEXT NOT NULL DEFAULT 'active'");
+      }
+      if (!nodeCols.has("label")) {
+        sql.exec("ALTER TABLE fleet_nodes ADD COLUMN label TEXT NOT NULL DEFAULT ''");
+      }
+
       sql.exec(`
         CREATE INDEX IF NOT EXISTS idx_fleet_nodes_updated
         ON fleet_nodes (fleet_id, updated_at DESC)
+      `);
+
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS fleet_workloads (
+          fleet_id TEXT NOT NULL,
+          workload_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          owner TEXT NOT NULL DEFAULT 'console/default',
+          node_id TEXT NOT NULL DEFAULT '',
+          gpu_index INTEGER NOT NULL DEFAULT 0,
+          mem_limit_mb INTEGER NOT NULL,
+          compute_pct INTEGER NOT NULL DEFAULT 50,
+          policy TEXT NOT NULL DEFAULT 'hard_cap',
+          command TEXT NOT NULL DEFAULT '',
+          state TEXT NOT NULL DEFAULT 'scheduled',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (fleet_id, workload_id)
+        )
+      `);
+
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_fleet_workloads_fleet
+        ON fleet_workloads (fleet_id, created_at DESC)
+      `);
+
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS fleet_events (
+          event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          fleet_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          severity TEXT NOT NULL DEFAULT 'info',
+          actor TEXT NOT NULL DEFAULT 'system',
+          subject TEXT NOT NULL,
+          detail TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        )
+      `);
+
+      sql.exec(`
+        CREATE INDEX IF NOT EXISTS idx_fleet_events_fleet
+        ON fleet_events (fleet_id, event_id DESC)
       `);
 
       this._schemaReady = true;
@@ -870,10 +966,51 @@ export class OpenVGPUHub {
     const sql = this.ctx.storage.sql;
     const staleCutoff = nowSec - STALE_RETENTION_SEC;
     sql.exec(
+      "DELETE FROM fleet_workloads WHERE fleet_id IN (SELECT fleet_id FROM fleets WHERE updated_at < ?)",
+      staleCutoff
+    );
+    sql.exec(
+      "DELETE FROM fleet_events WHERE fleet_id IN (SELECT fleet_id FROM fleets WHERE updated_at < ?)",
+      staleCutoff
+    );
+    sql.exec(
       "DELETE FROM fleet_nodes WHERE fleet_id IN (SELECT fleet_id FROM fleets WHERE updated_at < ?)",
       staleCutoff
     );
     sql.exec("DELETE FROM fleets WHERE updated_at < ?", staleCutoff);
+  }
+
+  recordFleetEvent(fleetId, kind, severity, actor, subject, detail, nowSec) {
+    const sql = this.ctx.storage.sql;
+    sql.exec(
+      `INSERT INTO fleet_events (fleet_id, kind, severity, actor, subject, detail, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      String(fleetId),
+      cleanString(kind, 64, "fleet.event"),
+      cleanString(severity, 16, "info"),
+      cleanString(actor, 32, "operator"),
+      cleanString(subject, 128, ""),
+      cleanString(detail, 256, ""),
+      Number(nowSec)
+    );
+    const countRow = sql
+      .exec("SELECT COUNT(*) AS cnt FROM fleet_events WHERE fleet_id = ?", String(fleetId))
+      .toArray()[0];
+    const total = Number(countRow?.cnt || 0);
+    if (total > MAX_EVENTS_PER_FLEET) {
+      const excess = total - MAX_EVENTS_PER_FLEET;
+      sql.exec(
+        `DELETE FROM fleet_events
+         WHERE event_id IN (
+           SELECT event_id FROM fleet_events
+           WHERE fleet_id = ?
+           ORDER BY event_id ASC
+           LIMIT ?
+         )`,
+        String(fleetId),
+        excess
+      );
+    }
   }
 
   aggregateTopGpuModels(rows, limit = 12) {
@@ -1337,6 +1474,19 @@ export class OpenVGPUHub {
       return jsonResponse({ ok: false, error: "name must be a string" }, 400);
     }
     const name = cleanString(bodyRes.data.name, 80, "My GPU Fleet") || "My GPU Fleet";
+    let default_policy = "binpack";
+    if (bodyRes.data.default_policy !== undefined) {
+      if (
+        typeof bodyRes.data.default_policy !== "string" ||
+        !ALLOWED_FLEET_POLICIES.has(bodyRes.data.default_policy.trim())
+      ) {
+        return jsonResponse(
+          { ok: false, error: "default_policy must be binpack, spread, hard_cap, green-context, or vmm-balloon" },
+          400
+        );
+      }
+      default_policy = bodyRes.data.default_policy.trim();
+    }
 
     this.ensureSchema();
     this.pruneStaleFleets(nowSec);
@@ -1355,22 +1505,38 @@ export class OpenVGPUHub {
 
     const fleet_id = "flt_" + randomHex(8);
     const write_token = "ovgpu_wt_" + randomHex(24);
-    const view_key = await deriveViewKey(write_token);
+    const [view_key, operator_key] = await Promise.all([
+      deriveViewKey(write_token),
+      deriveOperatorKey(write_token),
+    ]);
 
-    const [write_token_sha256, view_key_sha256] = await Promise.all([
+    const [write_token_sha256, view_key_sha256, operator_key_sha256] = await Promise.all([
       sha256Hex(write_token),
       sha256Hex(view_key),
+      sha256Hex(operator_key),
     ]);
 
     this.ctx.storage.sql.exec(
       `INSERT INTO fleets (
-         fleet_id, name, write_token_sha256, view_key_sha256, view_key, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, '', ?, ?)`,
+         fleet_id, name, write_token_sha256, view_key_sha256, operator_key_sha256, default_policy, view_key, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)`,
       fleet_id,
       name,
       write_token_sha256,
       view_key_sha256,
+      operator_key_sha256,
+      default_policy,
       nowSec,
+      nowSec
+    );
+
+    this.recordFleetEvent(
+      fleet_id,
+      "fleet.created",
+      "info",
+      "operator",
+      name,
+      `Initialized fleet (${default_policy} default scheduling policy)`,
       nowSec
     );
 
@@ -1379,8 +1545,11 @@ export class OpenVGPUHub {
         ok: true,
         fleet_id,
         name,
+        default_policy,
         write_token,
+        operator_key,
         view_key,
+        operator_url: `${origin}/fleet#key=${operator_key}`,
         dashboard_url: `${origin}/fleet#key=${view_key}`,
       },
       201,
@@ -1395,15 +1564,28 @@ export class OpenVGPUHub {
     this.ensureSchema();
     const rows = this.ctx.storage.sql
       .exec(
-        "SELECT fleet_id, name, view_key_sha256, updated_at FROM fleets WHERE write_token_sha256 = ?",
+        "SELECT fleet_id, name, default_policy, view_key_sha256, operator_key_sha256, updated_at FROM fleets WHERE write_token_sha256 = ?",
         tokenSha
       )
       .toArray();
     if (!rows[0]) return null;
-    const derivedViewKey = await deriveViewKey(token);
+    const [derivedViewKey, derivedOperatorKey] = await Promise.all([
+      deriveViewKey(token),
+      deriveOperatorKey(token),
+    ]);
+    const derivedOpSha = await sha256Hex(derivedOperatorKey);
+    if (!rows[0].operator_key_sha256 || rows[0].operator_key_sha256 !== derivedOpSha) {
+      this.ctx.storage.sql.exec(
+        "UPDATE fleets SET operator_key_sha256 = ? WHERE fleet_id = ?",
+        derivedOpSha,
+        rows[0].fleet_id
+      );
+      rows[0].operator_key_sha256 = derivedOpSha;
+    }
     return {
       ...rows[0],
       derived_view_key: derivedViewKey,
+      derived_operator_key: derivedOperatorKey,
     };
   }
 
@@ -1414,18 +1596,82 @@ export class OpenVGPUHub {
     this.ensureSchema();
     const rows = this.ctx.storage.sql
       .exec(
-        `SELECT fleet_id, name, updated_at, write_token_sha256, view_key_sha256
+        `SELECT fleet_id, name, default_policy, updated_at, write_token_sha256, view_key_sha256, operator_key_sha256
          FROM fleets
-         WHERE view_key_sha256 = ? OR write_token_sha256 = ?`,
+         WHERE view_key_sha256 = ?
+            OR write_token_sha256 = ?
+            OR (operator_key_sha256 != '' AND operator_key_sha256 = ?)`,
+        tokenSha,
         tokenSha,
         tokenSha
       )
       .toArray();
     if (!rows[0]) return null;
+    let role = "view";
+    if (rows[0].write_token_sha256 === tokenSha) {
+      role = "write";
+    } else if (rows[0].operator_key_sha256 && rows[0].operator_key_sha256 === tokenSha) {
+      role = "operator";
+    }
     return {
       fleet: rows[0],
-      role: rows[0].write_token_sha256 === tokenSha ? "write" : "view",
+      role,
     };
+  }
+
+  async authorizeFleetMutation(request) {
+    const rawToken = extractBearerToken(request);
+    const hasBrowserOrigin = Boolean((request.headers.get("origin") || "").trim());
+    if (hasBrowserOrigin && rawToken && rawToken.startsWith("ovgpu_wt_")) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            ok: false,
+            error:
+              "Forbidden: write_token cannot be used from a browser Origin, use ovgpu_op_ operator_key",
+          },
+          403,
+          { "Cache-Control": "no-store" }
+        ),
+      };
+    }
+    const auth = await this.lookupFleetByViewOrWriteToken(request);
+    if (!auth) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          { ok: false, error: "Invalid or missing fleet control token" },
+          401,
+          { "Cache-Control": "no-store" }
+        ),
+      };
+    }
+    if (hasBrowserOrigin && auth.role === "write") {
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            ok: false,
+            error:
+              "Forbidden: write_token cannot be used from a browser Origin, use ovgpu_op_ operator_key",
+          },
+          403,
+          { "Cache-Control": "no-store" }
+        ),
+      };
+    }
+    if (auth.role !== "write" && auth.role !== "operator") {
+      return {
+        ok: false,
+        response: jsonResponse(
+          { ok: false, error: "Forbidden: read-only view_key cannot mutate fleet state" },
+          403,
+          { "Cache-Control": "no-store" }
+        ),
+      };
+    }
+    return { ok: true, fleet: auth.fleet, role: auth.role };
   }
 
   async handleFleetViewKey(request, origin) {
@@ -1448,7 +1694,10 @@ export class OpenVGPUHub {
         ok: true,
         fleet_id: String(fleet.fleet_id),
         name: String(fleet.name),
+        default_policy: String(fleet.default_policy || "binpack"),
         view_key: String(fleet.derived_view_key),
+        operator_key: String(fleet.derived_operator_key),
+        operator_url: `${origin}/fleet#key=${fleet.derived_operator_key}`,
         dashboard_url: `${origin}/fleet#key=${fleet.derived_view_key}`,
       },
       200,
@@ -1477,10 +1726,24 @@ export class OpenVGPUHub {
     const node = validated.node;
     const sql = this.ctx.storage.sql;
 
+    const prevNodeRows = sql
+      .exec(
+        "SELECT denials, schedulable, label FROM fleet_nodes WHERE fleet_id = ? AND node_id = ?",
+        fleet.fleet_id,
+        node.node_id
+      )
+      .toArray();
+    const isFirstJoin = prevNodeRows.length === 0;
+    const prevDenials = isFirstJoin ? 0 : Number(prevNodeRows[0].denials || 0);
+    const currentSchedulable = isFirstJoin
+      ? "active"
+      : String(prevNodeRows[0].schedulable || "active");
+    const currentLabel = isFirstJoin ? "" : String(prevNodeRows[0].label || "");
+
     sql.exec(
       `INSERT INTO fleet_nodes (
-         fleet_id, node_id, hostname, surface, version, tier, updated_at, denials, gpus_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         fleet_id, node_id, hostname, surface, version, tier, updated_at, denials, schedulable, label, gpus_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', '', ?)
        ON CONFLICT(fleet_id, node_id) DO UPDATE SET
          hostname = excluded.hostname,
          surface = excluded.surface,
@@ -1499,6 +1762,73 @@ export class OpenVGPUHub {
       node.denials,
       JSON.stringify(node.gpus)
     );
+
+    if (isFirstJoin) {
+      this.recordFleetEvent(
+        fleet.fleet_id,
+        "node.joined",
+        "info",
+        "node",
+        node.hostname,
+        `Enrolled ${node.gpus.length} GPU${node.gpus.length === 1 ? "" : "s"} via ${node.surface} (v${node.version})`,
+        nowSec
+      );
+    } else if (node.denials > prevDenials) {
+      const delta = node.denials - prevDenials;
+      this.recordFleetEvent(
+        fleet.fleet_id,
+        "oom.contained",
+        "warn",
+        "shim",
+        node.hostname,
+        `Contained ${delta} over-limit VRAM allocation attempt${delta === 1 ? "" : "s"} without neighbor OOM`,
+        nowSec
+      );
+    }
+
+    // Reconcile any console-scheduled workloads already reported as running on this node
+    const reportedIds = new Set();
+    for (const g of node.gpus) {
+      for (const sl of g.slices || []) {
+        if (sl.slice_id) reportedIds.add(String(sl.slice_id));
+        if (sl.name) reportedIds.add(String(sl.name));
+      }
+    }
+    const desiredRows = sql
+      .exec(
+        `SELECT workload_id, name, owner, node_id, gpu_index, mem_limit_mb, compute_pct, policy, command, state
+         FROM fleet_workloads
+         WHERE fleet_id = ? AND (node_id = ? OR node_id = '')
+         ORDER BY created_at ASC`,
+        fleet.fleet_id,
+        node.node_id
+      )
+      .toArray();
+    const desired_workloads = desiredRows.map((w) => {
+      let state = String(w.state || "scheduled");
+      if (state === "scheduled" && (reportedIds.has(String(w.workload_id)) || reportedIds.has(String(w.name)))) {
+        state = "running";
+        sql.exec(
+          "UPDATE fleet_workloads SET state = 'running', node_id = ?, updated_at = ? WHERE fleet_id = ? AND workload_id = ?",
+          node.node_id,
+          nowSec,
+          fleet.fleet_id,
+          w.workload_id
+        );
+      }
+      return {
+        workload_id: String(w.workload_id),
+        name: String(w.name),
+        owner: String(w.owner),
+        node_id: String(w.node_id || node.node_id),
+        gpu_index: Number(w.gpu_index || 0),
+        mem_limit_mb: Number(w.mem_limit_mb || 0),
+        compute_pct: Number(w.compute_pct || 50),
+        policy: String(w.policy || "hard_cap"),
+        command: String(w.command || ""),
+        state,
+      };
+    });
 
     // Cap max nodes per fleet at 256 (evict oldest stale if exceeded)
     const countRow = sql
@@ -1538,6 +1868,10 @@ export class OpenVGPUHub {
         ok: true,
         fleet_id: String(fleet.fleet_id),
         nodes_active: Number(activeRow?.cnt || 0),
+        schedulable: currentSchedulable,
+        label: currentLabel,
+        default_policy: String(fleet.default_policy || "binpack"),
+        desired_workloads,
         dashboard_url: `${origin}/fleet#key=${fleet.derived_view_key}`,
       },
       200,
@@ -1578,10 +1912,11 @@ export class OpenVGPUHub {
       );
     }
 
-    const { fleet } = auth;
-    const rows = this.ctx.storage.sql
+    const { fleet, role } = auth;
+    const sql = this.ctx.storage.sql;
+    const rows = sql
       .exec(
-        `SELECT node_id, hostname, surface, version, tier, updated_at, denials, gpus_json
+        `SELECT node_id, hostname, surface, version, tier, updated_at, denials, schedulable, label, gpus_json
          FROM fleet_nodes
          WHERE fleet_id = ?
          ORDER BY hostname ASC, node_id ASC`,
@@ -1589,7 +1924,62 @@ export class OpenVGPUHub {
       )
       .toArray();
 
+    const workloadRows = sql
+      .exec(
+        `SELECT workload_id, name, owner, node_id, gpu_index, mem_limit_mb, compute_pct, policy, command, state, created_at, updated_at
+         FROM fleet_workloads
+         WHERE fleet_id = ?
+         ORDER BY created_at DESC`,
+        fleet.fleet_id
+      )
+      .toArray();
+
+    const workloads = workloadRows.map((w) => ({
+      workload_id: String(w.workload_id),
+      name: String(w.name),
+      owner: String(w.owner || "console/default"),
+      node_id: String(w.node_id || ""),
+      gpu_index: Number(w.gpu_index || 0),
+      mem_limit_mb: Number(w.mem_limit_mb || 0),
+      compute_pct: Number(w.compute_pct || 50),
+      policy: String(w.policy || "hard_cap"),
+      command: String(w.command || ""),
+      state: String(w.state || "scheduled"),
+      created_at: Number(w.created_at || nowSec),
+      updated_at: Number(w.updated_at || nowSec),
+    }));
+
+    const workloadsByTarget = new Map();
+    for (const w of workloads) {
+      if (!w.node_id) continue;
+      const key = `${w.node_id}:${w.gpu_index}`;
+      if (!workloadsByTarget.has(key)) workloadsByTarget.set(key, []);
+      workloadsByTarget.get(key).push(w);
+    }
+
+    const eventRows = sql
+      .exec(
+        `SELECT event_id, kind, severity, actor, subject, detail, created_at
+         FROM fleet_events
+         WHERE fleet_id = ?
+         ORDER BY event_id DESC
+         LIMIT 50`,
+        fleet.fleet_id
+      )
+      .toArray();
+
+    const events = eventRows.map((e) => ({
+      event_id: Number(e.event_id),
+      kind: String(e.kind),
+      severity: String(e.severity || "info"),
+      actor: String(e.actor || "system"),
+      subject: String(e.subject || ""),
+      detail: String(e.detail || ""),
+      created_at: Number(e.created_at || nowSec),
+    }));
+
     let nodes_online = 0;
+    let nodes_cordoned = 0;
     let physical_gpus = 0;
     let healthy_gpus = 0;
     let active_slices = 0;
@@ -1609,6 +1999,10 @@ export class OpenVGPUHub {
       const online = age_seconds <= NODE_ONLINE_WINDOW_SEC;
       if (online) nodes_online += 1;
 
+      const schedulable = String(row.schedulable || "active");
+      if (schedulable !== "active") nodes_cordoned += 1;
+      const label = String(row.label || "");
+
       const denials = Number(row.denials || 0);
       contained_denials += denials;
 
@@ -1619,18 +2013,58 @@ export class OpenVGPUHub {
         gpus = [];
       }
 
-      for (const gpu of gpus) {
-        physical_gpus += 1;
-        if (gpu.healthy !== false) healthy_gpus += 1;
+      const hydratedGpus = gpus.map((gpu) => {
+        const gIdx = Number(gpu.index || 0);
+        const existingSlices = Array.isArray(gpu.slices) ? [...gpu.slices] : [];
+        const existingIds = new Set(
+          existingSlices.map((s) => String(s.slice_id || s.id || ""))
+        );
+        const existingNames = new Set(existingSlices.map((s) => String(s.name || "")));
 
-        const sliceCount = Array.isArray(gpu.slices) ? gpu.slices.length : 0;
-        active_slices += sliceCount;
+        let extraReservedMb = 0;
+        let extraComputePct = 0;
+        const targetWorkloads = workloadsByTarget.get(`${row.node_id}:${gIdx}`) || [];
+        for (const w of targetWorkloads) {
+          if (existingIds.has(w.workload_id) || existingNames.has(w.name)) continue;
+          extraReservedMb += w.mem_limit_mb;
+          extraComputePct += w.compute_pct;
+          existingSlices.push({
+            id: w.workload_id,
+            slice_id: w.workload_id,
+            workload_id: w.workload_id,
+            name: w.name,
+            owner: w.owner,
+            mem_limit_mb: w.mem_limit_mb,
+            reserved_mb: w.mem_limit_mb,
+            memory_mb: w.mem_limit_mb,
+            mem_used_mb: 0,
+            used_mb: 0,
+            compute_pct: w.compute_pct,
+            policy: w.policy,
+            command: w.command,
+            state: w.state,
+            source: "console",
+          });
+        }
 
         const tMb = Number(gpu.total_mb || 0);
         const aMb = Number(gpu.allocatable_mb ?? tMb);
-        const rMb = Number(gpu.reserved_mb || 0);
+        const rMb = Number(gpu.reserved_mb || 0) + extraReservedMb;
         const uMb = Number(gpu.used_mb || 0);
-        const fMb = Number(gpu.free_mb ?? Math.max(0, aMb - rMb));
+        const fMb =
+          extraReservedMb > 0
+            ? Math.max(0, aMb - rMb)
+            : Number(gpu.free_mb ?? Math.max(0, aMb - rMb));
+        const compPct = Math.min(
+          100,
+          Number(gpu.compute_reserved_pct || 0) + extraComputePct
+        );
+
+        physical_gpus += 1;
+        if (gpu.healthy !== false) healthy_gpus += 1;
+
+        const sliceCount = existingSlices.length;
+        active_slices += sliceCount;
 
         total_vram_mb += tMb;
         allocatable_vram_mb += aMb;
@@ -1644,7 +2078,15 @@ export class OpenVGPUHub {
           const rate = estimateGpuHourlyRateUsd(gpu.name);
           hourlySavingsUsd += Math.max(0, sliceCount - 1) * rate;
         }
-      }
+
+        return {
+          ...gpu,
+          reserved_mb: rMb,
+          free_mb: fMb,
+          compute_reserved_pct: compPct,
+          slices: existingSlices,
+        };
+      });
 
       return {
         node_id: String(row.node_id),
@@ -1652,11 +2094,13 @@ export class OpenVGPUHub {
         surface: String(row.surface),
         version: String(row.version),
         tier: String(row.tier),
+        schedulable,
+        label,
         updated_at: updatedAt,
         age_seconds,
         online,
         denials,
-        gpus,
+        gpus: hydratedGpus,
       };
     });
 
@@ -1674,13 +2118,17 @@ export class OpenVGPUHub {
         ok: true,
         fleet_id: String(fleet.fleet_id),
         name: String(fleet.name),
+        role,
+        default_policy: String(fleet.default_policy || "binpack"),
         updated_at: Number(fleet.updated_at || nowSec),
         summary: {
           nodes_total: nodes.length,
           nodes_online,
+          nodes_cordoned,
           physical_gpus,
           healthy_gpus,
           active_slices,
+          queued_workloads: workloads.filter((w) => w.state === "scheduled").length,
           packing_ratio,
           total_vram_mb,
           allocatable_vram_mb,
@@ -1692,6 +2140,177 @@ export class OpenVGPUHub {
           estimated_hourly_savings_usd,
         },
         nodes,
+        workloads,
+        events,
+      },
+      200,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  async handleFleetUpdateSettings(request, nowSec) {
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
+
+    const bodyRes = await readBoundedJson(request, MAX_CONTROL_BYTES, false);
+    if (!bodyRes.ok) {
+      return jsonResponse({ ok: false, error: bodyRes.error }, bodyRes.status);
+    }
+
+    let nextName = String(auth.fleet.name || "My GPU Fleet");
+    let nextPolicy = String(auth.fleet.default_policy || "binpack");
+    const changes = [];
+
+    if (bodyRes.data.name !== undefined) {
+      if (typeof bodyRes.data.name !== "string" || bodyRes.data.name.trim().length === 0) {
+        return jsonResponse({ ok: false, error: "name must be a non-empty string" }, 400);
+      }
+      nextName = cleanString(bodyRes.data.name, 80, nextName);
+      if (nextName !== auth.fleet.name) {
+        changes.push(`renamed to "${nextName}"`);
+      }
+    }
+
+    if (bodyRes.data.default_policy !== undefined) {
+      if (
+        typeof bodyRes.data.default_policy !== "string" ||
+        !ALLOWED_FLEET_POLICIES.has(bodyRes.data.default_policy.trim())
+      ) {
+        return jsonResponse(
+          { ok: false, error: "default_policy must be binpack, spread, hard_cap, green-context, or vmm-balloon" },
+          400
+        );
+      }
+      nextPolicy = bodyRes.data.default_policy.trim();
+      if (nextPolicy !== auth.fleet.default_policy) {
+        changes.push(`policy set to ${nextPolicy}`);
+      }
+    }
+
+    this.ctx.storage.sql.exec(
+      "UPDATE fleets SET name = ?, default_policy = ?, updated_at = ? WHERE fleet_id = ?",
+      nextName,
+      nextPolicy,
+      nowSec,
+      auth.fleet.fleet_id
+    );
+
+    if (changes.length > 0) {
+      this.recordFleetEvent(
+        auth.fleet.fleet_id,
+        "fleet.settings_updated",
+        "info",
+        auth.role,
+        nextName,
+        `Updated fleet settings: ${changes.join(", ")}`,
+        nowSec
+      );
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        fleet_id: String(auth.fleet.fleet_id),
+        name: nextName,
+        default_policy: nextPolicy,
+        updated_at: nowSec,
+      },
+      200,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  async handleFleetUpdateNode(request, rawNodeId, nowSec) {
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
+
+    let nodeId = rawNodeId;
+    try {
+      nodeId = decodeURIComponent(rawNodeId);
+    } catch {
+      return jsonResponse({ ok: false, error: "Malformed node_id path segment" }, 400);
+    }
+    nodeId = nodeId.trim();
+    if (!nodeId || nodeId.length > 128) {
+      return jsonResponse({ ok: false, error: "Invalid node_id" }, 400);
+    }
+
+    const bodyRes = await readBoundedJson(request, MAX_CONTROL_BYTES, false);
+    if (!bodyRes.ok) {
+      return jsonResponse({ ok: false, error: bodyRes.error }, bodyRes.status);
+    }
+
+    const sql = this.ctx.storage.sql;
+    const rows = sql
+      .exec(
+        "SELECT hostname, schedulable, label FROM fleet_nodes WHERE fleet_id = ? AND node_id = ?",
+        auth.fleet.fleet_id,
+        nodeId
+      )
+      .toArray();
+    if (!rows[0]) {
+      return jsonResponse({ ok: false, error: "Node not found in fleet" }, 404, {
+        "Cache-Control": "no-store",
+      });
+    }
+
+    let nextSchedulable = String(rows[0].schedulable || "active");
+    let nextLabel = String(rows[0].label || "");
+
+    if (bodyRes.data.schedulable !== undefined) {
+      if (
+        typeof bodyRes.data.schedulable !== "string" ||
+        !ALLOWED_NODE_SCHEDULABLE.has(bodyRes.data.schedulable.trim())
+      ) {
+        return jsonResponse(
+          { ok: false, error: "schedulable must be active, cordoned, or draining" },
+          400
+        );
+      }
+      nextSchedulable = bodyRes.data.schedulable.trim();
+    }
+
+    if (bodyRes.data.label !== undefined) {
+      if (typeof bodyRes.data.label !== "string") {
+        return jsonResponse({ ok: false, error: "label must be a string" }, 400);
+      }
+      nextLabel = cleanString(bodyRes.data.label, 64, "");
+    }
+
+    sql.exec(
+      "UPDATE fleet_nodes SET schedulable = ?, label = ? WHERE fleet_id = ? AND node_id = ?",
+      nextSchedulable,
+      nextLabel,
+      auth.fleet.fleet_id,
+      nodeId
+    );
+    sql.exec("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", nowSec, auth.fleet.fleet_id);
+
+    const eventKind =
+      nextSchedulable === "cordoned"
+        ? "node.cordoned"
+        : nextSchedulable === "draining"
+          ? "node.draining"
+          : "node.updated";
+    const eventSeverity = nextSchedulable === "active" ? "info" : "warn";
+    this.recordFleetEvent(
+      auth.fleet.fleet_id,
+      eventKind,
+      eventSeverity,
+      auth.role,
+      String(rows[0].hostname || nodeId),
+      `Scheduling state: ${nextSchedulable}${nextLabel ? ` · label: ${nextLabel}` : ""}`,
+      nowSec
+    );
+
+    return jsonResponse(
+      {
+        ok: true,
+        fleet_id: String(auth.fleet.fleet_id),
+        node_id: nodeId,
+        schedulable: nextSchedulable,
+        label: nextLabel,
+        updated_at: nowSec,
       },
       200,
       { "Cache-Control": "no-store" }
@@ -1699,19 +2318,8 @@ export class OpenVGPUHub {
   }
 
   async handleFleetDeleteNode(request, rawNodeId, nowSec) {
-    const auth = await this.lookupFleetByViewOrWriteToken(request);
-    if (!auth) {
-      return jsonResponse({ ok: false, error: "Invalid or missing fleet write_token" }, 401, {
-        "Cache-Control": "no-store",
-      });
-    }
-    if (auth.role !== "write") {
-      return jsonResponse(
-        { ok: false, error: "Forbidden: read-only view_key cannot delete fleet nodes" },
-        403,
-        { "Cache-Control": "no-store" }
-      );
-    }
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
 
     let nodeId = rawNodeId;
     try {
@@ -1727,7 +2335,7 @@ export class OpenVGPUHub {
     const sql = this.ctx.storage.sql;
     const existing = sql
       .exec(
-        "SELECT 1 AS found FROM fleet_nodes WHERE fleet_id = ? AND node_id = ?",
+        "SELECT hostname FROM fleet_nodes WHERE fleet_id = ? AND node_id = ?",
         auth.fleet.fleet_id,
         nodeId
       )
@@ -1738,7 +2346,24 @@ export class OpenVGPUHub {
       auth.fleet.fleet_id,
       nodeId
     );
+    sql.exec(
+      "DELETE FROM fleet_workloads WHERE fleet_id = ? AND node_id = ?",
+      auth.fleet.fleet_id,
+      nodeId
+    );
     sql.exec("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", nowSec, auth.fleet.fleet_id);
+
+    if (existing.length > 0) {
+      this.recordFleetEvent(
+        auth.fleet.fleet_id,
+        "node.removed",
+        "info",
+        auth.role,
+        String(existing[0].hostname || nodeId),
+        `Removed node ${nodeId} from fleet inventory`,
+        nowSec
+      );
+    }
 
     return jsonResponse(
       {
@@ -1748,6 +2373,358 @@ export class OpenVGPUHub {
         deleted: existing.length > 0,
       },
       200,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  async handleFleetCreateWorkload(request, nowSec) {
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
+
+    const bodyRes = await readBoundedJson(request, MAX_CONTROL_BYTES, false);
+    if (!bodyRes.ok) {
+      return jsonResponse({ ok: false, error: bodyRes.error }, bodyRes.status);
+    }
+    const body = bodyRes.data;
+
+    if (typeof body.name !== "string" || body.name.trim().length === 0) {
+      return jsonResponse({ ok: false, error: "name must be a non-empty string" }, 400);
+    }
+    const name = cleanString(body.name, 80, "");
+    const owner = cleanString(body.owner, 80, "console/default") || "console/default";
+    const node_id = cleanString(body.node_id, 128, "");
+    const gpu_index =
+      typeof body.gpu_index === "number" && Number.isFinite(body.gpu_index)
+        ? clampInt(body.gpu_index, 0, 63)
+        : 0;
+    if (typeof body.mem_limit_mb !== "number" || !Number.isFinite(body.mem_limit_mb)) {
+      return jsonResponse({ ok: false, error: "mem_limit_mb must be a finite number" }, 400);
+    }
+    const mem_limit_mb = clampInt(body.mem_limit_mb, 256, 16777216);
+    const compute_pct =
+      typeof body.compute_pct === "number" && Number.isFinite(body.compute_pct)
+        ? clampInt(body.compute_pct, 5, 100)
+        : 50;
+
+    let policy = String(auth.fleet.default_policy || "hard_cap");
+    if (body.policy !== undefined) {
+      if (typeof body.policy !== "string" || !ALLOWED_FLEET_POLICIES.has(body.policy.trim())) {
+        return jsonResponse(
+          { ok: false, error: "policy must be binpack, spread, hard_cap, green-context, or vmm-balloon" },
+          400
+        );
+      }
+      policy = body.policy.trim();
+    }
+    const command = cleanString(body.command, 256, "python3 train.py");
+
+    const sql = this.ctx.storage.sql;
+    const countRow = sql
+      .exec("SELECT COUNT(*) AS cnt FROM fleet_workloads WHERE fleet_id = ?", auth.fleet.fleet_id)
+      .toArray()[0];
+    if (Number(countRow?.cnt || 0) >= MAX_WORKLOADS_PER_FLEET) {
+      return jsonResponse(
+        { ok: false, error: `Maximum ${MAX_WORKLOADS_PER_FLEET} active console workloads reached` },
+        429,
+        { "Cache-Control": "no-store" }
+      );
+    }
+
+    if (node_id) {
+      const nodeRows = sql
+        .exec(
+          "SELECT hostname, schedulable, gpus_json FROM fleet_nodes WHERE fleet_id = ? AND node_id = ?",
+          auth.fleet.fleet_id,
+          node_id
+        )
+        .toArray();
+      if (!nodeRows[0]) {
+        return jsonResponse({ ok: false, error: `Target node ${node_id} not found` }, 404);
+      }
+      const sched = String(nodeRows[0].schedulable || "active");
+      if (sched !== "active" && body.force !== true) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: `Node ${nodeRows[0].hostname || node_id} is ${sched} and not accepting new slices`,
+          },
+          409
+        );
+      }
+      let gpus = [];
+      try {
+        gpus = JSON.parse(nodeRows[0].gpus_json || "[]");
+      } catch {
+        gpus = [];
+      }
+      const targetGpu = gpus.find((g) => Number(g.index || 0) === gpu_index);
+      if (!targetGpu) {
+        return jsonResponse(
+          { ok: false, error: `GPU ${gpu_index} not found on node ${node_id}` },
+          404
+        );
+      }
+      const pendingRows = sql
+        .exec(
+          "SELECT COALESCE(SUM(mem_limit_mb), 0) AS pending_mb FROM fleet_workloads WHERE fleet_id = ? AND node_id = ? AND gpu_index = ? AND state = 'scheduled'",
+          auth.fleet.fleet_id,
+          node_id,
+          gpu_index
+        )
+        .toArray();
+      const pendingMb = Number(pendingRows[0]?.pending_mb || 0);
+      const allocMb = Number(targetGpu.allocatable_mb ?? targetGpu.total_mb ?? 0);
+      const currentReserved = Number(targetGpu.reserved_mb || 0) + pendingMb;
+      const maxAllowed = policy === "vmm-balloon" ? Math.round(allocMb * 1.35) : allocMb;
+      if (allocMb > 0 && currentReserved + mem_limit_mb > maxAllowed) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: `Insufficient VRAM on GPU ${gpu_index}: ${Math.max(0, maxAllowed - currentReserved)} MiB available under ${policy} policy`,
+          },
+          409
+        );
+      }
+    }
+
+    const workload_id = "slc_" + randomHex(6);
+    sql.exec(
+      `INSERT INTO fleet_workloads (
+         fleet_id, workload_id, name, owner, node_id, gpu_index, mem_limit_mb, compute_pct, policy, command, state, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
+      auth.fleet.fleet_id,
+      workload_id,
+      name,
+      owner,
+      node_id,
+      gpu_index,
+      mem_limit_mb,
+      compute_pct,
+      policy,
+      command,
+      nowSec,
+      nowSec
+    );
+    sql.exec("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", nowSec, auth.fleet.fleet_id);
+
+    const gibLabel = (mem_limit_mb / 1024).toFixed(1) + " GiB";
+    this.recordFleetEvent(
+      auth.fleet.fleet_id,
+      "workload.scheduled",
+      "info",
+      auth.role,
+      name,
+      `Scheduled ${gibLabel} VRAM · ${compute_pct}% SM (${policy}) on ${node_id ? `${node_id} GPU ${gpu_index}` : "next available GPU"}`,
+      nowSec
+    );
+
+    return jsonResponse(
+      {
+        ok: true,
+        fleet_id: String(auth.fleet.fleet_id),
+        workload: {
+          workload_id,
+          name,
+          owner,
+          node_id,
+          gpu_index,
+          mem_limit_mb,
+          compute_pct,
+          policy,
+          command,
+          state: "scheduled",
+          created_at: nowSec,
+          updated_at: nowSec,
+        },
+      },
+      201,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  async handleFleetDeleteWorkload(request, rawWorkloadId, nowSec) {
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
+
+    let workloadId = rawWorkloadId;
+    try {
+      workloadId = decodeURIComponent(rawWorkloadId);
+    } catch {
+      return jsonResponse({ ok: false, error: "Malformed workload_id path segment" }, 400);
+    }
+    workloadId = workloadId.trim();
+    if (!workloadId || workloadId.length > 128) {
+      return jsonResponse({ ok: false, error: "Invalid workload_id" }, 400);
+    }
+
+    const sql = this.ctx.storage.sql;
+    const existing = sql
+      .exec(
+        "SELECT name, node_id, gpu_index FROM fleet_workloads WHERE fleet_id = ? AND workload_id = ?",
+        auth.fleet.fleet_id,
+        workloadId
+      )
+      .toArray();
+
+    sql.exec(
+      "DELETE FROM fleet_workloads WHERE fleet_id = ? AND workload_id = ?",
+      auth.fleet.fleet_id,
+      workloadId
+    );
+    sql.exec("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", nowSec, auth.fleet.fleet_id);
+
+    if (existing.length > 0) {
+      this.recordFleetEvent(
+        auth.fleet.fleet_id,
+        "workload.terminated",
+        "info",
+        auth.role,
+        String(existing[0].name || workloadId),
+        `Released slice ${workloadId}${existing[0].node_id ? ` on ${existing[0].node_id} GPU ${existing[0].gpu_index}` : ""}`,
+        nowSec
+      );
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        fleet_id: String(auth.fleet.fleet_id),
+        workload_id: workloadId,
+        deleted: existing.length > 0,
+      },
+      200,
+      { "Cache-Control": "no-store" }
+    );
+  }
+
+  async handleFleetSeedTestNode(request, nowSec) {
+    const auth = await this.authorizeFleetMutation(request);
+    if (!auth.ok) return auth.response;
+
+    const sql = this.ctx.storage.sql;
+    const countRow = sql
+      .exec("SELECT COUNT(*) AS cnt FROM fleet_nodes WHERE fleet_id = ?", auth.fleet.fleet_id)
+      .toArray()[0];
+    if (Number(countRow?.cnt || 0) >= MAX_NODES_PER_FLEET) {
+      return jsonResponse({ ok: false, error: "Node limit reached" }, 429);
+    }
+
+    const nodeId = "verify-h100-node-01";
+    const hostname = "verify-h100-node-01.internal";
+    const sampleGpus = [
+      {
+        index: 0,
+        uuid: "GPU-VERIFY-H100-00",
+        name: "NVIDIA H100 80GB HBM3",
+        total_mb: 81920,
+        allocatable_mb: 81920,
+        reserved_mb: 36864,
+        used_mb: 33400,
+        free_mb: 45056,
+        compute_reserved_pct: 60,
+        utilization_pct: 54,
+        temperature_c: 58,
+        power_w: 390,
+        numa_node: 0,
+        healthy: true,
+        slices: [
+          {
+            id: "slc_verify_qwen",
+            slice_id: "slc_verify_qwen",
+            name: "vllm-qwen3-14b",
+            owner: "serving/inference",
+            mem_limit_mb: 24576,
+            reserved_mb: 24576,
+            memory_mb: 24576,
+            mem_used_mb: 22400,
+            used_mb: 22400,
+            compute_pct: 40,
+            policy: "hard_cap",
+            state: "running",
+          },
+          {
+            id: "slc_verify_embed",
+            slice_id: "slc_verify_embed",
+            name: "bge-m3-embedder",
+            owner: "serving/retrieval",
+            mem_limit_mb: 12288,
+            reserved_mb: 12288,
+            memory_mb: 12288,
+            mem_used_mb: 11000,
+            used_mb: 11000,
+            compute_pct: 20,
+            policy: "binpack",
+            state: "running",
+          },
+        ],
+      },
+      {
+        index: 1,
+        uuid: "GPU-VERIFY-H100-01",
+        name: "NVIDIA H100 80GB HBM3",
+        total_mb: 81920,
+        allocatable_mb: 81920,
+        reserved_mb: 16384,
+        used_mb: 14200,
+        free_mb: 65536,
+        compute_reserved_pct: 25,
+        utilization_pct: 22,
+        temperature_c: 47,
+        power_w: 215,
+        numa_node: 0,
+        healthy: true,
+        slices: [
+          {
+            id: "slc_verify_dev",
+            slice_id: "slc_verify_dev",
+            name: "pytorch-lora-sandbox",
+            owner: "research/dev",
+            mem_limit_mb: 16384,
+            reserved_mb: 16384,
+            memory_mb: 16384,
+            mem_used_mb: 14200,
+            used_mb: 14200,
+            compute_pct: 25,
+            policy: "hard_cap",
+            state: "running",
+          },
+        ],
+      },
+    ];
+
+    sql.exec(
+      `INSERT INTO fleet_nodes (
+         fleet_id, node_id, hostname, surface, version, tier, updated_at, denials, schedulable, label, gpus_json
+       ) VALUES (?, ?, ?, 'cli', '0.4.0', 'oss', ?, 1, 'active', 'test-heartbeat', ?)
+       ON CONFLICT(fleet_id, node_id) DO UPDATE SET
+         updated_at = excluded.updated_at,
+         gpus_json = excluded.gpus_json,
+         label = 'test-heartbeat'`,
+      auth.fleet.fleet_id,
+      nodeId,
+      hostname,
+      nowSec,
+      JSON.stringify(sampleGpus)
+    );
+    sql.exec("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", nowSec, auth.fleet.fleet_id);
+
+    this.recordFleetEvent(
+      auth.fleet.fleet_id,
+      "node.verified",
+      "info",
+      auth.role,
+      hostname,
+      "Sent verification heartbeat (2x H100 80GB · 3 slices). Delete anytime once physical nodes link.",
+      nowSec
+    );
+
+    return jsonResponse(
+      {
+        ok: true,
+        fleet_id: String(auth.fleet.fleet_id),
+        node_id: nodeId,
+      },
+      201,
       { "Cache-Control": "no-store" }
     );
   }
@@ -1798,9 +2775,31 @@ export class OpenVGPUHub {
       return this.handleFleetState(request, nowSec);
     }
 
+    if (method === "PATCH" && pathname === "/api/v1/fleet/settings") {
+      return this.handleFleetUpdateSettings(request, nowSec);
+    }
+
+    if (method === "PATCH" && pathname.startsWith("/api/v1/fleet/nodes/")) {
+      const rawNodeId = pathname.slice("/api/v1/fleet/nodes/".length);
+      return this.handleFleetUpdateNode(request, rawNodeId, nowSec);
+    }
+
     if (method === "DELETE" && pathname.startsWith("/api/v1/fleet/nodes/")) {
       const rawNodeId = pathname.slice("/api/v1/fleet/nodes/".length);
       return this.handleFleetDeleteNode(request, rawNodeId, nowSec);
+    }
+
+    if (method === "POST" && pathname === "/api/v1/fleet/workloads") {
+      return this.handleFleetCreateWorkload(request, nowSec);
+    }
+
+    if (method === "DELETE" && pathname.startsWith("/api/v1/fleet/workloads/")) {
+      const rawWorkloadId = pathname.slice("/api/v1/fleet/workloads/".length);
+      return this.handleFleetDeleteWorkload(request, rawWorkloadId, nowSec);
+    }
+
+    if (method === "POST" && pathname === "/api/v1/fleet/test-node") {
+      return this.handleFleetSeedTestNode(request, nowSec);
     }
 
     return jsonResponse({ ok: false, error: "Not found" }, 404);

@@ -354,6 +354,7 @@ def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
             raise Error("invalid_fleet_link_file", "decrypted fleet tokens must be a JSON object", 503)
         write_token = str(unsealed_obj.get("write_token") or "")
         view_key = str(unsealed_obj.get("view_key") or "")
+        operator_key = str(unsealed_obj.get("operator_key") or "")
         full_dash = str(unsealed_obj.get("dashboard_url") or "")
         base_dash = str(out.get("dashboard_url") or "")
         if not full_dash and base_dash and view_key:
@@ -364,6 +365,8 @@ def load_fleet_link(state_dir: Path) -> dict[str, Any] | None:
             full_dash = validate_dashboard_url(full_dash, allow_loopback_http=True)
         out["write_token"] = write_token
         out["view_key"] = view_key
+        if operator_key:
+            out["operator_key"] = operator_key
         out["dashboard_url"] = full_dash
     else:
         # Seamless backward-compatible read for pre-v0.4.0 plaintext fleet_link.json files.
@@ -382,6 +385,7 @@ def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
 
     write_token = str(record.get("write_token") or "")
     view_key = str(record.get("view_key") or "")
+    operator_key = str(record.get("operator_key") or "")
     raw_dash = str(record.get("dashboard_url") or "").strip()
     if raw_dash:
         raw_dash = validate_dashboard_url(raw_dash, allow_loopback_http=True)
@@ -389,12 +393,15 @@ def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
             view_key = raw_dash.split("#key=", 1)[1].strip()
 
     master_key = load_or_create_host_master_key(path.parent)
+    envelope_dict: dict[str, str] = {
+        "dashboard_url": raw_dash,
+        "view_key": view_key,
+        "write_token": write_token,
+    }
+    if operator_key:
+        envelope_dict["operator_key"] = operator_key
     envelope_payload = json.dumps(
-        {
-            "dashboard_url": raw_dash,
-            "view_key": view_key,
-            "write_token": write_token,
-        },
+        envelope_dict,
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
@@ -407,7 +414,7 @@ def save_fleet_link(state_dir: Path, record: dict[str, Any]) -> Path:
     disk_record = {
         k: v
         for k, v in record.items()
-        if k not in {"write_token", "view_key", "dashboard_url", "tokens_envelope"}
+        if k not in {"write_token", "view_key", "operator_key", "dashboard_url", "tokens_envelope"}
     }
     disk_record["dashboard_url"] = redact_url_fragment(raw_dash)
     disk_record["tokens_envelope"] = tokens_envelope
@@ -437,6 +444,7 @@ def fleet_link_status(state_dir: Path) -> dict[str, Any]:
         "dashboard_url": safe_dash,
         "has_write_token": True,
         "has_view_key": bool(saved.get("view_key")),
+        "has_operator_key": bool(saved.get("operator_key")),
         "link_file": str(path),
     }
 
@@ -526,6 +534,7 @@ def fleet_link_sync(
     fleet_id = ""
     write_token = ""
     view_key = ""
+    operator_key = ""
     dashboard_url = ""
 
     if supplied_token:
@@ -533,11 +542,13 @@ def fleet_link_sync(
         if saved and saved.get("write_token") == supplied_token and saved.get("hub_url") == resolved_hub:
             fleet_id = str(saved.get("fleet_id") or "")
             view_key = str(saved.get("view_key") or "")
+            operator_key = str(saved.get("operator_key") or "")
             dashboard_url = str(saved.get("dashboard_url") or "")
     elif saved and saved.get("write_token") and saved.get("hub_url") == resolved_hub:
         write_token = str(saved["write_token"])
         fleet_id = str(saved.get("fleet_id") or "")
         view_key = str(saved.get("view_key") or "")
+        operator_key = str(saved.get("operator_key") or "")
         dashboard_url = str(saved.get("dashboard_url") or "")
 
     if not write_token:
@@ -554,6 +565,7 @@ def fleet_link_sync(
             raise Error("fleet_hub_invalid_response", "fleet registration response omitted write_token", 502)
         fleet_id = str(reg_resp.get("fleet_id") or fleet_id)
         view_key = str(reg_resp.get("view_key") or view_key)
+        operator_key = str(reg_resp.get("operator_key") or operator_key)
         dashboard_url = str(reg_resp.get("dashboard_url") or dashboard_url)
 
     if not view_key or not dashboard_url:
@@ -565,6 +577,7 @@ def fleet_link_sync(
         )
         fleet_id = str(vk_resp.get("fleet_id") or fleet_id)
         view_key = str(vk_resp.get("view_key") or view_key)
+        operator_key = str(vk_resp.get("operator_key") or operator_key)
         dashboard_url = str(vk_resp.get("dashboard_url") or dashboard_url)
 
     if not dashboard_url and view_key:
@@ -572,7 +585,7 @@ def fleet_link_sync(
     if dashboard_url:
         dashboard_url = validate_dashboard_url(dashboard_url, allow_loopback_http=True)
 
-    cred_record = {
+    cred_record: dict[str, Any] = {
         "fleet_id": fleet_id,
         "write_token": write_token,
         "view_key": view_key,
@@ -580,6 +593,8 @@ def fleet_link_sync(
         "hub_url": resolved_hub,
         "updated_at": time.time(),
     }
+    if operator_key:
+        cred_record["operator_key"] = operator_key
     link_path = save_fleet_link(st, cred_record)
 
     sync_resp = _hub_post_json(

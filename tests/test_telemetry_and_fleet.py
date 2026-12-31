@@ -135,11 +135,13 @@ class _MockFleetHub:
                         idx = len(hub.register_calls)
                         fleet_id = f"flt_test_{idx:03d}"
                         wt = f"ovgpu_wt_secret_{idx:03d}_abcdef123456"
+                        op = f"ovgpu_op_operator_{idx:03d}_555555aaaa"
                         vk = f"ovgpu_vk_public_{idx:03d}_987654fedcba"
                         dash = f"{base_url}/fleet#key={vk}"
                         rec = {
                             "fleet_id": fleet_id,
                             "write_token": wt,
+                            "operator_key": op,
                             "view_key": vk,
                             "dashboard_url": dash,
                             "name": payload.get("name", ""),
@@ -150,6 +152,7 @@ class _MockFleetHub:
                             "ok": True,
                             "fleet_id": fleet_id,
                             "write_token": wt,
+                            "operator_key": op,
                             "view_key": vk,
                             "dashboard_url": dash,
                         })
@@ -169,6 +172,7 @@ class _MockFleetHub:
                         self._reply(200, {
                             "ok": True,
                             "fleet_id": fleet["fleet_id"],
+                            "operator_key": fleet["operator_key"],
                             "view_key": fleet["view_key"],
                             "dashboard_url": fleet["dashboard_url"],
                         })
@@ -579,9 +583,16 @@ class TestTelemetryAndFleetUpgrade(unittest.TestCase):
                 link_file = Path(td) / "fleet_link.json"
                 self.assertTrue(link_file.is_file())
                 self.assertEqual(os.stat(link_file).st_mode & 0o777, 0o600)
+                raw_disk = link_file.read_text(encoding="utf-8")
+                self.assertNotIn("ovgpu_op_", raw_disk)
+                self.assertNotIn("ovgpu_wt_", raw_disk)
                 saved = load_fleet_link(Path(td))
                 assert saved is not None
                 self.assertTrue(saved["write_token"].startswith("ovgpu_wt_"))
+                self.assertTrue(saved["operator_key"].startswith("ovgpu_op_"))
+                st_info = fleet_link_status(Path(td))
+                self.assertTrue(st_info["has_operator_key"])
+                self.assertNotIn("operator_key", st_info)
                 self.assertEqual(len(hub.register_calls), 1)
                 self.assertEqual(len(hub.sync_calls), 1)
         finally:

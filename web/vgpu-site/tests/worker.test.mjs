@@ -168,7 +168,8 @@ test("3. GET /fleet renders fleet console with Demo Cluster, 5-metric strip, no-
   assert.match(res.headers.get("content-security-policy") || "", /default-src 'self'/);
 
   const html = await res.text();
-  assert.match(html, /DEMO CLUSTER · 3 Nodes · 8 GPUs · 23 Fractional Slices/);
+  assert.match(html, /Sample Preview · 3 Nodes · 8 GPUs/);
+  assert.match(html, /Create Live Fleet/);
   assert.match(html, /Physical GPUs/);
   assert.match(html, /Active Fractional Slices/);
   assert.match(html, /Packing Density/);
@@ -2032,8 +2033,469 @@ test("40. Worker serves canonical nodus-compute-hub SVG mark, WOFF2 variable fon
   assert.match(fleet, /id="nd-app-shell"/);
   assert.match(fleet, /id="nd-sidebar"/);
   assert.match(fleet, /id="theme-toggle-btn"/);
-  assert.match(fleet, /--nd-action-primary:\s*#edf7e9/);
+  assert.match(fleet, /--nd-action-primary:\s*#141517/);
   assert.match(fleet, /\/fonts\/inter\.woff2/);
+});
+
+// 41. Legacy Pre-v2 Production SQLite Schema Auto-Migration & Operator Key Backfill
+test("41. Legacy pre-v2 SQLite fleets and fleet_nodes tables migrate cleanly without UNIQUE collisions and backfill operator_key_sha256", async () => {
+  const { env, db } = createTestEnv();
+  const cryptoSubtle = globalThis.crypto.subtle;
+  async function sha256Hex(str) {
+    const digest = await cryptoSubtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // Create pre-v2 tables lacking operator_key_sha256, default_policy, schedulable, and label
+  db.exec(`
+    CREATE TABLE fleets (
+      fleet_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      write_token_sha256 TEXT NOT NULL UNIQUE,
+      view_key TEXT NOT NULL,
+      view_key_sha256 TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE fleet_nodes (
+      fleet_id TEXT NOT NULL,
+      node_id TEXT NOT NULL,
+      hostname TEXT NOT NULL,
+      surface TEXT NOT NULL,
+      version TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (fleet_id, node_id)
+    );
+  `);
+
+  const wt1 = "ovgpu_wt_111111111111111111111111111111111111111111111111";
+  const wt2 = "ovgpu_wt_222222222222222222222222222222222222222222222222";
+  const nowSec = Math.floor(Date.now() / 1000);
+  db.prepare(
+    `INSERT INTO fleets (fleet_id, name, write_token_sha256, view_key, view_key_sha256, created_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, ?)`
+  ).run("flt_legacy_01", "Legacy Cluster One", await sha256Hex(wt1), await sha256Hex("ovgpu_vk_legacy1"), nowSec, nowSec);
+  db.prepare(
+    `INSERT INTO fleets (fleet_id, name, write_token_sha256, view_key, view_key_sha256, created_at, updated_at)
+     VALUES (?, ?, ?, '', ?, ?, ?)`
+  ).run("flt_legacy_02", "Legacy Cluster Two", await sha256Hex(wt2), await sha256Hex("ovgpu_vk_legacy2"), nowSec, nowSec);
+
+  // Trigger ensureSchema() + write_token auth on flt_legacy_01 (with 2 legacy rows sharing default '')
+  const recoverRes = await callWorker(env, "/api/v1/fleet/view-key", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${wt1}` },
+  });
+  assert.equal(recoverRes.status, 200);
+  const recovered = await recoverRes.json();
+  assert.equal(recovered.fleet_id, "flt_legacy_01");
+  assert.match(recovered.operator_key, /^ovgpu_op_[0-9a-f]{48}$/);
+  assert.match(recovered.operator_url, /#key=ovgpu_op_[0-9a-f]{48}$/);
+
+  // Verify SQLite backfilled operator_key_sha256 on flt_legacy_01 while flt_legacy_02 remains ''
+  const row1 = db.prepare(`SELECT operator_key_sha256, default_policy FROM fleets WHERE fleet_id = ?`).get("flt_legacy_01");
+  const row2 = db.prepare(`SELECT operator_key_sha256, default_policy FROM fleets WHERE fleet_id = ?`).get("flt_legacy_02");
+  assert.equal(row1.operator_key_sha256, await sha256Hex(recovered.operator_key));
+  assert.equal(row1.default_policy, "binpack");
+  assert.equal(row2.operator_key_sha256, "");
+
+  // Ensure bogus operator key never matches un-backfilled empty string row
+  const bogusRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Authorization: "Bearer ovgpu_op_000000000000000000000000000000000000000000000000" },
+  });
+  assert.equal(bogusRes.status, 401);
+
+  // Backfilled operator_key works immediately from browser Origin
+  const patchRes = await callWorker(env, "/api/v1/fleet/settings", {
+    method: "PATCH",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${recovered.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: "Migrated Prod Fleet", default_policy: "spread" }),
+  });
+  assert.equal(patchRes.status, 200);
+});
+
+// 42. Control-Plane Capability Separation & Full Node/Workload/Event Lifecycle E2E
+test("42. Operator key mutates settings, test-node, slices, and cordon state from browser while view_key and browser write_token are rejected", async () => {
+  const { env, db } = createTestEnv();
+
+  const regRes = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Hopper Control Plane" }),
+  });
+  assert.equal(regRes.status, 201);
+  const reg = await regRes.json();
+  assert.match(reg.write_token, /^ovgpu_wt_[0-9a-f]{48}$/);
+  assert.match(reg.operator_key, /^ovgpu_op_[0-9a-f]{48}$/);
+  assert.match(reg.view_key, /^ovgpu_vk_[0-9a-f]{48}$/);
+  assert.match(reg.operator_url, /#key=ovgpu_op_[0-9a-f]{48}$/);
+  assert.notEqual(reg.operator_key, reg.view_key);
+  assert.notEqual(reg.operator_key, reg.write_token);
+
+  // Plaintext keys never touch SQLite
+  const rawFleetRow = db.prepare(`SELECT * FROM fleets WHERE fleet_id = ?`).get(reg.fleet_id);
+  assert.equal(JSON.stringify(rawFleetRow).includes(reg.operator_key), false);
+  assert.equal(JSON.stringify(rawFleetRow).includes(reg.write_token), false);
+
+  // Read-only view_key is rejected (403) on every control-plane mutation
+  for (const [method, path, body] of [
+    ["PATCH", "/api/v1/fleet/settings", { name: "Hijack" }],
+    ["POST", "/api/v1/fleet/test-node", {}],
+    ["POST", "/api/v1/fleet/workloads", { name: "rogue", mem_limit_mb: 4096 }],
+    ["PATCH", "/api/v1/fleet/nodes/n1", { schedulable: "cordoned" }],
+    ["DELETE", "/api/v1/fleet/nodes/n1", null],
+  ]) {
+    const r = await callWorker(env, path, {
+      method,
+      headers: {
+        Origin: ORIGIN,
+        Authorization: `Bearer ${reg.view_key}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    assert.equal(r.status, 403, `Expected 403 for view_key on ${method} ${path}`);
+  }
+
+  // Host write_token is rejected (403) when sent from a browser Origin
+  const browserWtRes = await callWorker(env, "/api/v1/fleet/test-node", {
+    method: "POST",
+    headers: { Origin: ORIGIN, Authorization: `Bearer ${reg.write_token}`, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(browserWtRes.status, 403);
+
+  const opHeaders = {
+    Origin: ORIGIN,
+    Authorization: `Bearer ${reg.operator_key}`,
+    "Content-Type": "application/json",
+  };
+
+  // 1. Update fleet settings
+  const setRes = await callWorker(env, "/api/v1/fleet/settings", {
+    method: "PATCH",
+    headers: opHeaders,
+    body: JSON.stringify({ name: "Hopper West Prod", default_policy: "hard_cap" }),
+  });
+  assert.equal(setRes.status, 200);
+
+  // 2. Seed 1-click verification heartbeat node (2x H100 80GB = 81920 MiB each; GPU 0 starts with 36864 MiB reserved -> 45056 MiB free)
+  const seedRes = await callWorker(env, "/api/v1/fleet/test-node", {
+    method: "POST",
+    headers: opHeaders,
+    body: "{}",
+  });
+  assert.equal(seedRes.status, 201);
+
+  // 3. Schedule a 32 GiB (32768 MiB) slice on GPU 0 -> fits inside 45056 MiB free (leaves 12288 MiB free)
+  const w1Res = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      node_id: "verify-h100-node-01",
+      gpu_index: 0,
+      name: "llama3-70b-quant",
+      owner: "serving/prod",
+      mem_limit_mb: 32768,
+      compute_pct: 40,
+      policy: "hard_cap",
+      command: "python3 -m vllm.entrypoints.openai.api_server",
+    }),
+  });
+  assert.equal(w1Res.status, 201);
+  const w1 = (await w1Res.json()).workload;
+  assert.match(w1.workload_id, /^slc_/);
+
+  // 4. Attempting another 24 GiB slice on GPU 0 (only 12288 MiB left) under hard_cap fails with 409, while vmm-balloon succeeds!
+  const overflowRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      node_id: "verify-h100-node-01",
+      gpu_index: 0,
+      name: "overflow-job",
+      mem_limit_mb: 24576,
+      policy: "hard_cap",
+    }),
+  });
+  assert.equal(overflowRes.status, 409);
+
+  const balloonRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      node_id: "verify-h100-node-01",
+      gpu_index: 0,
+      name: "balloon-burst",
+      mem_limit_mb: 24576,
+      policy: "vmm-balloon",
+    }),
+  });
+  assert.equal(balloonRes.status, 201);
+  const wBalloon = (await balloonRes.json()).workload;
+
+  // 5. Cordon the node -> new slice scheduling onto it is blocked with 409
+  const cordonRes = await callWorker(env, "/api/v1/fleet/nodes/verify-h100-node-01", {
+    method: "PATCH",
+    headers: opHeaders,
+    body: JSON.stringify({ schedulable: "cordoned", label: "drain-upgrade" }),
+  });
+  assert.equal(cordonRes.status, 200);
+
+  const blockedCordonRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      node_id: "verify-h100-node-01",
+      gpu_index: 1,
+      name: "blocked-on-cordon",
+      mem_limit_mb: 8192,
+      policy: "hard_cap",
+    }),
+  });
+  assert.equal(blockedCordonRes.status, 409);
+
+  // 6. Host sync with write_token (no browser Origin) receives desired_workloads + cordoned state and reconciles w1 to running
+  const syncRes = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${reg.write_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      node_id: "verify-h100-node-01",
+      hostname: "verify-h100-node-01",
+      surface: "daemon",
+      version: "0.4.0",
+      gpus: [
+        {
+          index: 0,
+          uuid: "GPU-verify-h100-0000",
+          name: "NVIDIA H100 80GB HBM3",
+          memory_total_mb: 81920,
+          memory_used_mb: 24000,
+          slices: [{ slice_id: w1.workload_id, name: "llama3-70b-quant", mem_limit_mb: 24576, compute_pct: 40 }],
+        },
+      ],
+    }),
+  });
+  assert.equal(syncRes.status, 200);
+  const syncBody = await syncRes.json();
+  assert.equal(syncBody.schedulable, "cordoned");
+  assert.equal(syncBody.default_policy, "hard_cap");
+  assert.equal(syncBody.desired_workloads.length, 2);
+
+  // 7. Read state with operator_key vs view_key
+  const stateOp = await (await callWorker(env, "/api/v1/fleet/state", { headers: { Origin: ORIGIN, Authorization: `Bearer ${reg.operator_key}` } })).json();
+  assert.equal(stateOp.role, "operator");
+  assert.equal(stateOp.name, "Hopper West Prod");
+  assert.equal(stateOp.nodes[0].schedulable, "cordoned");
+  assert.equal(stateOp.nodes[0].label, "drain-upgrade");
+  const reconciledW1 = stateOp.workloads.find((w) => w.workload_id === w1.workload_id);
+  assert.equal(reconciledW1.state, "running");
+  assert.ok(stateOp.events.length >= 5);
+
+  const stateVk = await (await callWorker(env, "/api/v1/fleet/state", { headers: { Origin: ORIGIN, Authorization: `Bearer ${reg.view_key}` } })).json();
+  assert.equal(stateVk.role, "view");
+
+  // 8. Release workload and remove host node via operator_key
+  const relRes = await callWorker(env, `/api/v1/fleet/workloads/${encodeURIComponent(wBalloon.workload_id)}`, {
+    method: "DELETE",
+    headers: opHeaders,
+  });
+  assert.equal(relRes.status, 200);
+
+  const delNodeRes = await callWorker(env, "/api/v1/fleet/nodes/verify-h100-node-01", {
+    method: "DELETE",
+    headers: opHeaders,
+  });
+  assert.equal(delNodeRes.status, 200);
+
+  const finalState = await (await callWorker(env, "/api/v1/fleet/state", { headers: opHeaders })).json();
+  assert.equal(finalState.nodes.length, 0);
+  assert.equal(finalState.workloads.length, 0);
+});
+
+// 43. /fleet Browser Client Full Interactive E2E Against Real Worker Endpoints
+test("43. GET /fleet client script executes 1-click Create Live Fleet, verification heartbeat, slice scheduling, and Cmd+K palette against real Worker", async () => {
+  const { env } = createTestEnv();
+  const fleetHtml = await (await callWorker(env, "/fleet")).text();
+  const fleetScript = extractInlineScripts(fleetHtml)[0].code;
+
+  const sessionMap = new Map();
+  const localMap = new Map();
+  const byIdMap = new Map();
+  const allElements = [];
+
+  function makeNode(tag = "div", attrs = {}) {
+    const listeners = {};
+    const classSet = new Set(String(attrs.class || "").split(/\s+/).filter(Boolean));
+    const attrMap = { ...attrs };
+    const node = {
+      tagName: tag.toUpperCase(),
+      id: attrs.id || "",
+      value: attrs.value || "",
+      hidden: Object.prototype.hasOwnProperty.call(attrs, "hidden"),
+      disabled: Object.prototype.hasOwnProperty.call(attrs, "disabled"),
+      open: false,
+      colSpan: 1,
+      style: {},
+      children: [],
+      firstChild: null,
+      textContent: "",
+      className: attrs.class || "",
+      classList: {
+        add(c) { classSet.add(c); },
+        remove(c) { classSet.delete(c); },
+        toggle(c) { if (classSet.has(c)) { classSet.delete(c); return false; } classSet.add(c); return true; },
+        contains(c) { return classSet.has(c); },
+      },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrMap, k) ? attrMap[k] : null; },
+      setAttribute(k, v) { attrMap[k] = String(v); },
+      showModal() { this.open = true; this.hidden = false; },
+      close() { this.open = false; },
+      focus() {},
+      appendChild(child) {
+        this.children.push(child);
+        this.firstChild = this.children[0] || null;
+        return child;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx !== -1) this.children.splice(idx, 1);
+        this.firstChild = this.children[0] || null;
+        return child;
+      },
+      addEventListener(type, fn) {
+        listeners[type] = listeners[type] || [];
+        listeners[type].push(fn);
+      },
+      click() {
+        (listeners.click || []).forEach((fn) => fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} }));
+      },
+      submit() {
+        (listeners.submit || []).forEach((fn) => fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} }));
+      },
+    };
+    allElements.push(node);
+    if (node.id) byIdMap.set(node.id, node);
+    return node;
+  }
+
+  const tagRe = /<([a-zA-Z0-9]+)\b([^>]*)>/g;
+  let m;
+  while ((m = tagRe.exec(fleetHtml)) !== null) {
+    const tag = m[1];
+    const attrStr = m[2] || "";
+    const attrs = {};
+    const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+    let am;
+    while ((am = attrRe.exec(attrStr)) !== null) {
+      attrs[am[1]] = am[2] ?? "";
+    }
+    if (attrs.id || attrs.class) makeNode(tag, attrs);
+  }
+
+  const windowObj = {
+    location: { origin: ORIGIN, pathname: "/fleet", search: "", hash: "" },
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+  };
+
+  const sandbox = {
+    window: windowObj,
+    document: {
+      documentElement: makeNode("html"),
+      getElementById(id) {
+        if (!byIdMap.has(id)) byIdMap.set(id, makeNode("div", { id }));
+        return byIdMap.get(id);
+      },
+      querySelectorAll() { return []; },
+      createElement(t) { return makeNode(t); },
+      addEventListener() {},
+    },
+    sessionStorage: {
+      getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+      setItem(k, v) { sessionMap.set(k, String(v)); },
+      removeItem(k) { sessionMap.delete(k); },
+    },
+    localStorage: {
+      getItem(k) { return localMap.has(k) ? localMap.get(k) : null; },
+      setItem(k, v) { localMap.set(k, String(v)); },
+      removeItem(k) { localMap.delete(k); },
+    },
+    history: { replaceState() { windowObj.location.hash = ""; } },
+    navigator: { clipboard: { writeText: async () => {} } },
+    URLSearchParams,
+    fetch: async (path, opts = {}) => {
+      const headers = { Origin: ORIGIN, ...(opts.headers || {}) };
+      return callWorker(env, path, { method: opts.method || "GET", headers, body: opts.body });
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    parseInt,
+    encodeURIComponent,
+    decodeURIComponent,
+  };
+
+  const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+  vm.runInNewContext(fleetScript, sandbox);
+
+  // Starts in Sample Preview mode
+  assert.equal(byIdMap.get("sample-onboarding-bar").hidden, false);
+
+  // 1. One-click Create Live Fleet right in the browser
+  byIdMap.get("quick-fleet-name").value = "Customer Prod Fleet";
+  byIdMap.get("quick-create-fleet-form").submit();
+  await flushMicrotasks();
+
+  const activeKey = sessionMap.get("ovgpu_fleet_view_key");
+  assert.match(activeKey || "", /^ovgpu_op_[0-9a-f]{48}$/);
+  assert.equal(byIdMap.get("fleet-title").textContent, "Customer Prod Fleet");
+  assert.equal(byIdMap.get("sample-onboarding-bar").hidden, true);
+  assert.equal(byIdMap.get("empty-fleet-quickstart").hidden, false);
+  // Pre-filled host enrollment command carries the fleet's ovgpu_wt_ write token locally
+  assert.match(byIdMap.get("enroll-code-well").textContent, /--token ovgpu_wt_[0-9a-f]{48}/);
+
+  // 2. One-click Send Verification Heartbeat enrolls verify-h100-node-01 (2x H100, 3 initial slices)
+  byIdMap.get("seed-test-node-btn").click();
+  await flushMicrotasks();
+  assert.equal(byIdMap.get("empty-fleet-quickstart").hidden, true);
+  assert.equal(byIdMap.get("m-gpus").textContent, "2");
+  assert.equal(byIdMap.get("m-slices").textContent, "3");
+
+  // 3. Open Slice Scheduler & schedule a new 16 GiB slice on verify-h100-node-01 GPU 1
+  byIdMap.get("open-new-slice-btn").click();
+  byIdMap.get("launcher-target-select").value = "verify-h100-node-01::1";
+  byIdMap.get("launcher-name-input").value = "whisper-live-asr";
+  byIdMap.get("launcher-mem-slider").value = "16384";
+  byIdMap.get("launcher-sm-slider").value = "35";
+  byIdMap.get("schedule-slice-form").submit();
+  await flushMicrotasks();
+
+  assert.equal(byIdMap.get("m-slices").textContent, "4");
+  assert.ok(Number(byIdMap.get("tab-count-events").textContent) >= 3);
+
+  // 4. Open Cmd+K palette and filter by "whisper" or "verify-h100"
+  byIdMap.get("open-cmdk-btn").click();
+  assert.equal(byIdMap.get("cmdk-modal").open, true);
+  byIdMap.get("cmdk-input").value = "verify-h100";
+  // Re-open to trigger renderCmdkList with filter in minimal DOM
+  byIdMap.get("open-cmdk-btn").click();
+  assert.ok(byIdMap.get("cmdk-list").children.length >= 1);
 });
 
 
