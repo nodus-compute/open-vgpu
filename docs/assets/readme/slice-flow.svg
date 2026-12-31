@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="392" viewBox="0 0 1280 392" role="img" aria-labelledby="title desc">
+  <title id="title">Pack multiple isolated AI workloads onto one GPU with zero-header C11 interposition</title>
+  <desc id="desc">vLLM, SGLang, PyTorch, Kubernetes DRA, and SkyPilot jobs attach through open-vgpu run or the Kubelet Device Plugin. libopenvgpu.so interposes all 24 CUDA and NVML doors with exact slice cuMemGetInfo and SM duty-cycle pacing across isolated CUDA contexts on one physical GPU.</desc>
+  <defs>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+    </style>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#a1a1a1"/>
+    </marker>
+    <marker id="head-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#666666"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="392" rx="20" fill="#000000"/>
+  <rect x="0.5" y="0.5" width="1279" height="391" rx="19.5" fill="none" stroke="#1f1f1f"/>
+
+  <g class="mono" font-size="13" fill="#666666" letter-spacing="1">
+    <text x="56" y="58">01  CO-LOCATED WORKLOADS</text>
+    <text x="488" y="58">02  THREE-DOOR C11 FENCE</text>
+    <text x="888" y="58">03  ONE PHYSICAL GPU, ISOLATED</text>
+  </g>
+
+  <!-- 01: Workloads -->
+  <g transform="translate(56 84)">
+    <rect width="284" height="76" rx="12" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <text x="24" y="34" class="sans" font-size="22" font-weight="600" fill="#ededed">vLLM · SGLang</text>
+    <text x="24" y="58" class="mono" font-size="13" fill="#666666">exact slice KV-cache sizing</text>
+    <circle cx="258" cy="38" r="6" fill="#7aa7d9"/>
+  </g>
+  <g transform="translate(56 172)">
+    <rect width="284" height="76" rx="12" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <text x="24" y="34" class="sans" font-size="22" font-weight="600" fill="#ededed">PyTorch · Ray</text>
+    <text x="24" y="58" class="mono" font-size="13" fill="#666666">training · CUDA graphs · NCCL</text>
+    <circle cx="258" cy="38" r="6" fill="#a08fd6"/>
+  </g>
+  <g transform="translate(56 260)">
+    <rect width="284" height="76" rx="12" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <text x="24" y="34" class="sans" font-size="22" font-weight="600" fill="#ededed">K8s · SkyPilot</text>
+    <text x="24" y="58" class="mono" font-size="13" fill="#666666">Device Plugin · DRA · CDI v0.6</text>
+    <circle cx="258" cy="38" r="6" fill="#6dbb9a"/>
+  </g>
+
+  <!-- Arrow 01 -> 02 -->
+  <line x1="356" y1="210" x2="470" y2="210" stroke="#a1a1a1" stroke-width="2" marker-end="url(#head)"/>
+  <text x="412" y="195" class="mono" font-size="14" fill="#ededed" text-anchor="middle">open-vgpu run</text>
+  <text x="412" y="233" class="mono" font-size="12.5" fill="#666666" text-anchor="middle">-m 12g --sm 50%</text>
+
+  <!-- 02: Zero-header C11 interposition shim -->
+  <g transform="translate(488 84)">
+    <rect width="256" height="252" rx="12" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <g stroke="#0a0a0a" stroke-width="1.5" stroke-linejoin="round">
+      <g transform="translate(128 92)">
+        <path d="M-58 0L0 28L0 42L-58 14z" fill="#5c537a"/>
+        <path d="M0 28L58 0L58 14L0 42z" fill="#3e3951"/>
+        <path d="M0 -28L58 0L0 28L-58 0z" fill="#a08fd6"/>
+      </g>
+      <g transform="translate(128 72)">
+        <path d="M-58 0L0 28L0 42L-58 14z" fill="#48607c"/>
+        <path d="M0 28L58 0L58 14L0 42z" fill="#314152"/>
+        <path d="M0 -28L58 0L0 28L-58 0z" fill="#7aa7d9"/>
+      </g>
+      <g transform="translate(128 52)">
+        <path d="M-58 0L0 28L0 42L-58 14z" fill="#406b59"/>
+        <path d="M0 28L58 0L58 14L0 42z" fill="#2d483c"/>
+        <path d="M0 -28L58 0L0 28L-58 0z" fill="#6dbb9a"/>
+      </g>
+    </g>
+    <text x="128" y="172" class="sans" font-size="21" font-weight="600" fill="#ededed" text-anchor="middle">libopenvgpu.so</text>
+    <text x="128" y="198" class="mono" font-size="13" fill="#a1a1a1" text-anchor="middle">~600 LOC C11 · 0 headers</text>
+    <text x="128" y="220" class="mono" font-size="13" fill="#666666" text-anchor="middle">24/24 doors · glibc 2.31+</text>
+  </g>
+
+  <!-- Fan-out 02 -> 03 -->
+  <line x1="760" y1="210" x2="834" y2="210" stroke="#a1a1a1" stroke-width="2"/>
+  <text x="796" y="195" class="mono" font-size="13.5" fill="#ededed" text-anchor="middle">fenced</text>
+  <text x="796" y="233" class="mono" font-size="12.5" fill="#666666" text-anchor="middle">× N slices</text>
+  <g fill="none" stroke-width="1.5">
+    <path d="M834 210C862 210 856 110 882 110" stroke="#a1a1a1" marker-end="url(#head)"/>
+    <path d="M834 210C862 210 856 176 882 176" stroke="#a1a1a1" marker-end="url(#head)"/>
+    <path d="M834 210C862 210 856 242 882 242" stroke="#a1a1a1" marker-end="url(#head)"/>
+    <path d="M834 210C862 210 856 308 882 308" stroke="#666666" stroke-dasharray="4 4" marker-end="url(#head-dim)"/>
+  </g>
+
+  <!-- 03: Isolated slices on one physical card -->
+  <g transform="translate(888 84)">
+    <rect width="336" height="52" rx="10" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <g fill="#7aa7d9">
+      <rect x="18" y="19" width="14" height="14" rx="2"/>
+      <rect x="38" y="19" width="14" height="14" rx="2"/>
+      <rect x="58" y="19" width="14" height="14" rx="2"/>
+    </g>
+    <text x="88" y="31" class="mono" font-size="13" fill="#a1a1a1">slice-0 · vLLM</text>
+    <text x="316" y="31" class="mono" font-size="15" font-weight="700" fill="#7aa7d9" text-anchor="end">24 GiB</text>
+  </g>
+
+  <g transform="translate(888 150)">
+    <rect width="336" height="52" rx="10" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <g fill="#a08fd6">
+      <rect x="18" y="19" width="14" height="14" rx="2"/>
+      <rect x="38" y="19" width="14" height="14" rx="2"/>
+      <rect x="58" y="19" width="14" height="14" rx="2"/>
+    </g>
+    <text x="88" y="31" class="mono" font-size="13" fill="#a1a1a1">slice-1 · SGLang</text>
+    <text x="316" y="31" class="mono" font-size="15" font-weight="700" fill="#a08fd6" text-anchor="end">20 GiB</text>
+  </g>
+
+  <g transform="translate(888 216)">
+    <rect width="336" height="52" rx="10" fill="#0a0a0a" stroke="#1f1f1f"/>
+    <g fill="#6dbb9a">
+      <rect x="18" y="19" width="14" height="14" rx="2"/>
+      <rect x="38" y="19" width="14" height="14" rx="2"/>
+      <rect x="58" y="19" width="14" height="14" rx="2"/>
+    </g>
+    <text x="88" y="31" class="mono" font-size="13" fill="#a1a1a1">slice-2 · PyTorch</text>
+    <text x="316" y="31" class="mono" font-size="15" font-weight="700" fill="#6dbb9a" text-anchor="end">24 GiB</text>
+  </g>
+
+  <rect x="888.5" y="282.5" width="335" height="51" rx="10" fill="none" stroke="#3d3d3d" stroke-dasharray="5 5"/>
+  <text x="1056" y="313" class="mono" font-size="12.5" fill="#666666" text-anchor="middle">+ Nodus Fabric: 135.6% VMM · 5 ns SM</text>
+</svg>

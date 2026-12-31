@@ -1,44 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 412" width="940" height="412">
-  <defs>
-    <linearGradient id="topBar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="50%" stop-color="#06b6d4"/>
-      <stop offset="100%" stop-color="#8b5cf6"/>
-    </linearGradient>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 384" width="940" height="384" role="img" aria-labelledby="title">
+  <title id="title">open-vgpu 8-command CLI session on NVIDIA H100</title>
+  <rect width="940" height="384" rx="16" fill="#000000" stroke="#1f1f1f" stroke-width="1"/>
+  <rect x="1" y="1" width="938" height="40" rx="15" fill="#0a0a0a"/>
+  <line x1="1" y1="41" x2="939" y2="41" stroke="#1f1f1f"/>
 
-  <rect width="940" height="412" rx="14" fill="#0b1120" stroke="#1e293b" stroke-width="1.5"/>
-  <rect width="940" height="42" rx="14" fill="#111827"/>
-  <rect y="28" width="940" height="14" fill="#111827"/>
-  <rect x="1" y="1" width="938" height="3" rx="2" fill="url(#topBar)"/>
-
-  <circle cx="24" cy="22" r="6" fill="#ef4444"/>
-  <circle cx="44" cy="22" r="6" fill="#f59e0b"/>
-  <circle cx="64" cy="22" r="6" fill="#10b981"/>
-  <text x="470" y="26" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="600" fill="#94a3b8">gpu-node-01 — open-vgpu v0.3.2 (H100 80GB HBM3)</text>
+  <circle cx="24" cy="21" r="5.5" fill="#3d3d3d"/>
+  <circle cx="42" cy="21" r="5.5" fill="#3d3d3d"/>
+  <circle cx="60" cy="21" r="5.5" fill="#3d3d3d"/>
+  <text x="470" y="25" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" fill="#666666">gpu-node-01 — open-vgpu v0.4.0 (H100 80GB HBM3)</text>
 
   <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.8">
-    <text x="28" y="72" fill="#10b981" font-weight="700">$</text>
-    <text x="44" y="72" fill="#f8fafc">curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/main/install.sh | bash</text>
-    <text x="28" y="95" fill="#34d399">✓ Compiled libopenvgpu.so in 0.41s (0 CUDA headers) · Linked /usr/local/bin/open-vgpu</text>
+    <text x="28" y="72" fill="#6dbb9a" font-weight="700">$</text>
+    <text x="46" y="72" fill="#ededed">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh</text>
+    <text x="28" y="94" fill="#a1a1a1">✓ Built libopenvgpu.so in 0.41 s (0 CUDA headers, glibc 2.31+) · installed /usr/local/bin/open-vgpu</text>
 
-    <text x="28" y="129" fill="#06b6d4" font-weight="700">$</text>
-    <text x="44" y="129" fill="#f8fafc">open-vgpu slice run --gpu 0 --mem 12g -- python3 train.py</text>
-    <text x="28" y="152" fill="#38bdf8">  slice vgpu-0a91f  │  GPU 0 (H100)  │  [███░░░░░░░░░░░░░░░░░] 12.0 / 80.0 GiB  │  cuMemGetInfo=12,288 MiB</text>
-    <text x="28" y="174" fill="#94a3b8">  step 400/400 · loss 0.412 · +0.08% kernel launch overhead · 0 MiB host leak</text>
+    <text x="28" y="128" fill="#7aa7d9" font-weight="700">$</text>
+    <text x="46" y="128" fill="#ededed">open-vgpu run -g 0 -m 12g --sm 50% -- python3 train.py</text>
+    <text x="28" y="150" fill="#7aa7d9">  slice vgpu-0a91f  │  GPU 0 (H100)  │  12.0 / 80.0 GiB  │  SM 50%  │  cuMemGetInfo = 12,288 MiB</text>
+    <text x="28" y="171" fill="#666666">  step 400/400 · loss 0.412 · +0.08% kernel launch overhead · 0 MiB host leak</text>
 
-    <text x="28" y="208" fill="#a78bfa" font-weight="700">$</text>
-    <text x="44" y="208" fill="#f8fafc">helm install open-vgpu ./charts/open-vgpu -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true</text>
-    <text x="28" y="231" fill="#c4b5fd">✓ Registered open-vgpu.ai/gpu with kubelet gRPC · MutatingWebhook + CDI v0.6.0 + DRA DeviceClass ready</text>
+    <text x="28" y="205" fill="#a08fd6" font-weight="700">$</text>
+    <text x="46" y="205" fill="#ededed">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu -n kube-system --set slicesPerGPU=8</text>
+    <text x="28" y="227" fill="#a1a1a1">✓ Registered open-vgpu.ai/gpu · K8s 1.32+ DRA DeviceClass · CDI v0.6.0 · Prometheus /metrics ready</text>
 
-    <text x="28" y="265" fill="#fbbf24" font-weight="700">$</text>
-    <text x="44" y="265" fill="#f8fafc">open-vgpu share on --token nodus_et_9f4a8c2e1b7d...</text>
-    <text x="28" y="288" fill="#34d399">✓ Nodus Fabric v4.1 unlocked: CUDA 12.8 Dual Green Contexts (32 ↔ 132 SMs) + 256 GiB VMM Ballooning</text>
-    <text x="28" y="310" fill="#fcd34d">✓ 4-layer zero-lateral firewall active · Idle windows earning ($0 local slowdown, &lt;50 ms owner reclaim)</text>
+    <text x="28" y="261" fill="#6dbb9a" font-weight="700">$</text>
+    <text x="46" y="261" fill="#ededed">open-vgpu share on --token nodus_et_9f4a8c2e1b7d...</text>
+    <text x="28" y="283" fill="#6dbb9a">✓ Nodus Fabric unlocked: CUDA 12.8 Dual Green Contexts (32 ↔ 132 SMs) + 135.6% VMM Ballooning</text>
 
-    <text x="28" y="346" fill="#64748b"># Or run 100% air-gapped with zero idle sharing on regulated fleets:</text>
-    <text x="28" y="368" fill="#10b981" font-weight="700">$</text>
-    <text x="44" y="368" fill="#e2e8f0">sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --system</text>
-    <text x="28" y="390" fill="#60a5fa">✓ Verified Ed25519 signature (nodus_fabric_enterprise · 64 GPUs · external offers disabled)</text>
+    <text x="28" y="317" fill="#666666"># Air-gapped regulated fleets activate offline without idle sharing:</text>
+    <text x="28" y="339" fill="#a08fd6" font-weight="700">$</text>
+    <text x="46" y="339" fill="#ededed">sudo open-vgpu cloud license activate --file /etc/nodus/enterprise-license.key --system</text>
+    <text x="28" y="361" fill="#a1a1a1">✓ Verified Ed25519 signature (nodus_fabric_enterprise · 64 GPUs · external offers disabled)</text>
   </g>
 </svg>
