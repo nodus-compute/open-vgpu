@@ -2028,19 +2028,22 @@ test("40. Worker serves canonical nodus-compute-hub SVG mark, WOFF2 variable fon
   const missingFont = await callWorker(env, "/fonts/nonexistent.woff2");
   assert.equal(missingFont.status, 404);
 
-  // Verify pure-light Direction A shell structures on /, /guides, /fleet, and /telemetry
+  // Verify canonical nodus-compute.ai light-first shell structures on /, /guides, /fleet, and /telemetry
   const landing = await (await callWorker(env, "/")).text();
-  assert.match(landing, /--surface:\s*#fafafa/);
-  assert.match(landing, /--ink:\s*#18181b/);
+  assert.match(landing, /--white:\s*#fbfafa/);
+  assert.match(landing, /--ink:\s*#211c29/);
+  assert.match(landing, /--purple:\s*#654a7d/);
   assert.match(landing, /\/fonts\/instrument-sans\.woff2/);
   assert.match(landing, /\/marks\/nodus\.svg/);
   assert.doesNotMatch(landing, /prefers-color-scheme:\s*dark/i);
+  assert.doesNotMatch(landing, /class="news-strip"/);
 
   const fleet = await (await callWorker(env, "/fleet")).text();
   assert.match(fleet, /id="nd-app-shell"/);
   assert.match(fleet, /id="nd-sidebar"/);
-  assert.match(fleet, /--nd-action-primary:\s*#18181b/);
-  assert.match(fleet, /\/fonts\/inter\.woff2/);
+  assert.match(fleet, /--nd-action-primary:\s*#211c29/);
+  assert.match(fleet, /--nd-accent:\s*#654a7d/);
+  assert.match(fleet, /\/fonts\/instrument-sans\.woff2/);
   assert.doesNotMatch(fleet, /data-theme="dark"/);
   assert.doesNotMatch(fleet, /id="theme-toggle-btn"/);
 });

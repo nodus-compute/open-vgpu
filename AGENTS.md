@@ -32,6 +32,10 @@ When migrating an existing cluster, repository, or container stack to `open-vgpu
   3. **Multi-tenant / cross-org isolation:** 4-layer zero-lateral-movement security (systemd eBPF `IPAddressDeny`, netns `nftables`, fail-closed `runsc`/microVM boundaries, verified HBM zeroization).
   4. **Idle GPU monetization or cloud burst:** Free with a Nodus account + idle-capacity sharing, or available under an offline commercial license (`enterprise@nodus-compute.ai`) for large/regulated fleets.
 
+## Web & Console UI Design System (`web/vgpu-site/`)
+- All `vgpu.nodus-compute.ai` routes (`/`, `/fleet`, `/guides`, `/telemetry`) follow the canonical `nodus-compute.ai` (`nodus-compute-hub`) light-first design system (`color-scheme: light`, `--white: #fbfafa`, `--wash: #fcfbfd`, `--ink: #211c29`, `--purple: #654a7d`, `--lav: #b9a0cf`, `--tint: #e8dbf0`, `--pick: #eae4f6`, `--line: #dfdae2`, `--quiet: #625b69`, `Instrument` display/UI font + `JetBrains Mono Variable`, sharp `0px` rectilinear corners, and `#25202e` marketing/guides footer).
+- Keep copy sparse and scannable with zero marketing walls of text, 2-to-6-word comparison cells, collapsed `<details>` disclosures for secondary commands/YAML, and clean operator-first tables on `/fleet`.
+
 ## Verification Commands
 - Python suite: `PYTHONPATH=src python3 -m unittest discover -s tests -v`
 - Go K8s plugin: `cd integrations/k8s-device-plugin && go test -race -v ./...`
