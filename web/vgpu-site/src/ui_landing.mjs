@@ -1,6 +1,5 @@
-// GET / — Production landing page & framed live GPU slicer preview for https://vgpu.nodus-compute.ai
-// Direction A — Airy Platform: pure light-only (#FAFAFA canvas, #FFFFFF bordered cards, #18181B monochrome hierarchy),
-// self-hosted variable WOFF2 fonts, zero dark bars or footers, zero purple fills, and zero external CDNs.
+// GET / — Production landing page & Interactive GPU Memory Slicer for https://vgpu.nodus-compute.ai
+// Canonical nodus-compute-hub (nodus-compute.ai) light-first design system: self-hosted Instrument & JetBrains Mono, sharp 0px geometry, zero external CDNs.
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -11,22 +10,10 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function safeInt(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : fallback;
-}
-
-export function renderLandingHTML(publicStats = {}, nonce = "") {
+export function renderLandingHTML(publicStatsOrNonce = {}, maybeNonce = "") {
+  const isStringFirst = typeof publicStatsOrNonce === "string";
+  const nonce = isStringFirst ? publicStatsOrNonce : maybeNonce;
   const nonceAttr = nonce ? ` nonce="${escapeHtml(nonce)}"` : "";
-  const stats = {
-    human_installs_total: safeInt(publicStats.human_installs_total, 0),
-    active_installs_7d: safeInt(publicStats.active_installs_7d, 0),
-    physical_gpus_7d: safeInt(publicStats.physical_gpus_7d, 0),
-    active_slices_7d: safeInt(publicStats.active_slices_7d, 0),
-    install_sh_downloads: safeInt(publicStats.install_sh_downloads, 0),
-    fleets_registered: safeInt(publicStats.fleets_registered, 0),
-  };
-  const embeddedStatsJson = JSON.stringify(stats).replace(/</g, "\\u003c");
 
   return `<!doctype html>
 <html lang="en">
@@ -35,11 +22,10 @@ export function renderLandingHTML(publicStats = {}, nonce = "") {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#fafafa">
-  <meta name="description" content="open-vgpu by Nodus Compute — Exact fractional NVIDIA GPUs without OOMs or driver forks. Run several PyTorch, vLLM, SGLang, and Kubernetes AI workloads on one GPU.">
-  <title>open-vgpu — Nodus Compute</title>
+  <meta name="theme-color" content="#fbfafa">
+  <meta name="description" content="open-vgpu by Nodus Compute — Exact fractional NVIDIA GPUs without OOMs or driver forks. Hard per-process VRAM and SM limits in 600 lines of zero-header C11.">
+  <title>open-vgpu — Exact fractional NVIDIA GPUs without OOMs or driver forks</title>
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
-  <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
   <style>
 @font-face {
@@ -47,14 +33,6 @@ export function renderLandingHTML(publicStats = {}, nonce = "") {
   src: url("/fonts/instrument-sans.woff2") format("woff2");
   font-style: normal;
   font-weight: 400 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Inter Variable";
-  src: url("/fonts/inter.woff2") format("woff2-variations"),
-       url("/fonts/inter.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
@@ -67,330 +45,274 @@ export function renderLandingHTML(publicStats = {}, nonce = "") {
 }
 :root {
   color-scheme: light;
-  --surface: #fafafa;
-  --surface-lowest: #ffffff;
-  --surface-low: #f4f4f5;
-  --surface-mid: #ececee;
-  --ink: #18181b;
-  --secondary: #3f3f46;
-  --muted: #52525b;
-  --subtle: #71717a;
-  --line: #e4e4e7;
-  --status-online: #15803d;
-  --status-online-bg: #f0fdf4;
-  --status-cordoned: #b45309;
-  --status-cordoned-bg: #fffbeb;
-  --status-error: #b91c1c;
-  --status-error-bg: #fef2f2;
-  --vram-0: #27272a;
-  --vram-1: #71717a;
-  --vram-2: #a1a1aa;
-  --vram-3: #d4d4d8;
-  --vram-track: #f4f4f5;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --display: Instrument, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --face: "Inter Variable", Instrument, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --line: #dfdae2;
+  --quiet: #625b69;
+  --face: Instrument, Arial, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * { box-sizing: border-box; }
-::selection { background: #e4e4e7; color: var(--ink); }
-html { scroll-behavior: smooth; scroll-padding-top: 84px; background: var(--surface); color: var(--ink); }
+::selection { background: var(--tint); color: var(--ink); }
+html { scroll-behavior: smooth; scroll-padding-top: 92px; background: var(--white); color: var(--ink); }
 body {
   margin: 0;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  font: 15px/1.55 var(--face);
+  font: 16px/1.45 var(--face);
   color: var(--ink);
-  background: var(--surface);
+  background: var(--white);
   -webkit-font-smoothing: antialiased;
 }
+main { flex: 1; }
 p, h1, h2, h3, figure { margin: 0; }
 a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; border-radius: 0; }
 button { cursor: pointer; }
-code, pre { font-family: var(--mono); }
+code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 p code, li code, td code {
   font-size: 0.88em;
-  background: var(--surface-low);
+  background: #f2eef6;
   border: 1px solid var(--line);
-  border-radius: 4px;
   padding: 1px 5px;
   color: var(--ink);
 }
 [hidden] { display: none !important; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid #8462c0; outline-offset: 3px; }
 
 .frame {
-  max-width: 1160px;
-  width: 100%;
+  max-width: 1248px;
   margin-inline: auto;
-  padding-inline: 32px;
+  width: calc(100% - clamp(40px, 12vw, 190px));
 }
 .skip {
   position: fixed;
-  z-index: 40;
-  left: 16px;
+  z-index: 30;
+  left: 15px;
   top: -60px;
-  background: var(--surface-lowest);
+  background: #fff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
   padding: 8px 14px;
-  font-size: 13px;
 }
-.skip:focus { top: 10px; }
+.skip:focus { top: 8px; }
 
-/* Pure-Light Top Navigation */
-header.site-header {
+/* Nodus 72px sticky masthead */
+header {
+  background: var(--white);
   position: sticky;
   top: 0;
   z-index: 20;
-  width: 100%;
-  background: var(--surface-lowest);
   border-bottom: 1px solid var(--line);
 }
-.mast {
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  position: relative;
-}
+.mast, .mast nav, .tools, .brand, .action, .menu { display: flex; align-items: center; }
+.mast { min-height: 72px; gap: clamp(14px, 2.25vw, 36px); position: relative; }
+.mast .brand { margin-right: auto; }
 .brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 16px/1.2 var(--face);
-  letter-spacing: -0.015em;
-  color: var(--ink);
+  gap: 8px;
+  font: 640 21px/1 var(--face);
+  letter-spacing: -0.065em;
   white-space: nowrap;
 }
-.nodus-mark {
-  width: 24px;
-  height: 15px;
+.brand-sub {
+  font: 500 13px/1 var(--mono);
+  letter-spacing: -0.01em;
+  color: var(--quiet);
+  margin-left: 2px;
+}
+.nodus {
+  width: 33px;
+  height: 19px;
   display: inline-block;
-  background: var(--ink);
+  background: currentColor;
   -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
   mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
 }
-.brand-sep { color: var(--subtle); font-weight: 400; }
-.nav-group {
-  display: flex;
-  align-items: center;
-  gap: 28px;
+.mast nav { gap: inherit; font-size: 14px; }
+.mast nav a:hover, .foot nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
-.nav-links {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.nav-links a { transition: color 100ms ease-out; }
-.nav-links a:hover { color: var(--ink); }
-.menu-toggle { display: none; }
-
-/* Buttons */
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
+.tools { display: contents; }
+.action {
+  width: max-content;
   justify-content: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background 100ms ease-out, border-color 100ms ease-out;
+  min-height: 45px;
+  padding: 11px 21px;
+  background: var(--active);
+  color: #fff;
+  font-weight: 580;
+  font-size: 15px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.btn-primary:hover {
-  background: var(--secondary);
-  border-color: var(--secondary);
+.action:hover { background: #4c375e; }
+.action.compact { font-size: 14px; min-height: 39px; padding: 8px 17px; }
+.action.secondary {
+  background: #eee8f4;
+  color: #4c375e;
+  border-color: #d4cbd9;
 }
-.btn-primary.lg {
-  height: 42px;
-  padding: 0 20px;
-}
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--surface-lowest);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background 100ms ease-out, border-color 100ms ease-out;
-}
-.btn-secondary:hover {
-  background: var(--surface-low);
-  border-color: #d4d4d8;
-}
-.btn-secondary.copied {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #ffffff;
-}
+.action.secondary:hover { background: #e5dceb; }
+.menu { display: none; }
 
-/* Main Vertical Rhythm */
-main {
-  flex: 1;
-  padding-block: 64px 80px;
-  display: flex;
-  flex-direction: column;
-  gap: 64px;
+/* Display typography */
+h1, h2, h3 { font-weight: 500; letter-spacing: -0.058em; }
+h1 { font-size: clamp(40px, 3.7vw, 60px); line-height: 1.0; text-wrap: balance; }
+h2 { font-size: clamp(34px, 3.4vw, 52px); line-height: 1.03; text-wrap: balance; }
+em { font-style: normal; color: var(--purple); }
+.tag, .section-index {
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #67536f;
 }
+.section-index { display: block; margin-bottom: 10px; }
 
-/* Centered Hero */
-.hero {
-  max-width: 760px;
-  margin-inline: auto;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
+/* Architectural hero band (#fcfbfd network grid surface) */
+.hero-band {
+  background:
+    linear-gradient(to right, rgba(212, 203, 217, 0.28) 1px, transparent 1px) 0 0 / 64px 64px,
+    linear-gradient(to bottom, rgba(212, 203, 217, 0.28) 1px, transparent 1px) 0 0 / 64px 64px,
+    var(--wash);
+  border-bottom: 1px solid var(--line);
+  padding: clamp(48px, 6.4vw, 88px) 0;
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.92fr);
+  gap: clamp(28px, 4.5vw, 64px);
   align-items: center;
-  gap: 20px;
 }
-.hero-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
-  border-radius: 9999px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  font: 500 12px/1.4 var(--mono);
-  color: var(--muted);
-}
-.hero-pill-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--status-online);
-}
-.hero h1 {
-  font-family: var(--display);
-  font-size: clamp(34px, 4.2vw, 50px);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  text-wrap: balance;
-}
+.hero-copy h1 { margin-top: 14px; max-width: 17ch; }
 .hero-sub {
-  max-width: 660px;
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--muted);
-  text-wrap: pretty;
+  margin-top: 18px;
+  max-width: 46ch;
+  color: var(--quiet);
+  font-size: clamp(16px, 1.18vw, 19px);
+  line-height: 1.48;
 }
 .hero-actions {
   display: flex;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 26px;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding-top: 6px;
-}
-.install-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: 9999px;
-  padding: 5px 6px 5px 16px;
-}
-.install-pill code {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow-x: auto;
-  user-select: all;
-}
-.pill-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 9999px;
-  border: 0;
-  background: var(--surface-low);
-  color: var(--muted);
-  font: 500 12px/1 var(--mono);
-  transition: background 100ms ease-out, color 100ms ease-out;
-}
-.pill-copy-btn:hover {
-  background: var(--surface-mid);
-  color: var(--ink);
-}
-.pill-copy-btn.copied {
-  background: var(--ink);
-  color: #ffffff;
 }
 
-/* Quiet Progressive Disclosure Drawers */
-details.disclosure-drawer {
-  width: 100%;
-  border-top: 1px solid var(--line);
-  text-align: left;
+/* Sharp Nodus operator-panel install box */
+.install-panel {
+  border: 1px solid #d4cbd9;
+  background: var(--wash);
 }
+.install-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #eee8f4;
+  border-bottom: 1px solid #d4cbd9;
+  font: 500 11.5px/1.3 var(--mono);
+  color: #4c375e;
+}
+.install-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fff;
+}
+.install-cmd-row + .install-cmd-row {
+  border-top: 1px solid #e6dfec;
+}
+.cmd-prompt {
+  color: var(--purple);
+  user-select: none;
+  margin-right: 10px;
+  font-weight: 600;
+}
+.install-code {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.copy-btn {
+  background: #f9f6fb;
+  border: 1px solid #d0c2dc;
+  min-height: 32px;
+  padding: 4px 12px;
+  font: 500 12px/1.2 var(--mono);
+  color: #513963;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.copy-btn:hover { background: #e5dcec; border-color: var(--purple); }
+.copy-btn.copied {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--white);
+}
+
+/* Disclosures (Nodus + / − pattern + progressive ::details-content) */
+details.install-more { border-top: 1px solid #d4cbd9; background: var(--wash); }
+details.disclosure-drawer {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+details.install-more > summary,
 details.disclosure-drawer > summary {
-  padding: 12px 2px;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   list-style: none;
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted);
-  transition: color 100ms ease-out;
+  font-size: 14px;
+  font-weight: 520;
+  color: var(--ink);
 }
-details.disclosure-drawer > summary:hover { color: var(--ink); }
+details.disclosure-drawer > summary { padding-inline: 0; font-size: 15px; }
 summary::-webkit-details-marker { display: none; }
+details.install-more > summary::after,
 details.disclosure-drawer > summary::after {
   content: "+";
+  color: var(--purple);
   font-family: var(--mono);
-  font-size: 15px;
-  color: var(--subtle);
+  font-size: 17px;
+  line-height: 1;
 }
-details[open].disclosure-drawer > summary::after { content: "−"; }
+details[open].install-more > summary::after,
+details[open].disclosure-drawer > summary::after {
+  content: "−";
+}
+details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+details:not([open])::details-content { block-size: 0; }
 @media (prefers-reduced-motion: no-preference) {
   details::details-content {
-    interpolate-size: allow-keywords;
-    overflow: clip;
-    transition: block-size 0.18s ease, content-visibility 0.18s ease allow-discrete;
+    transition: block-size 0.2s ease, content-visibility 0.2s ease allow-discrete;
   }
-  details:not([open])::details-content { block-size: 0; }
-}
-.hero-cli-drawer {
-  max-width: 680px;
-  border-bottom: 1px solid var(--line);
-  margin-top: 4px;
 }
 .alt-installs {
-  padding: 4px 0 14px;
+  padding: 2px 16px 14px;
   display: grid;
   gap: 8px;
 }
@@ -400,15 +322,8 @@ details[open].disclosure-drawer > summary::after { content: "−"; }
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-lowest);
+  background: #fff;
   border: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-.alt-label {
-  font: 500 11.5px/1.2 var(--mono);
-  color: var(--subtle);
-  min-width: 108px;
 }
 .alt-code {
   flex: 1;
@@ -418,277 +333,274 @@ details[open].disclosure-drawer > summary::after { content: "−"; }
   white-space: nowrap;
 }
 
-/* Framed Light Preview of the Fleet Console & Interactive Slicer */
-.preview-frame {
-  width: 100%;
-  background: var(--surface-lowest);
+/* Sections */
+.chapter { margin-block: clamp(56px, 7vw, 104px); }
+.section-head { margin-bottom: 24px; }
+
+/* Interactive GPU Memory Slicer */
+.slicer-card {
   border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
+  background: var(--wash);
 }
-.preview-chrome {
-  padding: 10px 20px;
-  background: var(--surface-low);
-  border-bottom: 1px solid var(--line);
+.slicer-top {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
   flex-wrap: wrap;
 }
-.chrome-left, .chrome-right {
+.hw-picker {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  padding: 12px 20px;
 }
-.chrome-url {
-  font: 400 12px/1.4 var(--mono);
-  color: var(--muted);
-}
-.chrome-divider {
-  width: 1px;
-  height: 14px;
-  background: var(--line);
-  display: inline-block;
+.hw-picker label {
+  font: 500 11px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--quiet);
 }
 .hw-select {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--surface-lowest);
-  font-size: 12.5px;
-  font-weight: 500;
+  background: var(--wash);
+  border: 1px solid #d0c2dc;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 14px;
+  font-weight: 550;
   color: var(--ink);
 }
-.mode-switch {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-mid);
-  border: 1px solid var(--line);
+.mode-group {
+  display: flex;
+  border-left: 1px solid var(--line);
 }
 .mode-btn {
-  border: 0;
   background: transparent;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  transition: background 100ms ease-out, color 100ms ease-out;
+  border: 0;
+  border-left: 1px solid var(--line);
+  padding: 14px 20px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--quiet);
+  transition: background 0.15s, color 0.15s;
 }
-.mode-btn:hover { color: var(--ink); }
+.mode-btn:first-child { border-left: 0; }
+.mode-btn:hover { color: var(--ink); background: #f5f1f9; }
 .mode-btn.active {
-  background: var(--surface-lowest);
+  background: var(--pick);
   color: var(--ink);
+  box-shadow: inset 0 -3px var(--ink);
 }
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
-  border-radius: 9999px;
-  background: var(--status-online-bg);
-  color: var(--status-online);
-  font-size: 12px;
-  font-weight: 500;
-}
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--status-online);
+.mode-btn.mode-fabric.active {
+  background: var(--pick);
+  color: var(--purple);
+  box-shadow: inset 0 -3px var(--purple);
 }
 
-.preview-body {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.gpu-bar-header {
+.slicer-stage { padding: clamp(20px, 2.4vw, 30px); }
+.bar-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
-.gpu-title-group {
+.gpu-heading {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.gpu-mono-name {
-  font: 500 13.5px/1.4 var(--mono);
+  gap: 12px;
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.035em;
   color: var(--ink);
 }
 .engine-pill {
-  font: 500 11.5px/1.3 var(--mono);
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-low);
-  border: 1px solid var(--line);
-  color: var(--muted);
+  font: 500 11.5px/1.2 var(--mono);
+  padding: 4px 9px;
+  background: #eee8f4;
+  border: 1px solid #d0c2dc;
+  color: #4c375e;
 }
 .vram-summary-txt {
-  font: 400 12.5px/1.4 var(--mono);
-  color: var(--muted);
+  font: 500 12.5px/1.2 var(--mono);
+  color: var(--quiet);
   font-variant-numeric: tabular-nums;
 }
 
 .hbm-bar-wrap {
   position: relative;
-  margin-block: 2px;
+  margin: 18px 0 10px;
 }
 .hbm-bar {
-  height: 14px;
-  width: 100%;
-  border-radius: var(--radius-sm);
-  background: var(--vram-track);
-  overflow: hidden;
+  min-height: 42px;
+  background: #efedf3;
+  border: 1px solid #cbbdd7;
   display: flex;
-  gap: 2px;
+  overflow: hidden;
 }
 .hbm-seg {
-  height: 100%;
-  transition: width 150ms ease-out;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 12px/1 var(--mono);
+  color: #fff;
+  border-right: 1px solid rgba(255, 255, 255, 0.78);
+  transition: width 0.2s ease;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0 8px;
 }
 .hbm-seg.rogue-flash {
-  background: var(--status-error) !important;
+  box-shadow: inset 0 0 0 3px #a3263a;
 }
 .hbm-phys-marker {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
+  top: -5px;
+  bottom: -5px;
   width: 2px;
-  background: var(--status-cordoned);
+  background: #945800;
   pointer-events: none;
 }
 .hbm-phys-label {
   position: absolute;
-  top: -18px;
+  top: -20px;
   transform: translateX(-50%);
-  font: 500 11px/1 var(--mono);
-  color: var(--status-cordoned);
+  font: 600 11px/1 var(--mono);
+  color: #945800;
   white-space: nowrap;
 }
 .bar-caption {
   display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
-  color: var(--subtle);
+  font-size: 13.5px;
+  color: var(--quiet);
+  margin-bottom: 18px;
   flex-wrap: wrap;
 }
-
-.slices-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+.bar-kpi-mono {
+  font: 500 12.5px/1.3 var(--mono);
+  font-variant-numeric: tabular-nums;
 }
+
+.slices-list { display: grid; gap: 8px; }
 .slice-row {
-  background: var(--surface);
+  background: #fff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 10px 14px;
+  padding: 10px 16px;
   display: grid;
-  grid-template-columns: minmax(140px, 1.2fr) minmax(90px, 1fr) auto;
+  grid-template-columns: minmax(190px, 1.3fr) minmax(140px, 1.5fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
 }
 .slice-row.rogue-target {
-  border-color: #fecaca;
-  background: var(--status-error-bg);
+  border-color: #a3263a;
+  background: #fdecea;
 }
 .slice-id-col {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .slice-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: 10px;
+  height: 10px;
   flex-shrink: 0;
 }
 .slice-name-txt {
-  font: 500 13px/1.3 var(--mono);
+  font-weight: 560;
+  font-size: 15px;
+  letter-spacing: -0.02em;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .slice-role-txt {
-  font-size: 12px;
-  color: var(--subtle);
+  font: 400 12px/1.3 var(--mono);
+  color: var(--quiet);
 }
 .slice-slider-col input[type="range"] {
   width: 100%;
-  accent-color: var(--ink);
+  accent-color: var(--purple);
   cursor: pointer;
 }
 .slice-val-col {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .gib-badge {
-  font: 500 12.5px/1 var(--mono);
-  min-width: 54px;
+  font: 500 13px/1 var(--mono);
+  min-width: 60px;
   text-align: right;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .remove-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
+  width: 28px;
+  height: 28px;
   border: 1px solid var(--line);
-  background: var(--surface-lowest);
-  color: var(--subtle);
-  font-size: 14px;
+  background: var(--wash);
+  color: var(--quiet);
+  font-size: 15px;
   line-height: 1;
 }
-.remove-btn:hover {
-  border-color: #fca5a5;
-  color: var(--status-error);
-  background: var(--status-error-bg);
-}
+.remove-btn:hover { border-color: #a3263a; color: #a3263a; background: #fdecea; }
 
 .slicer-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 4px;
+  margin-top: 16px;
   flex-wrap: wrap;
 }
-.slicer-btns {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.oom-receipt {
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-low);
-  border: 1px solid var(--line);
+.slicer-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-oom {
+  background: #fdecea;
+  border: 1px solid #e6b3ae;
+  color: #a3263a;
+  min-height: 36px;
+  padding: 6px 14px;
   font-size: 13.5px;
+  font-weight: 560;
+}
+.btn-oom:hover { border-color: #a3263a; background: #fadbd7; }
+.btn-subtle {
+  background: #fff;
+  border: 1px solid #d0c2dc;
   color: var(--ink);
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 13.5px;
+  font-weight: 560;
+}
+.btn-subtle:hover { background: #eee8f4; border-color: var(--purple); }
+.denials-txt {
+  font: 500 12px/1 var(--mono);
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
 }
 
+.oom-receipt {
+  margin-top: 14px;
+  padding: 12px 16px;
+  background: #eee8f4;
+  border-left: 3px solid var(--purple);
+  font-size: 14px;
+  color: var(--ink);
+}
+.oom-receipt strong { color: #4c375e; }
+
 .config-card {
-  background: var(--surface);
+  background: #fff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  margin-bottom: 4px;
+  margin-bottom: 14px;
 }
 .config-bar {
   display: flex;
@@ -696,155 +608,46 @@ details[open].disclosure-drawer > summary::after { content: "−"; }
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--surface-low);
+  background: #f5f1f9;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
-.cfg-tabs { display: flex; gap: 4px; }
+.cfg-tabs { display: flex; gap: 6px; }
 .cfg-tab {
-  border: 1px solid transparent;
+  position: relative;
   background: transparent;
-  border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  border: 1px solid transparent;
+  padding: 6px 12px;
   font: 500 12px/1.2 var(--mono);
-  color: var(--muted);
+  color: var(--quiet);
 }
 .cfg-tab:hover { color: var(--ink); }
 .cfg-tab[aria-selected="true"] {
-  background: var(--surface-lowest);
-  border-color: var(--line);
+  background: #fff;
+  border-color: #d0c2dc;
   color: var(--ink);
+}
+.cfg-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  border-bottom: 2px solid var(--purple);
 }
 .config-pre {
   margin: 0;
   padding: 14px 16px;
-  font: 12px/1.6 var(--mono);
+  font: 12.5px/1.6 var(--mono);
   color: var(--ink);
   overflow-x: auto;
-  max-height: 240px;
+  max-height: 260px;
   white-space: pre;
 }
 
-/* 3 Quiet Technical Proof Cards */
-.proof-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-}
-.proof-card {
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.proof-card h2 {
-  font-family: var(--face);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.proof-card p {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-
-/* Clean Monochrome Comparison Section */
-.section-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 20px;
-  flex-wrap: wrap;
-}
-.section-index {
-  display: block;
-  font: 500 11.5px/1.4 var(--mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--subtle);
-  margin-bottom: 6px;
-}
-.section-head h2 {
-  font-family: var(--display);
-  font-size: clamp(24px, 2.6vw, 30px);
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  color: var(--ink);
-}
-.section-head p {
-  max-width: 52ch;
-  font-size: 14.5px;
-  color: var(--muted);
-}
-
-.table-wrap {
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  overflow-x: auto;
-}
-table.compare-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13.5px;
-  min-width: 720px;
-}
-.compare-table th, .compare-table td {
-  padding: 13px 18px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-  color: var(--muted);
-}
-.compare-table thead th {
-  background: var(--surface-low);
-  font: 500 12px/1.3 var(--face);
-  color: var(--muted);
-}
-.compare-table tbody tr:last-child th,
-.compare-table tbody tr:last-child td { border-bottom: 0; }
-.compare-table tbody th {
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.compare-table tr.row-primary th,
-.compare-table tr.row-primary td {
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.roadmap-bar {
-  margin-top: 16px;
-  padding: 16px 20px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.roadmap-copy {
-  font-size: 13.5px;
-  color: var(--muted);
-}
-.roadmap-copy strong { color: var(--ink); font-weight: 600; }
-.roadmap-links {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+/* Section 02: Nodus .managed lavender-neutral band (#efedf3) */
+.managed {
+  background: #efedf3;
+  padding: clamp(52px, 6.4vw, 88px) 0;
+  border-block: 1px solid var(--line);
 }
 
 .visually-hidden {
@@ -859,363 +662,478 @@ table.compare-table {
   white-space: nowrap !important;
 }
 
-/* Minimal Pure-Light Footer */
-footer.site-footer {
-  width: 100%;
-  background: var(--surface-lowest);
-  border-top: 1px solid var(--line);
+/* Scannable stack comparison matrix */
+.table-wrap {
+  background: #fff;
+  border: 1px solid #d4cbd9;
+  overflow-x: auto;
+  container-type: inline-size;
 }
-.foot-inner {
-  padding-block: 24px;
+table.compare-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  --col-2: "VRAM Limit";
+  --col-3: "cuMemGetInfo";
+  --col-4: "SM Control";
+  --col-5: "Portability";
+}
+.compare-table th, .compare-table td {
+  padding: 13px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  color: var(--quiet);
+}
+.compare-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: #f4eff8;
+  font: 500 11px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #4c375e;
+}
+.compare-table tbody tr:last-child th,
+.compare-table tbody tr:last-child td { border-bottom: 0; }
+.compare-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: #fff;
+  border-right: 1px solid var(--line);
+  font-weight: 580;
+  font-size: 15px;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.compare-table tr.row-highlight th,
+.compare-table tr.row-highlight td {
+  background: var(--pick);
+  color: var(--ink);
+}
+.compare-table tr.row-highlight th {
+  box-shadow: inset 3px 0 var(--ink);
+}
+@container (width < 720px) {
+  table.compare-table, .compare-table thead, .compare-table tbody, .compare-table tr, .compare-table th, .compare-table td {
+    display: block;
+  }
+  .compare-table thead { display: none; }
+  .compare-table tr { border-bottom: 2px solid var(--line); }
+  .compare-table tr:last-child { border-bottom: 0; }
+  .compare-table tbody th {
+    position: static;
+    border-right: 0;
+    background: #f4eff8;
+  }
+  .compare-table tr.row-highlight th { background: var(--pick); }
+  .compare-table td { padding: 9px 16px; }
+  .compare-table td::before {
+    display: block;
+    font: 500 10.5px/1.3 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #4c375e;
+    margin-bottom: 2px;
+  }
+  .compare-table td:nth-child(2)::before { content: var(--col-2) ": "; }
+  .compare-table td:nth-child(3)::before { content: var(--col-3) ": "; }
+  .compare-table td:nth-child(4)::before { content: var(--col-4) ": "; }
+  .compare-table td:nth-child(5)::before { content: var(--col-5) ": "; }
+}
+
+/* Single compact 1-row action bar below stack matrix */
+.stack-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid #d4cbd9;
+  border-top: 0;
+  background: var(--wash);
+}
+.stack-actions a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--ink);
+  transition: background 0.15s, color 0.15s;
 }
-.foot-meta {
-  font-size: 13.5px;
-  color: var(--muted);
+.stack-actions a + a {
+  border-left: 1px solid #d4cbd9;
 }
-.foot-links {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  flex-wrap: wrap;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.foot-links a:hover { color: var(--ink); }
-.foot-domain {
-  font: 400 12px/1 var(--mono);
-  color: var(--subtle);
+.stack-actions a:hover {
+  background: var(--pick);
+  color: #4c375e;
 }
 
-@media (max-width: 900px) {
-  .proof-grid { grid-template-columns: 1fr; gap: 16px; }
-  .slices-list { grid-template-columns: 1fr; }
+.managed details.disclosure-drawer {
+  border-color: #d4cbd9;
 }
-@media (max-width: 720px) {
-  .frame { padding-inline: 20px; }
-  main { padding-block: 44px 56px; gap: 48px; }
-  .menu-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--line);
-    background: var(--surface-lowest);
+.specs-grid {
+  padding: 4px 0 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+.spec-cell {
+  background: #fff;
+  border: 1px solid #d4cbd9;
+  padding: 10px 12px;
+  font: 500 12.5px/1.4 var(--mono);
+  color: var(--ink);
+}
+
+/* Nodus dark interior footer (#25202e) */
+footer {
+  background: #25202e;
+  color: #fff;
+}
+.foot {
+  padding-block: clamp(36px, 4.5vw, 64px);
+}
+.interior-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 30px;
+}
+.interior-foot .brand-sub { color: #d6bfe7; }
+.foot-tagline {
+  margin-top: 10px;
+  color: #c5bccd;
+  font-size: 14px;
+}
+.interior-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  font-size: 14.5px;
+}
+.interior-foot nav a { color: #fff; }
+.interior-foot nav a:last-child { color: #d6bfe7; }
+
+@media (max-width: 920px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .specs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .mast { gap: 13px; }
+  .mast nav { font-size: 13px; }
+  .frame { width: calc(100% - 56px); }
+}
+@media (max-width: 700px) {
+  html { scroll-padding-top: 75px; }
+  .frame { width: calc(100% - 38px); }
+  .mast { min-height: 60px; gap: 14px; }
+  .brand { font-size: 19px; }
+  .brand .nodus { width: 27px; height: 17px; }
+  .tools { display: flex; gap: 8px; }
+  .action.compact { min-height: 34px; font-size: 12px; padding: 7px 11px; }
+  .menu {
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    width: 33px;
+    height: 35px;
   }
-  .menu-toggle i {
-    width: 16px;
-    height: 8px;
-    border-block: 1.5px solid var(--ink);
-  }
-  .nav-links {
+  .menu i { height: 9px; width: 19px; border-block: 1px solid; }
+  .mast nav {
     display: none;
     position: absolute;
-    top: 64px;
+    top: 100%;
     inset-inline: 0;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 0;
-    padding: 8px 20px 14px;
-    background: var(--surface-lowest);
+    background: var(--white);
     border-bottom: 1px solid var(--line);
+    padding: 4px 19px 12px;
+    font-size: 16px;
   }
-  .nav-links.open { display: flex; }
-  .nav-links a { padding: 8px 0; width: 100%; }
-  .install-pill { border-radius: var(--radius-lg); flex-wrap: wrap; justify-content: center; padding: 10px 12px; }
+  .mast nav.open { display: flex; }
+  .mast nav a { padding: 9px 0; }
+  .mode-group { width: 100%; border-left: 0; border-top: 1px solid var(--line); }
+  .mode-btn { flex: 1; text-align: center; }
   .slice-row { grid-template-columns: 1fr; gap: 8px; }
+  .install-cmd-row, .alt-row { flex-direction: column; align-items: stretch; }
+  .stack-actions { grid-template-columns: 1fr; }
+  .stack-actions a + a { border-left: 0; border-top: 1px solid #d4cbd9; }
+  .specs-grid { grid-template-columns: 1fr; }
+  .interior-foot { flex-direction: column; gap: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .action { transition: none; }
 }
   </style>
 </head>
 <body id="top">
-  <a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">Skip to content</a>
 
-  <header class="site-header">
-    <div class="frame mast">
-      <a class="brand" href="/" aria-current="page" aria-label="Nodus Compute open-vgpu home">
-        <span class="nodus-mark" aria-hidden="true"></span>
-        <span>Nodus <span class="brand-sep">/</span> open-vgpu</span>
-      </a>
+<header>
+  <div class="frame mast">
+    <a class="brand" href="/" aria-current="page" aria-label="Nodus Compute open-vgpu home">
+      <i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span>
+    </a>
+    <nav id="navigation" aria-label="Main">
+      <a href="#slicer">Slicer</a>
+      <a href="#comparison">Stack</a>
+      <a href="/guides">Migration Guides</a>
+      <a href="/fleet">Fleet Console</a>
+    </nav>
+    <div class="tools">
+      <a class="action compact" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noopener">Star on GitHub</a>
+      <button class="menu" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
+    </div>
+  </div>
+</header>
 
-      <div class="nav-group">
-        <nav class="nav-links" id="navigation" aria-label="Primary navigation">
-          <a href="/guides">Migration Guides</a>
-          <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI</a>
-          <a href="#comparison">Comparison</a>
-          <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
-        </nav>
-        <a class="btn-primary" href="/fleet">Open Fleet Console</a>
-        <button class="menu-toggle" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
+<main id="main">
+  <section class="hero-band" aria-labelledby="hero-heading">
+    <div class="frame hero-grid">
+      <div class="hero-copy">
+        <p class="tag">Apache-2.0 · Open-Source GPU Slicing</p>
+        <h1 id="hero-heading">Run several AI jobs on one NVIDIA GPU. <em>Zero OOMs.</em></h1>
+        <p class="hero-sub">Hard per-process VRAM and SM limits in 600 lines of zero-header C11.</p>
+        <div class="hero-actions">
+          <a class="action" href="/fleet">Open Fleet Console</a>
+          <a class="action secondary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab_quickstart.ipynb" target="_blank" rel="noopener">60s Colab Demo</a>
+        </div>
+      </div>
+
+      <div class="install-panel" role="region" aria-label="Install open-vgpu">
+        <div class="install-panel-head">
+          <span>Quickstart · Linux &amp; CUDA</span>
+          <span>libopenvgpu.so</span>
+        </div>
+        <div class="install-cmd-row">
+          <code class="install-code"><span class="cmd-prompt">$</span><span id="install-cmd-text">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh</span></code>
+          <button type="button" class="copy-btn" id="install-copy-btn">Copy</button>
+        </div>
+        <div class="install-cmd-row">
+          <code class="install-code"><span class="cmd-prompt">$</span><span id="quickstart-run-cmd">open-vgpu run -g 0 -m 12g -- python3 train.py</span></code>
+          <button type="button" class="copy-btn alt-copy-btn" data-copy-id="quickstart-run-cmd">Copy</button>
+        </div>
+        <details class="install-more">
+          <summary>SM cap &amp; Kubernetes Helm</summary>
+          <div class="alt-installs">
+            <div class="alt-row">
+              <code class="alt-code" id="alt-cmd-sm">open-vgpu run -g 0 -m 16g --sm 50% -- vllm serve Qwen/Qwen3-8B</code>
+              <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-sm">Copy</button>
+            </div>
+            <div class="alt-row">
+              <code class="alt-code" id="alt-cmd-helm">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0</code>
+              <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-helm">Copy</button>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
-  </header>
+  </section>
 
-  <main id="main" class="frame">
-    <!-- Centered Airy Hero -->
-    <section class="hero" aria-labelledby="hero-heading">
-      <div class="hero-pill">
-        <span class="hero-pill-dot" aria-hidden="true"></span>
-        <span id="live-community-stat">${stats.physical_gpus_7d > 0 ? escapeHtml(String(stats.physical_gpus_7d)) + " active community GPUs · Apache-2.0" : "Apache-2.0 · v0.4.0 · glibc 2.31+"}</span>
-      </div>
+  <!-- 01 · INTERACTIVE SLICER -->
+  <section class="frame chapter" id="slicer" aria-labelledby="slicer-heading">
+    <div class="section-head">
+      <span class="section-index">01 · Interactive Slicer</span>
+      <h2 id="slicer-heading">Pack one card. <em>Contain every spike.</em></h2>
+    </div>
 
-      <h1 id="hero-heading">Exact fractional NVIDIA GPUs without OOMs or driver forks.</h1>
-
-      <p class="hero-sub">
-        Run several AI jobs on one NVIDIA GPU with Apache-2.0 C11 CUDA memory and SM interposition (~600 LOC, +0.08% launch overhead) for Docker, Kubernetes, vLLM, SGLang, and PyTorch.
-      </p>
-
-      <div class="hero-actions">
-        <a class="btn-primary lg" href="/fleet">Open Fleet Console</a>
-        <div class="install-pill" role="region" aria-label="Install open-vgpu">
-          <code id="install-cmd-text">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh</code>
-          <button type="button" class="pill-copy-btn" id="install-copy-btn" aria-label="Copy install command">Copy</button>
+    <div class="slicer-card">
+      <div class="slicer-top">
+        <div class="hw-picker">
+          <label for="hw-select">GPU</label>
+          <select id="hw-select" class="hw-select">
+            <option value="h100" selected>H100 80 GB</option>
+            <option value="a100">A100 80 GB</option>
+            <option value="h200">H200 141 GB</option>
+            <option value="rtx4090">RTX 4090 24 GB</option>
+          </select>
+        </div>
+        <div class="mode-group" role="group" aria-label="Memory mode">
+          <button type="button" class="mode-btn active" data-mode="oss" aria-pressed="true">Fixed limits (Apache-2.0)</button>
+          <button type="button" class="mode-btn mode-fabric" data-mode="fabric" aria-pressed="false">Nodus Fabric</button>
         </div>
       </div>
 
-      <details class="disclosure-drawer hero-cli-drawer">
-        <summary>Quickstart CLI, uv, and Kubernetes Helm commands</summary>
-        <div class="alt-installs">
-          <div class="alt-row">
-            <span class="alt-label">1-Line Run</span>
-            <code class="alt-code" id="quickstart-run-cmd">open-vgpu run -g 0 -m 12g --sm 50% -- python3 train.py</code>
-            <button type="button" class="btn-secondary alt-copy-btn" data-copy-id="quickstart-run-cmd">Copy</button>
+      <div class="slicer-stage">
+        <div class="bar-summary">
+          <div class="gpu-heading">
+            <span id="slicer-gpu-title">H100 80 GB</span>
+            <span class="engine-pill" id="slicer-engine-badge">Fixed cap · 80 GiB</span>
           </div>
-          <div class="alt-row">
-            <span class="alt-label">Python / uv</span>
-            <code class="alt-code" id="alt-cmd-pypi">uv tool install open-vgpu &amp;&amp; open-vgpu status --table</code>
-            <button type="button" class="btn-secondary alt-copy-btn" data-copy-id="alt-cmd-pypi">Copy</button>
-          </div>
-          <div class="alt-row">
-            <span class="alt-label">OCI Helm</span>
-            <code class="alt-code" id="alt-cmd-helm">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0 -n kube-system --set slicesPerGPU=8 --set webhook.enabled=true</code>
-            <button type="button" class="btn-secondary alt-copy-btn" data-copy-id="alt-cmd-helm">Copy</button>
-          </div>
-        </div>
-      </details>
-    </section>
-
-    <!-- Framed Light Preview of the Fleet Console & Interactive Slicer -->
-    <section id="slicer" aria-label="Fleet Console and GPU Slice Preview">
-      <div class="preview-frame">
-        <div class="preview-chrome">
-          <div class="chrome-left">
-            <span class="chrome-url">vgpu.nodus-compute.ai/fleet</span>
-            <span class="chrome-divider" aria-hidden="true"></span>
-            <label for="hw-select" class="visually-hidden">Accelerator</label>
-            <select id="hw-select" class="hw-select">
-              <option value="h100" selected>dgx-h100-01 · H100 80 GB</option>
-              <option value="a100">ampere-04 · A100 80 GB</option>
-              <option value="h200">hopper-02 · H200 141 GB</option>
-              <option value="rtx4090">ada-edge-01 · RTX 4090 24 GB</option>
-            </select>
-          </div>
-
-          <div class="chrome-right">
-            <span class="vram-summary-txt" id="slicer-vram-kpi">74 / 80 GiB packed</span>
-            <span class="status-pill"><span class="status-dot" aria-hidden="true"></span>Online</span>
-            <div class="mode-switch" role="group" aria-label="Memory mode">
-              <button type="button" class="mode-btn active" data-mode="core">Apache-2.0 Core</button>
-              <button type="button" class="mode-btn" data-mode="fabric">Nodus Fabric</button>
-            </div>
-          </div>
+          <div class="vram-summary-txt" id="slicer-vram-kpi">74 / 80 GiB assigned · 6 GiB free</div>
         </div>
 
-        <div class="preview-body">
-          <div class="gpu-bar-header">
-            <div class="gpu-title-group">
-              <span class="gpu-mono-name" id="slicer-gpu-title">dgx-h100-01 · GPU 0 (H100 80 GB)</span>
-              <span class="engine-pill" id="slicer-engine-badge">Fixed cap · 80 GiB</span>
-            </div>
-            <span class="vram-summary-txt" id="slicer-save-kpi">4 slices · 100% SM</span>
+        <div class="hbm-bar-wrap">
+          <div class="hbm-phys-label" id="hbm-phys-label" hidden>80 GiB physical card</div>
+          <div class="hbm-phys-marker" id="hbm-phys-marker" hidden></div>
+          <div class="hbm-bar" id="hbm-bar" role="img" aria-label="GPU VRAM allocation bar"></div>
+        </div>
+        <div class="bar-caption">
+          <span id="hbm-caption-left">Exact per-slice cuMemGetInfo ceiling.</span>
+          <span class="bar-kpi-mono" id="slicer-save-kpi">4 jobs · 1 GPU</span>
+        </div>
+
+        <div class="slices-list" id="slices-list"></div>
+
+        <div class="slicer-actions">
+          <div class="slicer-btn-row">
+            <button type="button" class="btn-oom" id="sim-oom-btn">Simulate out-of-memory error</button>
+            <button type="button" class="btn-subtle" id="add-slice-btn">+ Add job</button>
           </div>
+          <span class="denials-txt" id="denials-counter">Contained OOM denials: 0</span>
+        </div>
 
-          <div class="hbm-bar-wrap">
-            <div class="hbm-phys-label" id="hbm-phys-label" hidden>80 GiB physical card</div>
-            <div class="hbm-phys-marker" id="hbm-phys-marker" hidden></div>
-            <div class="hbm-bar" id="hbm-bar" role="img" aria-label="GPU VRAM allocation bar"></div>
-          </div>
+        <div class="oom-receipt" id="oom-receipt" role="status" aria-live="polite" hidden></div>
 
-          <div class="bar-caption">
-            <span id="hbm-caption-left">Each process sees only its assigned cuMemGetInfo slice ceiling.</span>
-            <span class="tabular" style="font-family:var(--mono);font-size:12px" id="denials-counter">Contained OOM denials: 0</span>
-          </div>
-
-          <div class="slices-list" id="slices-list"></div>
-
-          <div class="slicer-actions">
-            <div class="slicer-btns">
-              <button type="button" class="btn-secondary" id="add-slice-btn">+ Add slice</button>
-              <button type="button" class="btn-secondary" id="sim-oom-btn">Simulate out-of-memory error</button>
-            </div>
-            <a class="btn-secondary" href="/fleet">Manage live nodes in Fleet Console →</a>
-          </div>
-
-          <div class="oom-receipt" id="oom-receipt" role="status" aria-live="polite" hidden></div>
-
-          <details class="disclosure-drawer">
-            <summary>Generated CLI commands &amp; Kubernetes Pod YAML</summary>
-            <div class="config-card">
-              <div class="config-bar">
-                <div class="cfg-tabs" role="tablist" aria-label="Configuration format">
-                  <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI commands</button>
-                  <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes YAML</button>
-                </div>
-                <button type="button" class="btn-secondary" id="cfg-copy-btn">Copy</button>
+        <details class="disclosure-drawer">
+          <summary>Generated CLI commands &amp; Kubernetes YAML</summary>
+          <div class="config-card">
+            <div class="config-bar">
+              <div class="cfg-tabs" role="tablist" aria-label="Configuration format">
+                <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI commands</button>
+                <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes YAML</button>
               </div>
-              <pre class="config-pre" role="region" aria-label="Generated configuration" tabindex="0"><code id="cfg-output"></code></pre>
+              <button type="button" class="copy-btn" id="cfg-copy-btn">Copy</button>
             </div>
-          </details>
-        </div>
+            <pre class="config-pre" role="region" aria-label="Generated configuration" tabindex="0"><code id="cfg-output"></code></pre>
+          </div>
+        </details>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <!-- 3 Quiet Technical Proof Cards -->
-    <section class="proof-grid" aria-label="Technical guarantees">
-      <article class="proof-card">
-        <h2>Exact cuMemGetInfo</h2>
-        <p>
-          Intercepts CUDA memory queries and all 24 allocation paths at runtime so PyTorch, <code>vLLM</code>, and <code>SGLang</code> size startup KV caches against the exact slice ceiling without OOMs.
-        </p>
-      </article>
-
-      <article class="proof-card">
-        <h2>Zero-Header C11 Shim</h2>
-        <p>
-          Compiles to a single ~600 LOC shared library (<code>libopenvgpu.so</code>, Ubuntu 20.04 <code>glibc 2.31+</code>) with zero CUDA SDK headers, adding +0.08% launch overhead on stock NVIDIA drivers.
-        </p>
-      </article>
-
-      <article class="proof-card">
-        <h2>Kubernetes &amp; DRA Ready</h2>
-        <p>
-          Enforce VRAM and SM duty-cycle quotas in Docker CDI, Kubernetes Device Plugin, Dynamic Resource Allocation (<code>gpu.open-vgpu.ai</code>), or drop-in <code>HAMi</code> manifests.
-        </p>
-      </article>
-    </section>
-
-    <!-- Clean Monochrome Ecosystem Comparison -->
-    <section id="comparison" aria-labelledby="comparison-heading">
+  <!-- 02 · STACK COMPARISON -->
+  <section class="managed" id="comparison" aria-labelledby="comparison-heading">
+    <div class="frame">
       <div class="section-head">
-        <div>
-          <span class="section-index">Ecosystem Comparison</span>
-          <h2 id="comparison-heading">How open-vgpu fits your GPU stack</h2>
-        </div>
-        <p>Replace shared-fault daemons on Kubernetes, or pack multiple jobs inside cloud GPU VMs provisioned by your orchestrator.</p>
+        <span class="section-index">02 · Stack Comparison</span>
+        <h2 id="comparison-heading">Built for <em>your stack.</em></h2>
       </div>
 
       <div class="table-wrap" role="region" aria-labelledby="comparison-heading" tabindex="0">
         <table class="compare-table">
-          <caption class="visually-hidden">Comparison across open-vgpu, Project-HAMi, NVIDIA MPS and Time-Slicing, MIG and DRA, KAI Scheduler, SkyPilot and dstack, and Nodus Fabric</caption>
+          <caption class="visually-hidden">Stack comparison across open-vgpu, Project-HAMi, MPS and Time-Slicing, MIG and K8s DRA, KAI Scheduler, SkyPilot and dstack, and Nodus Fabric</caption>
           <thead>
             <tr>
-              <th scope="col">Platform</th>
-              <th scope="col">VRAM &amp; cuMemGetInfo</th>
-              <th scope="col">SM Compute Control</th>
-              <th scope="col">Fault Isolation &amp; Portability</th>
-              <th scope="col">Fit</th>
+              <th scope="col">Layer</th>
+              <th scope="col">VRAM Limit</th>
+              <th scope="col">cuMemGetInfo</th>
+              <th scope="col">SM Control</th>
+              <th scope="col">Portability</th>
             </tr>
           </thead>
           <tbody>
-            <tr class="row-primary">
+            <tr class="row-highlight">
               <th scope="row">open-vgpu (Apache-2.0)</th>
-              <td>Exact MiB cap across 24/24 CUDA doors + virtualized slice <code>cuMemGetInfo</code></td>
-              <td>OSS SM duty-cycle limiter (<code>--sm</code>, <code>VGPU_SM_LIMIT</code>, <code>CUDA_DEVICE_SM_LIMIT</code>, <code>gpucores</code>)</td>
-              <td>Separate CUDA contexts · ~600 LOC C11 · Ubuntu 20.04 <code>glibc 2.31+</code></td>
-              <td>CLI, Docker CDI v0.6.0, K8s Device Plugin &amp; 1.32+ DRA</td>
+              <td>Hard per-slice cap</td>
+              <td>Exact slice size</td>
+              <td>Duty-cycle (<code>--sm</code>)</td>
+              <td>~600 LOC C11 · glibc 2.31+</td>
             </tr>
             <tr>
-              <th scope="row">Project-HAMi</th>
-              <td>Leaks physical 80 GiB host <code>cuMemGetInfo</code> (triggers <code>vLLM</code> startup OOMs)</td>
-              <td>Token-bucket core throttle (+9.6% launch overhead, 32× slower lookup)</td>
-              <td>Separate CUDA contexts · ~22.7k LOC CMake + CUDA Toolkit SDK coupling</td>
-              <td>Drop-in migration to <code>open-vgpu</code> with zero YAML edits</td>
+              <th scope="row">Project-HAMi (HAMi)</th>
+              <td>Hard cap (+9.6% launch)</td>
+              <td>Leaks host VRAM</td>
+              <td>Token-bucket (+9.6%)</td>
+              <td>~22.7k LOC CMake</td>
             </tr>
             <tr>
-              <th scope="row">NVIDIA MPS / Time-Slicing</th>
-              <td>Time-slicing enforces 0 VRAM cap · MPS supports env cap only</td>
-              <td>Time-slicing equal quanta · MPS static thread-% leaves lull SMs idle</td>
-              <td>MPS merges clients into one shared fault domain</td>
-              <td>Replace with <code>open-vgpu</code> for per-process fault boundaries</td>
+              <th scope="row">MPS / Time-Slicing</th>
+              <td>Uncapped or shared fault</td>
+              <td>Physical GPU total</td>
+              <td>Static MPS thread %</td>
+              <td>All NVIDIA GPUs</td>
             </tr>
             <tr>
-              <th scope="row">MIG / DRA</th>
-              <td>Hardware partitions (max 7 fixed profiles on A100, H100, and B200)</td>
-              <td>Fixed hardware GPC/SM partition (not available on RTX 4090 or L40S)</td>
-              <td>Hardware boundary managed via <code>open-vgpu mig</code> &amp; <code>gpu.open-vgpu.ai</code></td>
-              <td>Combine hardware MIG with <code>open-vgpu</code> software slices</td>
+              <th scope="row">MIG / K8s DRA</th>
+              <td>Fixed hardware slices</td>
+              <td>Hardware slice size</td>
+              <td>Fixed SM slices</td>
+              <td>A100 / H100 / B200 only</td>
             </tr>
             <tr>
               <th scope="row">KAI Scheduler</th>
-              <td>Cluster queue scheduler without node-level CUDA memory wall</td>
-              <td>Cluster fair-share queues without kernel launch pacing</td>
-              <td>Standard Kubernetes PodGroups (composes with Kueue &amp; Volcano)</td>
-              <td>Pair <code>KAI Scheduler</code> queues with <code>open-vgpu</code> node enforcement</td>
+              <td>Cluster queue only</td>
+              <td>Pairs with <code>open-vgpu</code></td>
+              <td>Cluster quota</td>
+              <td>Kubernetes</td>
             </tr>
             <tr>
               <th scope="row">SkyPilot &amp; dstack</th>
-              <td>Provisions cloud GPU VMs and containers (whole GPU per task by default)</td>
-              <td>Cloud accelerator selection without sub-GPU SM pacing</td>
-              <td>Multi-cloud VM and container orchestrator</td>
-              <td>Run <code>open-vgpu run -g 0 -m 12g</code> inside <code>SkyPilot</code> or <code>dstack</code> tasks</td>
+              <td>VM orchestrator</td>
+              <td>Pairs via <code>open-vgpu run</code></td>
+              <td>Pairs via <code>--sm</code></td>
+              <td>Multi-cloud &amp; SSH</td>
             </tr>
             <tr>
               <th scope="row">Nodus Fabric</th>
-              <td>Exact slice cap + dynamic 2 MiB CUDA VMM physical page ballooning</td>
-              <td>5 ns CUDA 12.8 Dual-Green-Context SM switching (<code>32 ↔ 132 SMs</code>)</td>
-              <td>4-layer isolation (eBPF, <code>netns</code> firewall, <code>runsc</code>/microVMs, HBM scrub)</td>
-              <td>135.6% verified VRAM (0 OOMs) &amp; cross-org multi-tenancy</td>
+              <td>135.6% VMM ballooning</td>
+              <td>Dynamic virtual cap</td>
+              <td>5 ns Green Contexts</td>
+              <td>4-layer microVM</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="roadmap-bar">
-        <div class="roadmap-copy">
-          <strong>Open roadmap &amp; 4 contributor tracks.</strong> Build with zero external Python or Rust dependencies and zero-GPU mock test suites.
-        </div>
-        <div class="roadmap-links">
-          <a class="btn-secondary" href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noreferrer">ROADMAP.md</a>
-          <a class="btn-secondary" href="https://github.com/nodus-compute/open-vgpu/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">CONTRIBUTING.md</a>
-          <a class="btn-secondary" href="/guides">Migration Playbooks</a>
-        </div>
+      <div class="stack-actions">
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener"><span>Public Roadmap</span><span>→</span></a>
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener"><span>Contribute on GitHub</span><span>→</span></a>
+        <a href="/guides"><span>8 Stack Migration Guides</span><span>→</span></a>
       </div>
-    </section>
-  </main>
 
-  <footer class="site-footer">
-    <div class="frame foot-inner">
-      <span class="foot-meta">Nodus Compute · open-vgpu · Apache-2.0 License</span>
-      <nav class="foot-links" aria-label="Footer">
-        <a href="/guides">Migration Guides</a>
-        <a href="/fleet">Fleet Console</a>
-        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI</a>
-        <a href="/telemetry">Privacy</a>
-        <a href="/llms-full.txt">llms-full.txt</a>
-        <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
-        <span class="foot-domain">vgpu.nodus-compute.ai</span>
-      </nav>
+      <details class="disclosure-drawer">
+        <summary>Runtime specifications &amp; benchmarks</summary>
+        <div class="specs-grid">
+          <div class="spec-cell">+0.08% launch · 32x cuGetProcAddress</div>
+          <div class="spec-cell">~600 LOC zero-header C11 · glibc 2.31+</div>
+          <div class="spec-cell">CDI v0.6 · K8s 1.32+ DRA · Helm</div>
+          <div class="spec-cell">Ampere · Ada · Hopper · Blackwell</div>
+        </div>
+      </details>
     </div>
-  </footer>
+  </section>
+</main>
+
+<footer>
+  <div class="frame foot interior-foot">
+    <div>
+      <a class="brand" href="#top"><i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span></a>
+      <p class="foot-tagline">Apache-2.0 GPU virtualization core by Nodus Compute.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="/guides">Migration Guides</a>
+      <a href="/fleet">Fleet Console</a>
+      <a href="/telemetry">Privacy</a>
+      <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md</a>
+      <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://nodus-compute.ai" target="_blank" rel="noopener">nodus-compute.ai</a>
+    </nav>
+  </div>
+</footer>
 
 <script${nonceAttr}>
 (function () {
-  var INITIAL_STATS = ${embeddedStatsJson};
   var PRIMARY_INSTALL_CMD = 'curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh';
 
   var HARDWARE = {
-    h100: { id: 'h100', host: 'dgx-h100-01', name: 'H100 80 GB', memGib: 80 },
-    a100: { id: 'a100', host: 'ampere-04', name: 'A100 80 GB', memGib: 80 },
-    h200: { id: 'h200', host: 'hopper-02', name: 'H200 141 GB', memGib: 141 },
-    rtx4090: { id: 'rtx4090', host: 'ada-edge-01', name: 'RTX 4090 24 GB', memGib: 24 }
+    h100: { id: 'h100', name: 'H100 80 GB', memGib: 80 },
+    a100: { id: 'a100', name: 'A100 80 GB', memGib: 80 },
+    h200: { id: 'h200', name: 'H200 141 GB', memGib: 141 },
+    rtx4090: { id: 'rtx4090', name: 'RTX 4090 24 GB', memGib: 24 }
   };
 
-  var PALETTE = ['#27272a', '#71717a', '#a1a1aa', '#52525b', '#3f3f46', '#d4d4d8'];
+  var PALETTE = ['#654a7d', '#211c29', '#4834bd', '#8976ab', '#2c7a1b', '#9e5a2a'];
 
   var EXTRA_WORKLOADS = [
     { name: 'SGLang DeepSeek-R1', shortName: 'SGLang', role: '30% SM · serving', cmd: 'python3 -m sglang.launch_server --model deepseek-r1-distill', gib80: 16, gib24: 4 },
@@ -1235,7 +1153,7 @@ footer.site-footer {
 
   var state = {
     hw: 'h100',
-    mode: 'core',
+    mode: 'oss',
     cfgTab: 'cli',
     slices: defaultSlicesFor('h100'),
     nextId: 5,
@@ -1317,7 +1235,7 @@ footer.site-footer {
     for (var i = 0; i < state.slices.length; i++) totalGib += state.slices[i].gib;
 
     if (state.cfgTab === 'cli') {
-      lines.push('# ' + hw.host + ' (' + hw.name + ') — ' + state.slices.length + ' slices (' + totalGib + ' GiB assigned)');
+      lines.push('# ' + hw.name + ' — ' + state.slices.length + ' jobs (' + totalGib + ' GiB assigned)');
       if (state.mode === 'fabric') {
         lines.push('open-vgpu share on --token <your-nodus-token>');
       }
@@ -1357,16 +1275,22 @@ footer.site-footer {
     for (var i = 0; i < state.slices.length; i++) totalGib += state.slices[i].gib;
     var freeGib = Math.max(0, ceiling - totalGib);
 
-    byId('slicer-gpu-title').textContent = hw.host + ' · GPU 0 (' + hw.name + ')';
+    byId('slicer-gpu-title').textContent = hw.name;
     var badge = byId('slicer-engine-badge');
     if (state.mode === 'fabric') {
       badge.textContent = 'Nodus Fabric · 135.6% VMM (' + ceiling + ' GiB)';
+      badge.style.color = '#654a7d';
+      badge.style.borderColor = '#b9a0cf';
+      badge.style.background = '#eae4f6';
     } else {
       badge.textContent = 'Fixed cap · ' + hw.memGib + ' GiB';
+      badge.style.color = '#4c375e';
+      badge.style.borderColor = '#d0c2dc';
+      badge.style.background = '#eee8f4';
     }
 
-    byId('slicer-vram-kpi').textContent = totalGib + ' / ' + ceiling + ' GiB packed';
-    byId('slicer-save-kpi').textContent = state.slices.length + ' slices · ' + freeGib + ' GiB free';
+    byId('slicer-vram-kpi').textContent = totalGib + ' / ' + ceiling + ' GiB assigned · ' + freeGib + ' GiB free';
+    byId('slicer-save-kpi').textContent = state.slices.length + ' jobs · 1 GPU';
 
     var physMarker = byId('hbm-phys-marker');
     var physLabel = byId('hbm-phys-label');
@@ -1388,17 +1312,17 @@ footer.site-footer {
       var sl = state.slices[sIdx];
       var seg = document.createElement('div');
       seg.className = 'hbm-seg' + (state.rogueSliceId === sl.id ? ' rogue-flash' : '');
-      var widthPct = Math.max(1.5, (sl.gib / ceiling) * 100);
+      var widthPct = Math.max(2, (sl.gib / ceiling) * 100);
       seg.style.width = widthPct.toFixed(2) + '%';
       seg.style.background = PALETTE[sIdx % PALETTE.length];
-      seg.title = sl.name + ' · ' + sl.gib + ' GiB';
+      seg.textContent = widthPct >= 13 ? ((sl.shortName || sl.name) + ' · ' + sl.gib + 'G') : (widthPct >= 7 ? (sl.gib + 'G') : '');
       bar.appendChild(seg);
     }
 
     if (state.mode === 'fabric') {
-      byId('hbm-caption-left').textContent = 'Nodus Fabric pages inactive memory beyond physical capacity when peaks do not overlap.';
+      byId('hbm-caption-left').textContent = '2 MiB CUDA VMM ballooning up to 135.6% virtual VRAM.';
     } else {
-      byId('hbm-caption-left').textContent = 'Each process sees only its assigned cuMemGetInfo slice ceiling.';
+      byId('hbm-caption-left').textContent = 'Exact per-slice cuMemGetInfo ceiling.';
     }
 
     var list = byId('slices-list');
@@ -1497,9 +1421,11 @@ footer.site-footer {
   for (var m = 0; m < modeBtns.length; m++) {
     modeBtns[m].addEventListener('click', function () {
       var nextMode = this.getAttribute('data-mode');
-      state.mode = nextMode === 'fabric' ? 'fabric' : 'core';
+      state.mode = nextMode === 'fabric' ? 'fabric' : 'oss';
       for (var j = 0; j < modeBtns.length; j++) {
-        modeBtns[j].classList.toggle('active', modeBtns[j].getAttribute('data-mode') === state.mode);
+        var active = modeBtns[j].getAttribute('data-mode') === state.mode;
+        modeBtns[j].classList.toggle('active', active);
+        modeBtns[j].setAttribute('aria-pressed', active ? 'true' : 'false');
       }
       clampSlicesToCeiling();
       renderSlicer();
@@ -1568,11 +1494,10 @@ footer.site-footer {
     var strong = document.createElement('strong');
     strong.textContent = 'CUDA_ERROR_OUT_OF_MEMORY contained: ';
     receipt.appendChild(strong);
-    var msg = '"' + rogue.name + '" exceeded its ' + rogue.gib +
-      ' GiB slice fence and received a clean OOM return. ' +
+    var msg = rogue.name + ' hit its ' + rogue.gib + ' GiB cap. ' +
       (otherCount > 0
-        ? 'The other ' + otherCount + (otherCount === 1 ? ' slice' : ' slices') + ' on GPU 0 continued uninterrupted.'
-        : 'GPU 0 stayed healthy with zero driver resets.');
+        ? 'All other ' + otherCount + (otherCount === 1 ? ' job' : ' jobs') + ' kept running.'
+        : 'GPU 0 stayed healthy.');
     receipt.appendChild(document.createTextNode(msg));
     receipt.hidden = false;
 
@@ -1582,16 +1507,6 @@ footer.site-footer {
       renderSlicer();
     }, 1600);
   });
-
-  if (!INITIAL_STATS.physical_gpus_7d) {
-    fetch('/api/v1/telemetry/public').then(function (r) {
-      return r.ok ? r.json() : null;
-    }).then(function (d) {
-      if (d && d.ok && d.physical_gpus_7d > 0 && byId('live-community-stat')) {
-        byId('live-community-stat').textContent = d.physical_gpus_7d + ' active community GPUs · Apache-2.0';
-      }
-    }).catch(function () {});
-  }
 
   renderSlicer();
 })();
