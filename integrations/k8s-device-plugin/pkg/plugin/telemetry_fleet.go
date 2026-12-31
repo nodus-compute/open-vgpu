@@ -3,6 +3,7 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -14,8 +15,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
@@ -132,12 +133,12 @@ func isCIEnv(getenv func(string) string) bool {
 }
 
 // IsTelemetryOptedOut returns true when ANY supported opt-out environment variable
-// (OPEN_VGPU_NO_ANALYTICS, DO_NOT_TRACK, or SCARF_NO_ANALYTICS) is truthy ("1", "true", "yes", "on").
+// (OPEN_VGPU_NO_ANALYTICS, OPEN_VGPU_NO_TELEMETRY, DO_NOT_TRACK, or SCARF_NO_ANALYTICS) is truthy ("1", "true", "yes", "on").
 func IsTelemetryOptedOut(getenv func(string) string) bool {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	for _, key := range []string{"OPEN_VGPU_NO_ANALYTICS", "DO_NOT_TRACK", "SCARF_NO_ANALYTICS"} {
+	for _, key := range []string{"OPEN_VGPU_NO_ANALYTICS", "OPEN_VGPU_NO_TELEMETRY", "DO_NOT_TRACK", "SCARF_NO_ANALYTICS"} {
 		if isTruthyEnv(getenv(key)) {
 			return true
 		}
@@ -451,22 +452,105 @@ func (s *Server) StartFleetSyncLoop(ctx context.Context, interval time.Duration,
 	return done
 }
 
-// BuildTelemetryPayload builds the anonymous zero-PII open_vgpu.telemetry.v1 heartbeat payload.
-func (s *Server) BuildTelemetryPayload(nodeName string, getenv func(string) string) TelemetryPayload {
+func randomInstallSeedHex() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return fmt.Sprintf("fallback-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(raw[:])
+}
+
+func readOrPersistInstallSeed(stateDir string, fallbackSeed string) string {
+	dirInfo, err := os.Lstat(stateDir)
+	if err == nil {
+		if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+			return fallbackSeed
+		}
+	} else if os.IsNotExist(err) {
+		if mkErr := os.MkdirAll(stateDir, 0o700); mkErr != nil {
+			return fallbackSeed
+		}
+	} else {
+		return fallbackSeed
+	}
+
+	idPath := filepath.Join(stateDir, "telemetry_id")
+	if info, err := os.Lstat(idPath); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fallbackSeed
+		}
+		if raw, err := os.ReadFile(idPath); err == nil {
+			if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+
+	tmpPath := filepath.Join(stateDir, ".telemetry_id."+randomInstallSeedHex()+".tmp")
+	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fallbackSeed
+	}
+	_, writeErr := f.WriteString(fallbackSeed + "\n")
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(tmpPath)
+		return fallbackSeed
+	}
+	if err := os.Link(tmpPath, idPath); err != nil {
+		_ = os.Remove(tmpPath)
+		if info, stErr := os.Lstat(idPath); stErr == nil && info.Mode().IsRegular() {
+			if raw, rErr := os.ReadFile(idPath); rErr == nil {
+				if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+		return fallbackSeed
+	}
+	_ = os.Remove(tmpPath)
+	return fallbackSeed
+}
+
+func (s *Server) telemetryInstallID(getenv func(string) string) string {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	resolvedNode := resolveNodeName(nodeName, getenv)
+	stateDir := strings.TrimSpace(getenv("OPEN_VGPU_STATE_DIR"))
+
+	s.mu.Lock()
+	if s.telemetrySeed == "" {
+		s.telemetrySeed = randomInstallSeedHex()
+	}
+	memSeed := s.telemetrySeed
+	s.mu.Unlock()
+
+	seed := memSeed
+	if stateDir != "" {
+		seed = readOrPersistInstallSeed(stateDir, memSeed)
+		s.mu.Lock()
+		s.telemetrySeed = seed
+		s.mu.Unlock()
+	}
+
+	digest := sha256.Sum256([]byte("open-vgpu-k8s-install-v2:" + seed))
+	return hex.EncodeToString(digest[:])
+}
+
+// BuildTelemetryPayload builds the anonymous zero-PII open_vgpu.telemetry.v1 heartbeat payload.
+func (s *Server) BuildTelemetryPayload(_ string, getenv func(string) string) TelemetryPayload {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
 	gpuSummaries, _ := s.schedulerSummarySafe()
 
-	uuids := make([]string, 0, len(gpuSummaries))
 	models := make([]string, 0, len(gpuSummaries))
 	seenModels := make(map[string]bool, len(gpuSummaries))
 	var totalVRAM uint64
 	activeSlices := 0
 
 	for _, g := range gpuSummaries {
-		uuids = append(uuids, g.UUID)
 		model := strings.TrimSpace(g.Name)
 		if model != "" && !seenModels[model] {
 			seenModels[model] = true
@@ -475,10 +559,8 @@ func (s *Server) BuildTelemetryPayload(nodeName string, getenv func(string) stri
 		totalVRAM += g.TotalMemoryMB
 		activeSlices += g.ActivePodCount
 	}
-	sort.Strings(uuids)
 
-	digest := sha256.Sum256([]byte("open-vgpu-k8s:" + resolvedNode + ":" + strings.Join(uuids, ",")))
-	installID := hex.EncodeToString(digest[:])
+	installID := s.telemetryInstallID(getenv)
 
 	return TelemetryPayload{
 		Schema:       TelemetrySchema,

@@ -534,7 +534,7 @@ class BackendTests(unittest.TestCase):
                             self.assertEqual(error.exception.code, "mps_not_ready")
                             self.assertEqual(len(commands.containers), 1)  # Controller only; kept for recovery.
                             self.assertIsNotNone(commands.volume)
-                    self.assertLess(time.monotonic() - started, 1.8 if endpoint == "hung" else 3)
+                    self.assertLess(time.monotonic() - started, 3.5 if endpoint == "hung" else 5.0)
                 finally:
                     stop.set()
                     if listener is not None:

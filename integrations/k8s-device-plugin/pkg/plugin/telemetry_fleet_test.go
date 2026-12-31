@@ -32,7 +32,7 @@ func shortSocketTempDir(t *testing.T) string {
 }
 
 func TestTelemetryOptOutMatrix(t *testing.T) {
-	optOutVars := []string{"OPEN_VGPU_NO_ANALYTICS", "DO_NOT_TRACK", "SCARF_NO_ANALYTICS"}
+	optOutVars := []string{"OPEN_VGPU_NO_ANALYTICS", "OPEN_VGPU_NO_TELEMETRY", "DO_NOT_TRACK", "SCARF_NO_ANALYTICS"}
 	cases := []struct {
 		val  string
 		want bool
@@ -149,10 +149,39 @@ func TestSendTelemetryPingOnceSchemaOptOutAndFaultTolerance(t *testing.T) {
 	if _, err := hex.DecodeString(got.InstallID); err != nil {
 		t.Fatalf("install_id is not valid hex: %v", err)
 	}
-	// Verify deterministic SHA-256 of "open-vgpu-k8s:<nodeName>:<sortedGPUUUIDs>" and zero raw hostname leakage.
-	wantHash := sha256.Sum256([]byte("open-vgpu-k8s:k8s-gpu-worker-07:GPU-AAA,GPU-BBB,GPU-CCC"))
-	if got.InstallID != hex.EncodeToString(wantHash[:]) {
-		t.Fatalf("install_id mismatch: got %s, want %s", got.InstallID, hex.EncodeToString(wantHash[:]))
+	// Verify install_id is derived from a random seed rather than nodeName or GPU UUIDs,
+	// preventing cross-endpoint correlation with fleet sync snapshots.
+	legacyDeterministic := sha256.Sum256([]byte("open-vgpu-k8s:k8s-gpu-worker-07:GPU-AAA,GPU-BBB,GPU-CCC"))
+	if got.InstallID == hex.EncodeToString(legacyDeterministic[:]) {
+		t.Fatalf("install_id must not be derived from node name and GPU UUIDs: %s", got.InstallID)
+	}
+	if again := srv.BuildTelemetryPayload("k8s-gpu-worker-07", getenv); again.InstallID != got.InstallID {
+		t.Fatalf("expected stable install_id across calls on same Server: %s vs %s", again.InstallID, got.InstallID)
+	}
+	srv2 := NewServer(alloc)
+	if other := srv2.BuildTelemetryPayload("k8s-gpu-worker-07", getenv); other.InstallID == got.InstallID {
+		t.Fatalf("expected fresh random install_id on independent unpersisted Server, got identical %s", other.InstallID)
+	}
+	persistDir := t.TempDir()
+	persistEnv := func(k string) string {
+		if k == "OPEN_VGPU_STATE_DIR" {
+			return persistDir
+		}
+		return env[k]
+	}
+	srvPersist1 := NewServer(alloc)
+	persistedID1 := srvPersist1.BuildTelemetryPayload("k8s-gpu-worker-07", persistEnv).InstallID
+	idInfo, statErr := os.Lstat(filepath.Join(persistDir, "telemetry_id"))
+	if statErr != nil {
+		t.Fatalf("expected persisted telemetry_id file: %v", statErr)
+	}
+	if idInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 telemetry_id permissions, got %o", idInfo.Mode().Perm())
+	}
+	srvPersist2 := NewServer(alloc)
+	persistedID2 := srvPersist2.BuildTelemetryPayload("different-node-name", persistEnv).InstallID
+	if persistedID1 != persistedID2 {
+		t.Fatalf("expected persisted install_id across Server restart: %s vs %s", persistedID1, persistedID2)
 	}
 	rawJSON, _ := json.Marshal(raw)
 	if strings.Contains(string(rawJSON), "k8s-gpu-worker-07") || strings.Contains(string(rawJSON), "GPU-AAA") {

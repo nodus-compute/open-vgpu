@@ -377,6 +377,44 @@ def _decode_master_key_bytes(raw_data: bytes, source: Path) -> bytes:
     return decoded
 
 
+def _open_verified_master_key(cand: Path, *, euid: int, must_exist: bool) -> bytes | None:
+    if cand.is_symlink():
+        raise Error("insecure_key_file", f"refusing symlinked master key {cand}", 503)
+    if not cand.exists():
+        if must_exist:
+            raise Error("invalid_key_file", f"OPEN_VGPU_MASTER_KEY_FILE {cand} does not exist", 503)
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(cand), flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Error("insecure_key_file", f"refusing symlinked master key {cand}", 503) from None
+        if exc.errno == errno.ENOENT and not must_exist:
+            return None
+        raise Error("insecure_key_file", f"cannot open master key {cand}: {exc}", 503) from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise Error("insecure_key_file", f"master key {cand} must be a regular file", 503)
+        if (st.st_mode & 0o077) != 0:
+            raise Error(
+                "insecure_key_file",
+                f"master key {cand} must not grant group or world permissions",
+                503,
+            )
+        if st.st_uid not in {0, euid}:
+            raise Error(
+                "insecure_key_file",
+                f"master key {cand} is owned by unexpected UID {st.st_uid}",
+                503,
+            )
+        raw = os.read(fd, 512)
+    finally:
+        os.close(fd)
+    return _decode_master_key_bytes(raw, cand)
+
+
 def load_or_create_host_master_key(state_dir: Path | str) -> bytes:
     """Resolve 32-byte host master key from systemd credentials, env key file, or 0400 local key."""
     candidates: list[tuple[Path, bool]] = []
@@ -392,46 +430,34 @@ def load_or_create_host_master_key(state_dir: Path | str) -> bytes:
 
     euid = os.geteuid()
     for cand, must_exist in candidates:
-        if cand.is_symlink():
-            raise Error("insecure_key_file", f"refusing symlinked master key {cand}", 503)
-        if not cand.exists():
-            if must_exist:
-                raise Error("invalid_key_file", f"OPEN_VGPU_MASTER_KEY_FILE {cand} does not exist", 503)
-            continue
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            fd = os.open(str(cand), flags)
-        except OSError as exc:
-            if exc.errno == errno.ELOOP:
-                raise Error("insecure_key_file", f"refusing symlinked master key {cand}", 503) from None
-            if exc.errno == errno.ENOENT and not must_exist:
-                continue
-            raise Error("insecure_key_file", f"cannot open master key {cand}: {exc}", 503) from None
-        try:
-            st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode):
-                raise Error("insecure_key_file", f"master key {cand} must be a regular file", 503)
-            if (st.st_mode & 0o077) != 0:
-                raise Error(
-                    "insecure_key_file",
-                    f"master key {cand} must not grant group or world permissions",
-                    503,
-                )
-            if st.st_uid not in {0, euid}:
-                raise Error(
-                    "insecure_key_file",
-                    f"master key {cand} is owned by unexpected UID {st.st_uid}",
-                    503,
-                )
-            raw = os.read(fd, 512)
-        finally:
-            os.close(fd)
-        return _decode_master_key_bytes(raw, cand)
+        existing = _open_verified_master_key(cand, euid=euid, must_exist=must_exist)
+        if existing is not None:
+            return existing
 
     fresh = secrets.token_bytes(32)
     encoded = base64.urlsafe_b64encode(fresh) + b"\n"
-    atomic_write_mode(local_kf, encoded, mode=0o400, secure_parent=True, error_code="insecure_key_file")
-    return fresh
+    staged = st_dir / f".master.key.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    atomic_write_mode(staged, encoded, mode=0o400, secure_parent=True, error_code="insecure_key_file")
+    try:
+        if local_kf.is_symlink():
+            raise Error("insecure_key_file", f"refusing symlinked master key {local_kf}", 503)
+        try:
+            os.link(staged, local_kf)
+            return fresh
+        except FileExistsError:
+            winner = _open_verified_master_key(local_kf, euid=euid, must_exist=True)
+            assert winner is not None
+            return winner
+        except OSError as exc:
+            if exc.errno not in {errno.EPERM, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP), errno.EXDEV}:
+                raise Error("insecure_key_file", f"cannot publish master key {local_kf}: {exc}", 503) from None
+            os.replace(staged, local_kf)
+            return fresh
+    finally:
+        try:
+            staged.unlink()
+        except OSError:
+            pass
 
 
 def _b64u_encode(data: bytes) -> str:
@@ -583,8 +609,11 @@ def _scan_artifact_directory(directory: Path | str) -> list[dict[str, Any]]:
     if not base.exists() or not base.is_dir():
         raise Error("checkpoint_dir_not_found", f"checkpoint directory {base} does not exist", 400)
 
+    def _on_walk_error(exc: OSError) -> None:
+        raise Error("checkpoint_unreadable_entry", f"cannot scan checkpoint directory: {exc}", 403) from None
+
     entries: list[dict[str, Any]] = []
-    for root, dirnames, filenames in os.walk(base, topdown=True, followlinks=False):
+    for root, dirnames, filenames in os.walk(base, topdown=True, followlinks=False, onerror=_on_walk_error):
         root_p = Path(root)
         if root_p.is_symlink():
             raise Error("unsafe_checkpoint_symlink", f"refusing symlinked subdirectory {root_p}", 400)
@@ -603,6 +632,8 @@ def _scan_artifact_directory(directory: Path | str) -> list[dict[str, Any]]:
             except OSError as exc:
                 if exc.errno == errno.ELOOP:
                     raise Error("unsafe_checkpoint_symlink", f"refusing symlink in checkpoint: {fp}", 400) from None
+                if exc.errno in {errno.EACCES, errno.EPERM}:
+                    raise Error("checkpoint_unreadable_entry", f"cannot read checkpoint file {fp}: {exc}", 403) from None
                 raise
             h = hashlib.sha256()
             size = 0

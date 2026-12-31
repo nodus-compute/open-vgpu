@@ -73,7 +73,8 @@ jobs:
             -f state=success \
             -f context="CLA Check / cla" \
             -f description="CLA signed via PR comment"
-          FAILED_RUN_IDS=$(gh api "repos/${{ github.repository }}/actions/workflows/cla.yml/runs?head_sha=$HEAD_SHA&event=pull_request" --jq '.workflow_runs[] | select(.conclusion == "failure") | .id' || true)
-          for run_id in $FAILED_RUN_IDS; do
-            gh api -X POST "repos/${{ github.repository }}/actions/runs/$run_id/rerun" || true
-          done
+          FAILED_RUN_ID=$(gh api "repos/${{ github.repository }}/actions/workflows/cla.yml/runs?head_sha=$HEAD_SHA&event=pull_request" \
+            --jq '[.workflow_runs[] | select(.conclusion == "failure" and ((.pull_requests | length == 0) or any(.pull_requests[]?; .number == ('"$PR_NUM"' | tonumber))))][0].id // empty' || true)
+          if [ -n "$FAILED_RUN_ID" ]; then
+            gh api -X POST "repos/${{ github.repository }}/actions/runs/$FAILED_RUN_ID/rerun" || true
+          fi

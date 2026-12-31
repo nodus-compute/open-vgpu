@@ -29,7 +29,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +41,7 @@ TELEMETRY_SCHEMA = "open_vgpu.telemetry.v1"
 DEFAULT_TELEMETRY_URL = "https://vgpu.nodus-compute.ai/api/v1/telemetry/ping"
 OPT_OUT_ENV_VARS: tuple[str, ...] = (
     "OPEN_VGPU_NO_ANALYTICS",
+    "OPEN_VGPU_NO_TELEMETRY",
     "DO_NOT_TRACK",
     "SCARF_NO_ANALYTICS",
 )
@@ -60,6 +60,7 @@ _ENTERPRISE_TIERS = frozenset({"enterprise_licensed", "fabric_enterprise", "nodu
 
 _PINGED_ONCE = False
 _PING_LOCK = threading.Lock()
+_EPHEMERAL_INSTALL_SEED = secrets.token_hex(16)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -233,24 +234,29 @@ def set_telemetry_enabled(state_dir: Path, enabled: bool) -> dict[str, Any]:
 
 
 def get_or_create_install_id(state_dir: Path, *, allow_persist: bool = True) -> str:
-    """Return a 64-char SHA-256 anonymous install identifier without exposing raw IDs."""
+    """Return a 64-char SHA-256 anonymous install identifier derived strictly from a random seed."""
     st = Path(state_dir)
     id_file = st / "telemetry_id"
     seed = _read_regular_text(id_file)
     if seed is not None and seed.strip():
         clean_seed = seed.strip()
-    elif allow_persist and st.is_dir() and not st.is_symlink():
-        clean_seed = uuid.uuid4().hex
+    elif allow_persist and not st.is_symlink() and (not st.exists() or st.is_dir()):
+        clean_seed = secrets.token_hex(16)
         try:
+            st.mkdir(parents=True, exist_ok=True, mode=0o700)
             _write_private_file_atomic(id_file, clean_seed + "\n")
         except Exception:
-            pass
+            global_id = _read_regular_text(_global_telemetry_config_path().with_name("telemetry_id"))
+            if global_id is not None and global_id.strip():
+                clean_seed = global_id.strip()
+            else:
+                clean_seed = _EPHEMERAL_INSTALL_SEED
     else:
         global_id = _read_regular_text(_global_telemetry_config_path().with_name("telemetry_id"))
         if global_id is not None and global_id.strip():
             clean_seed = global_id.strip()
         else:
-            clean_seed = f"machine:{platform.node()}:{uuid.getnode()}"
+            clean_seed = _EPHEMERAL_INSTALL_SEED
     return hashlib.sha256(f"open-vgpu-install-v1:{clean_seed}".encode("utf-8")).hexdigest()
 
 

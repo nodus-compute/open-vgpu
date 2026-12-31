@@ -54,8 +54,21 @@ SENSITIVE_PREFIXES = (
 )
 
 RISK_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("outbound_network_in_code", re.compile(r"\b(urllib\.request|http\.client|socket\.connect|net\.Dial|TcpStream::connect|curl\s+|wget\s+)\b")),
-    ("dynamic_code_exec", re.compile(r"\b(eval\(|exec\(|os\.system\(|subprocess\.Popen\([^)]*shell\s*=\s*True)\b")),
+    (
+        "outbound_network_in_code",
+        re.compile(
+            r"\b(?:urllib\.request|http\.client|socket\.connect|net\.Dial|TcpStream::connect)\b"
+            r"|\b(?:curl|wget)\s+\S"
+        ),
+    ),
+    (
+        "dynamic_code_exec",
+        re.compile(
+            r"\b(?:eval|exec)\s*\("
+            r"|\bos\.(?:system|popen)\s*\("
+            r"|\bsubprocess\.(?:Popen|run|call|check_call|check_output)\s*\([^)]*shell\s*=\s*True"
+        ),
+    ),
     ("rust_unsafe_block", re.compile(r"\bunsafe\s*\{")),
     ("forbidden_host_device", re.compile(r"(/dev/infiniband|/dev/rdma|/dev/vhost|/var/run/docker\.sock|/etc/nodus|/proc/kcore)")),
     ("credential_env_access", re.compile(r"\b(AWS_SECRET|GITHUB_TOKEN|GH_TOKEN|RUNPOD_API_KEY|LAMBDA_API_KEY|NODUS_.*KEY)\b")),
