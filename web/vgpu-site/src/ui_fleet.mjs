@@ -1,8 +1,8 @@
-// GET /fleet & GET /telemetry — Pure-Light Fractional-GPU Fleet Management Console & Zero-PII Telemetry Docs
-// Direction A (Airy Platform) + Direction B Expandable Per-GPU Nested Slice Rows:
-//   - 100% pure light only (#FAFAFA canvas, #FFFFFF quiet sidebar/header/cards/tables, #F4F4F5 recessed headers & nested slice rows,
-//     1px solid #E4E4E7 borders, #18181B primary actions, monochrome VRAM bars, semantic health indicators only).
-//   - Zero dark mode, zero dark bars or footers, zero purple fills, zero external CDNs, and strictly safe DOM createElement + textContent.
+// GET /fleet & GET /telemetry — Canonical Nodus Compute Light-First Fleet Console & Zero-PII Telemetry Specification
+// Built on the nodus-compute.ai (nodus-compute-hub) architectural design system:
+//   - Light-only palette (--white #fbfafa, --wash #fcfbfd, --ink #211c29, --purple #654a7d, --lav #b9a0cf, --tint #e8dbf0, --pick #eae4f6, --line #dfdae2, --quiet #625b69)
+//   - Instrument display/UI typography + JetBrains Mono Variable tabular metrics + razor-sharp 0px rectilinear geometry
+//   - Strictly safe DOM createElement + textContent rendering (zero innerHTML, zero external CDNs)
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -27,12 +27,13 @@ export function renderFleetHTML(nonce = "") {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#fafafa">
-  <meta name="description" content="Nodus open-vgpu Fleet Console — Manage multi-node NVIDIA GPU fleets, expand per-GPU fractional slices, cordon hosts, and monitor live VRAM packing.">
+  <meta name="theme-color" content="#fbfafa">
+  <meta name="description" content="Nodus open-vgpu Fleet Console — Manage multi-node NVIDIA GPU fleets, inspect per-GPU fractional slices, cordon hosts, and monitor live VRAM packing.">
   <title>Fleet Console · open-vgpu | Nodus Compute</title>
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
+  <link rel="preload" as="image" type="image/svg+xml" href="/marks/nodus.svg">
   <style>
 @font-face {
   font-family: Instrument;
@@ -60,105 +61,118 @@ export function renderFleetHTML(nonce = "") {
 
 :root {
   color-scheme: light;
-  --nd-font-display: Instrument, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --nd-font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --nd-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --line: #dfdae2;
+  --quiet: #625b69;
+  --face: Instrument, Arial, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --nd-font-display: Instrument, Arial, sans-serif;
+  --nd-font-sans: Instrument, "Inter Variable", Arial, sans-serif;
+  --nd-font-mono: var(--mono);
 
   --nd-size-caption: 12px;
-  --nd-size-body: 13px;
-  --nd-size-heading: 15px;
-  --nd-size-kpi: 22px;
-  --nd-tracking-display: -0.018em;
-  --nd-tracking-ui: -0.005em;
+  --nd-size-body: 13.5px;
+  --nd-size-heading: 15.5px;
+  --nd-size-kpi: 23px;
+  --nd-tracking-display: -0.025em;
+  --nd-tracking-ui: -0.008em;
 
-  --nd-sidebar-width: 248px;
+  --nd-sidebar-width: 244px;
   --nd-sidebar-collapsed-width: 60px;
   --nd-nav-item-height: 36px;
   --nd-control-height: 34px;
   --nd-control-height-sm: 30px;
   --nd-table-header-height: 38px;
   --nd-cell-padding-x: 18px;
-  --nd-radius-sm: 6px;
-  --nd-radius-md: 8px;
-  --nd-radius-lg: 12px;
-  --nd-radius-xl: 16px;
 
+  --nd-bg-shell: #fbfafa;
   --nd-bg-canvas: #ffffff;
-  --nd-bg-shell: #fafafa;
-  --nd-bg-subtle: #f4f4f5;
-  --nd-bg-muted: #ececee;
-  --nd-bg-hover: #f4f4f5;
-  --nd-bg-selected: #ececee;
-  --nd-bg-nav-active: #f4f4f5;
-  --nd-bg-badge: #f4f4f5;
-  --nd-bg-overlay: rgba(24, 24, 27, 0.34);
+  --nd-bg-subtle: #f5f2f8;
+  --nd-bg-muted: #efedf3;
+  --nd-bg-hover: #f4eff8;
+  --nd-bg-selected: #eae4f6;
+  --nd-bg-nav-active: #eae4f6;
+  --nd-bg-badge: #f2eef6;
+  --nd-bg-overlay: rgba(33, 28, 41, 0.38);
 
   --nd-surface-card: #ffffff;
   --nd-surface-raised: #ffffff;
-  --nd-surface-sunken: #fafafa;
+  --nd-surface-sunken: #fcfbfd;
 
-  --nd-border-default: #e4e4e7;
-  --nd-border-subtle: #e4e4e7;
-  --nd-border-shell: #e4e4e7;
-  --nd-border-strong: #d4d4d8;
-  --nd-border-control: #d4d4d8;
+  --nd-border-default: #dfdae2;
+  --nd-border-subtle: #ebe6ef;
+  --nd-border-shell: #dfdae2;
+  --nd-border-strong: #c7bcd2;
+  --nd-border-control: #c7bcd2;
 
-  --nd-text-primary: #18181b;
-  --nd-text-body: #27272a;
-  --nd-text-secondary: #52525b;
-  --nd-text-muted: #71717a;
-  --nd-text-faint: #a1a1aa;
+  --nd-text-primary: #211c29;
+  --nd-text-body: #2c2536;
+  --nd-text-secondary: #534a5d;
+  --nd-text-muted: #625b69;
+  --nd-text-faint: #8f8699;
 
-  --nd-action-primary: #18181b;
-  --nd-action-primary-hover: #27272a;
+  --nd-action-primary: #211c29;
+  --nd-action-primary-hover: #654a7d;
   --nd-action-primary-fg: #ffffff;
-  --nd-action-primary-border: #18181b;
+  --nd-action-primary-border: #211c29;
 
   --nd-action-secondary: #ffffff;
-  --nd-action-secondary-hover: #f4f4f5;
-  --nd-action-secondary-border: #e4e4e7;
-  --nd-action-secondary-fg: #18181b;
+  --nd-action-secondary-hover: #eae4f6;
+  --nd-action-secondary-border: #d4cbd9;
+  --nd-action-secondary-fg: #211c29;
 
-  --nd-accent: #18181b;
-  --nd-control-accent: #18181b;
+  --nd-accent: #654a7d;
+  --nd-control-accent: #654a7d;
+  --nd-focus-color: #8462c0;
+  --nd-shadow-dialog: 0 24px 64px rgba(33, 28, 41, 0.16);
 
-  --nd-success-fg: #15803d;
-  --nd-success-dot: #15803d;
-  --nd-success-bg: #f0fdf4;
-  --nd-success-border: #dcfce7;
+  --nd-radius-sm: 0px;
+  --nd-radius-md: 0px;
+  --nd-radius-lg: 0px;
+  --nd-radius-xl: 0px;
 
-  --nd-warning-fg: #b45309;
+  --nd-success-fg: #1f6f43;
+  --nd-success-dot: #1f6f43;
+  --nd-success-bg: #edf7f1;
+  --nd-success-border: #c9e6d4;
+
+  --nd-warning-fg: #945800;
   --nd-warning-dot: #b45309;
-  --nd-warning-bg: #fffbeb;
-  --nd-warning-border: #fef3c7;
+  --nd-warning-bg: #fdf5e6;
+  --nd-warning-border: #f1dcb5;
 
-  --nd-danger-fg: #b91c1c;
-  --nd-danger-dot: #b91c1c;
-  --nd-danger-bg: #fef2f2;
-  --nd-danger-border: #fee2e2;
+  --nd-danger-fg: #a3263a;
+  --nd-danger-dot: #a3263a;
+  --nd-danger-bg: #fdecea;
+  --nd-danger-border: #f3c4ca;
 
-  --nd-neutral-dot: #a1a1aa;
-  --nd-focus-color: #18181b;
-  --nd-shadow-dialog: 0 12px 36px rgba(24, 24, 27, 0.14);
+  --nd-neutral-dot: #8f8699;
 
-  --vram-0: #27272a;
-  --vram-1: #71717a;
-  --vram-2: #a1a1aa;
-  --vram-3: #52525b;
-  --vram-4: #d4d4d8;
-  --vram-5: #3f3f46;
-  --vram-track: #f4f4f5;
+  --vram-0: #654a7d;
+  --vram-1: #211c29;
+  --vram-2: #8976ab;
+  --vram-3: #4c375e;
+  --vram-4: #b9a0cf;
+  --vram-5: #5e5468;
+  --vram-track: #efedf3;
 }
 
 *, *::before, *::after { box-sizing: border-box; border-color: var(--nd-border-default); }
 [hidden] { display: none !important; }
-::selection { background: #e4e4e7; color: var(--nd-text-primary); }
+::selection { background: var(--tint); color: var(--ink); }
 
 body {
   margin: 0;
   min-height: 100dvh;
   font-family: var(--nd-font-sans);
-  font-feature-settings: "cv11", "ss03";
   font-size: var(--nd-size-body);
   line-height: 20px;
   letter-spacing: var(--nd-tracking-ui);
@@ -172,17 +186,18 @@ body {
 p, h1, h2, h3, h4, dl, dt, dd, pre, ul, ol { margin: 0; padding: 0; }
 h1, h2, h3, h4 {
   font-family: var(--nd-font-display);
-  font-weight: 600;
+  font-weight: 580;
   letter-spacing: var(--nd-tracking-display);
   color: var(--nd-text-primary);
 }
-h1 { font-size: 18px; line-height: 1.25; }
-h2 { font-size: var(--nd-size-heading); line-height: 1.35; }
-h3, h4 { font-family: var(--nd-font-sans); font-size: var(--nd-size-body); }
-b, strong, th { font-weight: 600; }
+h1 { font-size: 18px; line-height: 1.2; }
+h2 { font-size: var(--nd-size-heading); line-height: 1.3; }
+h3, h4 { font-family: var(--nd-font-sans); font-size: var(--nd-size-body); font-weight: 580; }
+em { font-style: normal; color: var(--purple); }
+b, strong, th { font-weight: 580; }
 ul, ol { list-style: none; }
 a { color: inherit; text-decoration: none; }
-button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
+button, input, select, textarea { font: inherit; font-variant-numeric: tabular-nums; color: inherit; border-radius: 0; }
 button { cursor: pointer; background: transparent; border: 0; }
 code, pre, kbd { font-family: var(--nd-font-mono); font-size: var(--nd-size-caption); letter-spacing: 0; }
 :focus-visible { outline: 2px solid var(--nd-focus-color); outline-offset: 2px; }
@@ -196,7 +211,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   font-variant-numeric: tabular-nums;
 }
 
-/* Pure-Light App Shell */
+/* Light-First Nodus Console App Shell */
 .nd-app-shell {
   display: flex;
   min-height: 100dvh;
@@ -210,7 +225,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   top: 0;
   height: 100dvh;
   background: var(--nd-bg-canvas);
-  border-right: 1px solid var(--nd-border-default);
+  border-right: 1px solid var(--nd-border-shell);
   transition: width 120ms ease-out;
   z-index: 25;
 }
@@ -227,7 +242,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 18px 14px 16px;
+  padding: 18px 12px 16px;
 }
 
 .nd-rail-top {
@@ -235,7 +250,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 6px;
+  padding: 0 8px;
 }
 
 .nd-mark-link {
@@ -243,20 +258,21 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   align-items: center;
   gap: 9px;
   height: 32px;
-  color: var(--nd-text-primary);
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: -0.015em;
+  color: var(--ink);
+  font-family: var(--nd-font-display);
+  font-weight: 620;
+  font-size: 16.5px;
+  letter-spacing: -0.04em;
   white-space: nowrap;
 }
-.nd-brand-slash { color: var(--nd-text-muted); font-weight: 400; }
+.nd-brand-slash { color: var(--purple); font-weight: 450; }
 
 .nodus-mark {
-  width: 24px;
-  height: 15px;
+  width: 26px;
+  height: 16px;
   display: inline-block;
   flex: none;
-  background: var(--nd-text-primary);
+  background: var(--ink);
   -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
   mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
 }
@@ -265,9 +281,11 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   display: none;
   align-items: center;
   gap: 7px;
-  color: var(--nd-text-primary);
-  font-weight: 600;
-  font-size: 15px;
+  color: var(--ink);
+  font-family: var(--nd-font-display);
+  font-weight: 620;
+  font-size: 16px;
+  letter-spacing: -0.04em;
 }
 
 .nd-rail-search-wrap {
@@ -283,13 +301,17 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-md);
-  background: var(--nd-bg-shell);
+  border-radius: 0;
+  background: var(--wash);
   color: var(--nd-text-muted);
   font-size: var(--nd-size-body);
-  transition: border-color 100ms ease-out, color 100ms ease-out;
+  transition: border-color 100ms ease-out, background 100ms ease-out, color 100ms ease-out;
 }
-.nd-rail-search:hover { color: var(--nd-text-primary); border-color: var(--nd-border-strong); }
+.nd-rail-search:hover {
+  color: var(--ink);
+  background: var(--nd-bg-hover);
+  border-color: var(--nd-border-strong);
+}
 .nd-rail-search-left { display: inline-flex; align-items: center; gap: 7px; }
 .nd-rail-search svg { width: 14px; height: 14px; flex-shrink: 0; }
 
@@ -297,14 +319,14 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   font-family: var(--nd-font-mono);
   font-size: 11px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--nd-bg-canvas);
   border: 1px solid var(--nd-border-default);
   color: var(--nd-text-muted);
 }
 
 .nd-rail-scroll {
-  margin-top: 20px;
+  margin-top: 18px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -314,7 +336,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   justify-content: space-between;
 }
 
-.nd-nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nd-nav-list { display: flex; flex-direction: column; gap: 2px; }
 .nd-nav-secondary {
   margin-top: 20px;
   padding-top: 14px;
@@ -328,22 +350,23 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   gap: 10px;
   height: var(--nd-nav-item-height);
   padding: 0 10px;
-  border-radius: var(--nd-radius-md);
+  border-radius: 0;
   font-size: var(--nd-size-body);
-  font-weight: 400;
+  font-weight: 460;
   color: var(--nd-text-secondary);
   text-align: left;
   transition: background 100ms ease-out, color 100ms ease-out;
 }
 .nd-nav-item svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--nd-text-muted); }
-.nd-nav-item:hover { background: var(--nd-bg-hover); color: var(--nd-text-primary); }
-.nd-nav-item:hover svg { color: var(--nd-text-primary); }
+.nd-nav-item:hover { background: var(--nd-bg-hover); color: var(--ink); }
+.nd-nav-item:hover svg { color: var(--purple); }
 .nd-nav-item[aria-current="page"] {
-  background: var(--nd-bg-nav-active);
-  color: var(--nd-text-primary);
-  font-weight: 500;
+  background: var(--pick);
+  color: var(--ink);
+  font-weight: 560;
+  box-shadow: inset 3px 0 var(--ink);
 }
-.nd-nav-item[aria-current="page"] svg { color: var(--nd-text-primary); }
+.nd-nav-item[aria-current="page"] svg { color: var(--purple); }
 .nd-nav-item-sm { height: 32px; color: var(--nd-text-muted); font-size: 12.5px; }
 
 .nd-rail-footer {
@@ -366,7 +389,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .nd-dot {
   width: 6px;
   height: 6px;
-  border-radius: 9999px;
+  border-radius: 50%;
   flex-shrink: 0;
   background: var(--nd-neutral-dot);
 }
@@ -383,15 +406,15 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   height: 30px;
   align-items: center;
   justify-content: center;
-  border-radius: var(--nd-radius-sm);
+  border-radius: 0;
   color: var(--nd-text-muted);
 }
 .nd-icon-btn svg { width: 16px; height: 16px; }
-.nd-icon-btn:hover { background: var(--nd-bg-hover); color: var(--nd-text-primary); }
+.nd-icon-btn:hover { background: var(--nd-bg-hover); color: var(--ink); }
 
 #mobile-nav-open, .nd-mobile-close { display: none; }
 
-/* Main Workspace */
+/* Main Console Workspace */
 .console-workspace {
   flex: 1;
   min-width: 0;
@@ -401,23 +424,38 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 }
 
 .console-header {
-  min-height: 64px;
+  min-height: 60px;
   padding: 10px 32px;
   background: var(--nd-bg-canvas);
   border-bottom: 1px solid var(--nd-border-default);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 14px;
+  flex-wrap: nowrap;
 }
 
-.nd-context-left, .nd-context-right {
+.nd-context-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex: 1;
+  flex-wrap: nowrap;
+}
+
+.nd-context-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+#fleet-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-sep {
@@ -425,22 +463,26 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   height: 16px;
   background: var(--nd-border-default);
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .nd-project-select {
   height: 32px;
-  max-width: 240px;
+  max-width: 224px;
   padding: 0 10px;
-  border-radius: var(--nd-radius-sm);
-  border: 1px solid var(--nd-border-default);
-  background: var(--nd-bg-subtle);
-  color: var(--nd-text-primary);
+  border-radius: 0;
+  border: 1px solid var(--nd-border-control);
+  background: var(--wash);
+  color: var(--ink);
   font-family: var(--nd-font-mono);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
-.nd-project-select:hover { border-color: var(--nd-border-strong); }
+.nd-project-select:hover { border-color: var(--purple); background: var(--nd-bg-hover); }
 
 .freshness-txt {
   font-size: var(--nd-size-caption);
@@ -448,47 +490,89 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   white-space: nowrap;
 }
 
+/* Sharp Nodus Sample Onboarding Callout Strip */
+.sample-bar {
+  background: #f8f5fb;
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
+  box-shadow: inset 3px 0 var(--purple);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sample-bar-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sample-bar-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  background: var(--tint);
+  border: 1px solid #d4cbd9;
+  color: var(--ink);
+  font-family: var(--nd-font-mono);
+  font-size: 11.5px;
+  font-weight: 580;
+  white-space: nowrap;
+}
+.sample-bar-label {
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--ink);
+}
 .inline-onboard-form {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .inline-onboard-form input {
-  width: 148px;
+  width: 168px;
 }
 
 /* Main Content Area */
 .nd-page {
   width: 100%;
-  max-width: 1240px;
-  padding: 28px 32px 64px;
+  max-width: 1248px;
+  padding: 24px 32px 64px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   min-width: 0;
 }
 
-/* Buttons */
+/* Sharp Rectilinear Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: var(--nd-control-height);
-  padding: 0 13px;
-  border-radius: var(--nd-radius-md);
+  padding: 0 14px;
+  border-radius: 0;
   border: 1px solid var(--nd-action-secondary-border);
   background: var(--nd-action-secondary);
   color: var(--nd-action-secondary-fg);
   font-size: var(--nd-size-body);
-  font-weight: 500;
+  font-weight: 550;
   white-space: nowrap;
-  transition: background 100ms ease-out, border-color 100ms ease-out;
+  transition: background 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
 }
-.btn:hover:not(:disabled) { background: var(--nd-action-secondary-hover); border-color: var(--nd-border-strong); }
+.btn:hover:not(:disabled) {
+  background: var(--nd-action-secondary-hover);
+  border-color: var(--nd-border-strong);
+}
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn-sm { height: var(--nd-control-height-sm); padding: 0 11px; font-size: 12.5px; border-radius: var(--nd-radius-sm); }
-.btn-xs { height: 26px; padding: 0 9px; font-size: var(--nd-size-caption); border-radius: var(--nd-radius-sm); }
+.btn-sm { height: var(--nd-control-height-sm); padding: 0 12px; font-size: 12.5px; border-radius: 0; }
+.btn-xs { height: 26px; padding: 0 9px; font-size: var(--nd-size-caption); border-radius: 0; }
 
 .btn-primary {
   background: var(--nd-action-primary);
@@ -501,6 +585,17 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   color: var(--nd-action-primary-fg);
 }
 
+.btn-purple {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: #ffffff;
+}
+.btn-purple:hover:not(:disabled) {
+  background: #4c375e;
+  border-color: #4c375e;
+  color: #ffffff;
+}
+
 .text-danger { color: var(--nd-danger-fg); }
 .text-danger:hover:not(:disabled) {
   color: var(--nd-danger-fg);
@@ -508,14 +603,14 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   background: var(--nd-danger-bg);
 }
 
-/* Inputs */
-.input, select.input {
+/* Sharp Rectilinear Inputs & Selects */
+.input, select, select.input {
   max-width: 100%;
   min-width: 0;
   height: var(--nd-control-height);
   padding: 0 10px;
   border: 1px solid var(--nd-border-control);
-  border-radius: var(--nd-radius-sm);
+  border-radius: 0;
   background: var(--nd-bg-canvas);
   color: var(--nd-text-primary);
   font-size: var(--nd-size-body);
@@ -525,18 +620,19 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   border-color: var(--nd-border-default);
   font-size: 12.5px;
 }
-.input:hover, select.input:hover { border-color: var(--nd-border-strong); }
+.input:hover, select:hover, select.input:hover { border-color: var(--nd-border-strong); }
+.input:focus, select:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 2px rgba(101, 74, 125, 0.16); }
 
-/* Semantic Status Pills */
+/* Sharp Rectilinear Semantic Status Badges */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 22px;
-  padding: 0 9px;
-  border-radius: 9999px;
+  padding: 0 8px;
+  border-radius: 0;
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 540;
   border: 1px solid var(--nd-border-default);
   background: var(--nd-bg-badge);
   color: var(--nd-text-secondary);
@@ -566,12 +662,12 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   border-radius: 50%;
   background: var(--nd-warning-dot);
 }
-.chip-crit {
+.chip-crit, .chip-err {
   background: var(--nd-danger-bg);
   color: var(--nd-danger-fg);
   border-color: var(--nd-danger-border);
 }
-.chip-crit::before {
+.chip-crit::before, .chip-err::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -579,11 +675,12 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   background: var(--nd-danger-dot);
 }
 
-/* Transient Toast & Error Alerts (hidden unless triggered) */
+/* Transient Toast & Error Alerts */
 .toast-banner {
-  padding: 11px 16px;
-  border-radius: var(--nd-radius-md);
+  padding: 10px 16px;
+  border-radius: 0;
   border: 1px solid var(--nd-success-border);
+  box-shadow: inset 3px 0 var(--nd-success-fg);
   background: var(--nd-success-bg);
   color: var(--nd-success-fg);
   font-size: var(--nd-size-body);
@@ -595,27 +692,29 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 }
 .toast-banner[data-kind="warn"] {
   border-color: var(--nd-warning-border);
+  box-shadow: inset 3px 0 var(--nd-warning-fg);
   background: var(--nd-warning-bg);
   color: var(--nd-warning-fg);
 }
 .toast-banner[data-kind="error"] {
   border-color: var(--nd-danger-border);
+  box-shadow: inset 3px 0 var(--nd-danger-fg);
   background: var(--nd-danger-bg);
   color: var(--nd-danger-fg);
 }
 
-/* 4 Airy Bordered KPI Cards with 13-Bar Vertical Tick Meters (Direction A) */
+/* 4 Crisp KPI Cards with 13-Bar Vertical Tick Meters */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
   align-items: stretch;
 }
 .kpi-card {
   background: var(--nd-surface-card);
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-lg);
-  padding: 20px 22px;
+  border-radius: 0;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -628,8 +727,8 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 }
 .kpi-label {
   font-size: var(--nd-size-caption);
-  font-weight: 500;
-  color: var(--nd-text-secondary);
+  font-weight: 540;
+  color: var(--nd-text-muted);
 }
 .kpi-val-row {
   display: flex;
@@ -640,25 +739,25 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .kpi-value {
   font-family: var(--nd-font-display);
   font-size: var(--nd-size-kpi);
-  line-height: 1.2;
+  line-height: 1.15;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--nd-text-primary);
+  letter-spacing: -0.03em;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .kpi-pill {
   font-family: var(--nd-font-mono);
   font-size: 11px;
-  font-weight: 500;
-  color: var(--nd-text-secondary);
-  background: var(--nd-bg-subtle);
-  border: 1px solid var(--nd-border-default);
-  border-radius: 9999px;
+  font-weight: 550;
+  color: var(--purple);
+  background: var(--nd-bg-badge);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
   padding: 1px 7px;
 }
 .kpi-live-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--nd-success-dot);
   align-self: center;
@@ -672,17 +771,17 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  height: 16px;
+  height: 15px;
 }
 .kpi-tick {
   width: 6px;
   height: 14px;
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--vram-track);
   flex-shrink: 0;
 }
 
-/* Clean View Tabs, Pool Pills & Search Toolbar */
+/* View Tabs, Pool Pills & Search Toolbar */
 .controls-stack {
   display: flex;
   flex-direction: column;
@@ -699,7 +798,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .instance-segments {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   overflow-x: auto;
 }
 .view-tab {
@@ -708,25 +807,27 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   align-items: center;
   gap: 6px;
   height: 38px;
-  padding: 0 12px;
+  padding: 0 13px;
   font-size: var(--nd-size-body);
-  font-weight: 500;
+  font-weight: 530;
   color: var(--nd-text-muted);
   white-space: nowrap;
 }
-.view-tab:hover { color: var(--nd-text-primary); }
-.view-tab[aria-selected="true"] { color: var(--nd-text-primary); }
+.view-tab:hover { color: var(--ink); background: var(--nd-bg-hover); }
+.view-tab[aria-selected="true"] { color: var(--ink); font-weight: 580; }
 .view-tab[aria-selected="true"]::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  border-block-end: 2px solid var(--nd-accent);
+  border-block-end: 2px solid var(--purple);
 }
 .tab-count {
   font-family: var(--nd-font-mono);
   font-size: 11px;
   color: var(--nd-text-muted);
 }
+.view-tab[aria-selected="true"] .tab-count { color: var(--purple); }
+
 .filter-row {
   display: flex;
   align-items: center;
@@ -746,17 +847,17 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  border-radius: var(--nd-radius-sm);
-  border: 1px solid var(--nd-border-default);
+  border-radius: 0;
+  border: 1px solid #d4cbd9;
   background: var(--nd-bg-canvas);
   color: var(--nd-text-secondary);
   font-size: 12px;
-  transition: background 100ms ease-out, border-color 100ms ease-out;
+  transition: background 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
 }
-.pool-pill:hover { background: var(--nd-bg-hover); color: var(--nd-text-primary); }
+.pool-pill:hover { background: var(--nd-bg-hover); border-color: var(--nd-border-strong); color: var(--ink); }
 .pool-pill[data-active="true"] {
-  background: var(--nd-text-primary);
-  border-color: var(--nd-text-primary);
+  background: var(--ink);
+  border-color: var(--ink);
   color: #ffffff;
 }
 .filter-inputs {
@@ -765,19 +866,19 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   gap: 8px;
   flex-wrap: wrap;
 }
-#fleet-search { width: 220px; }
+#fleet-search { width: 224px; }
 
-/* Cards & Expandable Data Table (Direction A Chrome + Direction B Nested Slice Rows) */
+/* Panels & Expandable Data Table */
 .panel {
   background: var(--nd-surface-card);
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-lg);
+  border-radius: 0;
   padding: 20px 22px;
   min-width: 0;
 }
 .fleet-sub {
   margin-top: 4px;
-  color: var(--nd-text-secondary);
+  color: var(--nd-text-muted);
   font-size: var(--nd-size-body);
 }
 .panel-tight {
@@ -785,7 +886,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   overflow-x: auto;
   max-inline-size: 100%;
   container-type: inline-size;
-  border-radius: var(--nd-radius-lg);
+  border-radius: 0;
   border: 1px solid var(--nd-border-default);
   background: var(--nd-surface-card);
 }
@@ -801,22 +902,24 @@ table.data-table {
   text-align: left;
   vertical-align: middle;
   font-size: var(--nd-size-caption);
-  font-weight: 500;
+  font-weight: 560;
   color: var(--nd-text-secondary);
-  background: var(--nd-bg-subtle);
+  background: var(--nd-bg-muted);
   border-bottom: 1px solid var(--nd-border-default);
   white-space: nowrap;
 }
 .data-table td {
-  padding: 14px var(--nd-cell-padding-x);
+  padding: 13px var(--nd-cell-padding-x);
   border-bottom: 1px solid var(--nd-border-subtle);
   vertical-align: middle;
   color: var(--nd-text-secondary);
 }
-.data-table td strong { color: var(--nd-text-primary); font-weight: 500; }
+.data-table td strong { color: var(--ink); font-weight: 560; }
 .data-table tr:last-child td { border-bottom: 0; }
 .gpu-parent-row { background: var(--nd-bg-canvas); cursor: pointer; transition: background 100ms ease-out; }
-.gpu-parent-row:hover { background: var(--nd-bg-shell); }
+.gpu-parent-row:hover { background: var(--nd-bg-hover); }
+.gpu-parent-row[aria-expanded="true"] { background: var(--wash); }
+.gpu-parent-row[aria-expanded="true"] .row-chevron { color: var(--purple); }
 
 .gpu-row-primary {
   display: flex;
@@ -835,8 +938,8 @@ table.data-table {
 .mono-title {
   font-family: var(--nd-font-mono);
   font-size: 12.5px;
-  font-weight: 500;
-  color: var(--nd-text-primary);
+  font-weight: 550;
+  color: var(--ink);
 }
 .gpu-row-sub {
   margin-top: 2px;
@@ -846,9 +949,10 @@ table.data-table {
   color: var(--nd-text-muted);
 }
 
-/* Direction B Nested Child Slice Rows (#F4F4F5 recessed row per slice) */
+/* Nested Child Slice Rows with Left Plum Hierarchy Guide */
 tr.slice-child-row {
-  background: var(--nd-bg-subtle);
+  background: #faf8fc;
+  box-shadow: inset 3px 0 #cbbdd7;
 }
 tr.slice-child-row td {
   padding-top: 9px;
@@ -861,10 +965,10 @@ tr.slice-child-row td {
   gap: 8px;
   padding-left: 24px;
 }
-.slice-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+.slice-color-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   flex-shrink: 0;
 }
 .slice-owner-muted {
@@ -881,12 +985,12 @@ tr.slice-child-row td {
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--nd-bg-subtle);
   border: 1px solid var(--nd-border-default);
   font-family: var(--nd-font-mono);
   font-size: 11.5px;
-  color: var(--nd-text-primary);
+  color: var(--ink);
 }
 .row-actions {
   display: inline-flex;
@@ -900,7 +1004,7 @@ tr.slice-child-row td {
 .action-col { text-align: right !important; white-space: nowrap; width: 1%; }
 .empty-cell { text-align: center; padding: 34px 20px !important; color: var(--nd-text-muted); }
 
-/* Segmented Monochrome VRAM Bar */
+/* Segmented Nodus VRAM Bar */
 .vram-cell-wrap { min-width: 210px; max-width: 280px; }
 .vram-bar-meta {
   display: flex;
@@ -911,26 +1015,27 @@ tr.slice-child-row td {
   font-size: 12px;
   margin-bottom: 5px;
 }
-.silicon-bar {
+.vram-track, .silicon-bar {
   display: flex;
   height: 8px;
   width: 100%;
-  border-radius: 3px;
+  border-radius: 0;
   background: var(--vram-track);
-  border: 1px solid var(--nd-border-default);
+  border: 1px solid #d4cbd9;
   overflow: hidden;
   gap: 1px;
 }
-.silicon-seg {
+.vram-seg, .silicon-seg {
   height: 100%;
   min-width: 3px;
+  border-radius: 0;
 }
 
 /* Host Nodes & Silicon Cards */
 .nodes-stack { display: flex; flex-direction: column; gap: 16px; }
 .node-card {
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-lg);
+  border-radius: 0;
   background: var(--nd-surface-card);
   overflow: hidden;
 }
@@ -939,9 +1044,9 @@ tr.slice-child-row td {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 13px 18px;
   border-bottom: 1px solid var(--nd-border-default);
-  background: var(--nd-bg-subtle);
+  background: var(--nd-bg-muted);
   flex-wrap: wrap;
 }
 .node-head-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -954,9 +1059,9 @@ tr.slice-child-row td {
 }
 .gpu-tile {
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-md);
+  border-radius: 0;
   padding: 14px;
-  background: var(--nd-bg-canvas);
+  background: var(--wash);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -971,10 +1076,10 @@ tr.slice-child-row td {
 .legend-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 2px 7px;
-  border-radius: 4px;
-  background: var(--nd-bg-subtle);
+  border-radius: 0;
+  background: var(--nd-bg-canvas);
   border: 1px solid var(--nd-border-default);
   font-family: var(--nd-font-mono);
   font-size: 11.5px;
@@ -996,11 +1101,11 @@ tr.slice-child-row td {
 }
 .code-well {
   background: var(--nd-bg-subtle);
-  border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-md);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
   padding: 12px 14px;
   font: 12px/1.55 var(--nd-font-mono);
-  color: var(--nd-text-primary);
+  color: var(--ink);
   overflow-x: auto;
   white-space: pre;
 }
@@ -1008,7 +1113,7 @@ tr.slice-child-row td {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .key-row input { flex: 1; }
 .field-stack {
@@ -1016,39 +1121,40 @@ tr.slice-child-row td {
   flex-direction: column;
   gap: 5px;
   font-size: var(--nd-size-caption);
+  font-weight: 540;
   color: var(--nd-text-secondary);
 }
 
 /* Progressive Disclosures */
 .nd-disclosure {
   border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-md);
-  background: var(--nd-surface-sunken);
+  border-radius: 0;
+  background: var(--wash);
 }
 .nd-disclosure > summary {
   list-style: none;
   cursor: pointer;
   padding: 10px 14px;
   font-size: var(--nd-size-caption);
-  font-weight: 500;
-  color: var(--nd-text-secondary);
+  font-weight: 560;
+  color: var(--ink);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .nd-disclosure > summary::-webkit-details-marker { display: none; }
-.nd-disclosure > summary::after { content: "+"; color: var(--nd-text-muted); }
-.nd-disclosure[open] > summary { border-bottom: 1px solid var(--nd-border-default); color: var(--nd-text-primary); }
+.nd-disclosure > summary::after { content: "+"; color: var(--purple); font-size: 14px; }
+.nd-disclosure[open] > summary { border-bottom: 1px solid var(--nd-border-default); }
 .nd-disclosure[open] > summary::after { content: "−"; }
 .disclosure-body { padding: 12px 14px; }
 
 /* Native Modal Dialogs */
 dialog.nd-dialog {
   padding: 0;
-  border: 1px solid var(--nd-border-default);
-  border-radius: var(--nd-radius-xl);
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
   background: var(--nd-surface-raised);
-  color: var(--nd-text-primary);
+  color: var(--ink);
   box-shadow: var(--nd-shadow-dialog);
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
@@ -1083,7 +1189,7 @@ dialog.nd-dialog::backdrop {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--nd-border-default);
 }
 
@@ -1098,6 +1204,7 @@ dialog.cmdk-modal {
   gap: 10px;
   padding: 0 14px;
   border-bottom: 1px solid var(--nd-border-default);
+  background: var(--wash);
   color: var(--nd-text-muted);
 }
 .cmdk-input {
@@ -1106,7 +1213,7 @@ dialog.cmdk-modal {
   border: 0;
   background: transparent;
   font-size: var(--nd-size-body);
-  color: var(--nd-text-primary);
+  color: var(--ink);
 }
 .cmdk-input:focus { outline: none; }
 .cmdk-list { max-height: 320px; overflow-y: auto; padding: 6px; }
@@ -1118,12 +1225,16 @@ dialog.cmdk-modal {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border-radius: var(--nd-radius-sm);
+  border-radius: 0;
   font-size: var(--nd-size-body);
   color: var(--nd-text-secondary);
 }
-.cmdk-item:hover { background: var(--nd-bg-hover); color: var(--nd-text-primary); }
-.cmdk-item-hint { font-size: var(--nd-size-caption); color: var(--nd-text-muted); }
+.cmdk-item:hover {
+  background: var(--pick);
+  color: var(--ink);
+  box-shadow: inset 3px 0 var(--purple);
+}
+.cmdk-item-hint { font-family: var(--nd-font-mono); font-size: 11px; color: var(--nd-text-muted); }
 
 @container (width < 660px) {
   .data-table, .data-table thead, .data-table tbody, .data-table tr, .data-table th, .data-table td {
@@ -1146,6 +1257,7 @@ dialog.cmdk-modal {
 @media (max-width: 1040px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .enroll-grid { grid-template-columns: 1fr; }
+  .console-header { flex-wrap: wrap; }
 }
 
 @media (max-width: 767px) {
@@ -1154,16 +1266,18 @@ dialog.cmdk-modal {
   .nd-sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    width: 248px;
+    width: 244px;
     transform: translateX(-100%);
     visibility: hidden;
     transition: transform 160ms ease-out;
     z-index: 60;
   }
   .nd-app-shell.mobile-nav-open .nd-sidebar { transform: translateX(0); visibility: visible; }
-  .nd-collapse-btn, .header-sep, .freshness-txt { display: none; }
+  .nd-collapse-btn, .header-sep, .freshness-txt, #cluster-mode-badge { display: none; }
   .mobile-brand { display: inline-flex; }
-  .console-header { padding: 10px 16px; }
+  .console-header { padding: 10px 16px; flex-wrap: wrap; }
+  .nd-context-left, .nd-context-right { flex-wrap: wrap; }
+  .nd-project-select { max-width: 170px; }
   .nd-page { padding: 18px 16px 48px; }
   .kpi-grid { grid-template-columns: 1fr; }
   .form-two-col { grid-template-columns: 1fr; }
@@ -1181,7 +1295,7 @@ dialog.cmdk-modal {
             <span class="nodus-mark" aria-hidden="true"></span>
             <span class="nd-rail-label">Nodus <span class="nd-brand-slash">/</span> open-vgpu</span>
           </a>
-          <button type="button" class="nd-icon-btn nd-mobile-close" id="mobile-nav-close" aria-label="Close navigation">&times;</button>
+          <button type="button" class="nd-icon-btn nd-mobile-close" id="mobile-nav-close" aria-label="Close navigation">×</button>
         </div>
 
         <div class="nd-rail-search-wrap">
@@ -1198,19 +1312,19 @@ dialog.cmdk-modal {
           <ul class="nd-nav-list" aria-label="Fleet views">
             <li>
               <button type="button" class="nd-nav-item" id="nav-gpus" aria-current="page" title="GPUs &amp; Slices">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="18" height="6"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/></svg>
                 <span class="nd-rail-label">GPUs &amp; Slices</span>
               </button>
             </li>
             <li>
               <button type="button" class="nd-nav-item" id="nav-workloads" title="Workloads">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
                 <span class="nd-rail-label">Workloads</span>
               </button>
             </li>
             <li>
               <button type="button" class="nd-nav-item" id="nav-topology" title="Nodes">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4"/></svg>
                 <span class="nd-rail-label">Nodes</span>
               </button>
             </li>
@@ -1232,13 +1346,13 @@ dialog.cmdk-modal {
             <ul class="nd-nav-list" aria-label="Resources">
               <li>
                 <a class="nd-nav-item nd-nav-item-sm" href="/#slicer" title="Interactive Memory Slicer">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20H15.5v-6h-7v6H3z"/></svg>
                   <span class="nd-rail-label">Memory Slicer</span>
                 </a>
               </li>
               <li>
                 <a class="nd-nav-item nd-nav-item-sm" href="/guides" title="Migration Guides">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M8 7h8M8 11h8"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 3h16v18H4z"/><path d="M8 7h8M8 11h8"/></svg>
                   <span class="nd-rail-label">Migration Guides</span>
                 </a>
               </li>
@@ -1275,7 +1389,7 @@ dialog.cmdk-modal {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
           <button type="button" class="nd-icon-btn nd-collapse-btn" id="collapse-rail-btn" aria-controls="nd-sidebar" aria-expanded="true" title="Toggle sidebar" aria-label="Toggle sidebar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18"/></svg>
           </button>
           <a class="mobile-brand" href="/" aria-label="Nodus home"><span class="nodus-mark" aria-hidden="true"></span><span>Nodus</span></a>
           <h1 id="fleet-title">Sample GPU Fleet</h1>
@@ -1287,12 +1401,6 @@ dialog.cmdk-modal {
         </div>
 
         <div class="nd-context-right">
-          <div id="sample-onboarding-bar" aria-label="Create your live GPU fleet">
-            <form class="inline-onboard-form" id="quick-create-fleet-form">
-              <input type="text" class="input input-sm" id="quick-fleet-name" placeholder="prod-gpu-fleet" maxlength="80" aria-label="New fleet name">
-              <button type="submit" class="btn btn-sm" id="quick-create-fleet-btn">Create Live Fleet</button>
-            </form>
-          </div>
           <span class="freshness-txt" id="freshness-indicator" hidden>Interactive preview</span>
           <button type="button" class="btn btn-sm" id="toggle-poll-btn" hidden>Pause (5s)</button>
           <button type="button" class="btn btn-sm" id="copy-share-link-btn" hidden>Share Link</button>
@@ -1304,6 +1412,18 @@ dialog.cmdk-modal {
       </header>
 
       <main id="main" class="nd-page">
+        <!-- Sample Preview Callout Strip -->
+        <div class="sample-bar" id="sample-onboarding-bar" aria-label="Create your live GPU fleet">
+          <div class="sample-bar-copy">
+            <span class="sample-bar-tag" id="sample-bar-badge">Sample Preview · 3 Nodes · 8 GPUs</span>
+            <span class="sample-bar-label">Provision a live workspace in one click</span>
+          </div>
+          <form class="inline-onboard-form" id="quick-create-fleet-form">
+            <input type="text" class="input input-sm" id="quick-fleet-name" placeholder="prod-gpu-fleet" maxlength="80" aria-label="New fleet name">
+            <button type="submit" class="btn btn-sm btn-purple" id="quick-create-fleet-btn">Create Live Fleet</button>
+          </form>
+        </div>
+
         <!-- Status / Toast Feedback Banner -->
         <div class="toast-banner" id="toast-feedback" role="status" aria-live="polite" hidden>
           <span id="toast-feedback-text"></span>
@@ -1319,12 +1439,12 @@ dialog.cmdk-modal {
           </div>
         </div>
 
-        <!-- Zero-Node Live Fleet Quickstart Card (only shown when a live fleet has 0 nodes enrolled) -->
+        <!-- Zero-Node Live Fleet Quickstart Card -->
         <section class="panel" id="empty-fleet-quickstart" hidden>
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap">
             <div>
-              <h2>Enroll your first GPU host or verify live right now</h2>
-              <p class="fleet-sub">Run the pre-filled command below on any Linux GPU server or Kubernetes node, or send a one-click verification heartbeat to test slice scheduling immediately.</p>
+              <h2>Enroll your first GPU host</h2>
+              <p class="fleet-sub">Run this command on any Linux GPU server or send a verification heartbeat to test scheduling.</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="btn btn-sm" id="seed-test-node-btn">Send Verification Heartbeat</button>
@@ -1332,13 +1452,13 @@ dialog.cmdk-modal {
             </div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;margin-bottom:6px">
-            <span style="font-size:12px;font-weight:500;color:var(--nd-text-secondary)">1-Line Linux Install &amp; Fleet Link</span>
+            <span style="font-size:12px;font-weight:560;color:var(--nd-text-secondary)">1-Line Linux Install &amp; Fleet Link</span>
             <button type="button" class="btn btn-xs" id="copy-empty-install-btn">Copy Command</button>
           </div>
           <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link</pre>
         </section>
 
-        <!-- 4 Airy Bordered KPI Cards with 13-Bar Vertical Tick Utilization Meters (Direction A) -->
+        <!-- 4 KPI Cards with 13-Bar Vertical Tick Utilization Meters -->
         <section class="kpi-grid" aria-label="Fleet capacity summary">
           <article class="kpi-card">
             <div class="kpi-top">
@@ -1383,7 +1503,7 @@ dialog.cmdk-modal {
           </article>
         </section>
 
-        <!-- Clean View Tabs, Accelerator Pool Filter Pills, and Search -->
+        <!-- View Tabs, Accelerator Pool Filter Pills, and Search -->
         <div class="controls-stack">
           <div class="instance-toolbar">
             <div class="instance-segments" role="tablist" aria-label="Fleet views">
@@ -1416,8 +1536,8 @@ dialog.cmdk-modal {
               <select class="input input-sm" id="node-filter" aria-label="Filter GPU availability">
                 <option value="all">All GPUs</option>
                 <option value="online">Online Only</option>
-                <option value="free">Free VRAM (&ge;4 GiB)</option>
-                <option value="pressure">High Load (&ge;80%)</option>
+                <option value="free">Free VRAM (≥4 GiB)</option>
+                <option value="pressure">High Load (≥80%)</option>
               </select>
               <select class="input input-sm" id="table-node-filter" aria-label="Filter by host node">
                 <option value="all">All Hosts</option>
@@ -1426,7 +1546,7 @@ dialog.cmdk-modal {
           </div>
         </div>
 
-        <!-- Tab Panel 1: Expandable GPU-to-Slice Inventory Table (Direction A + Expandable Direction B) -->
+        <!-- Tab Panel 1: Expandable GPU-to-Slice Inventory Table -->
         <section role="tabpanel" id="panel-gpus" aria-labelledby="tab-gpus">
           <div class="panel-tight" tabindex="0" role="region" aria-label="Physical GPUs and expandable fractional slices">
             <table class="data-table">
@@ -1476,7 +1596,7 @@ dialog.cmdk-modal {
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
                 <div>
                   <h2>Enroll Linux Hosts, Containers &amp; Kubernetes</h2>
-                  <p class="fleet-sub">Copy a pre-filled command to stream hardware and slice state from <code class="mono">open-vgpu</code> nodes every 15 seconds.</p>
+                  <p class="fleet-sub">Stream hardware and slice state from <code class="mono">open-vgpu</code> hosts every 15 seconds.</p>
                 </div>
                 <button type="button" class="btn btn-sm" id="enroll-seed-test-btn">Send Verification Heartbeat</button>
               </div>
@@ -1495,10 +1615,10 @@ dialog.cmdk-modal {
               <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --name prod-cluster</pre>
 
               <details class="nd-disclosure" style="margin-top:14px">
-                <summary>Need dynamic SM switching and &gt;100% VRAM ballooning (Nodus Fabric)?</summary>
+                <summary>Dynamic SM switching and &gt;100% VRAM ballooning (Nodus Fabric)</summary>
                 <div class="disclosure-body">
                   <p style="font-size:12px;color:var(--nd-text-secondary);margin-bottom:8px">
-                    Upgrade any linked host from static OSS fences to CUDA 12.8 Dual-Green-Context SM switching and CUDA VMM memory ballooning without restarting containers:
+                    Upgrade linked hosts to CUDA 12.8 Dual-Green-Context SM switching and CUDA VMM ballooning in place:
                   </p>
                   <pre class="code-well">open-vgpu share on --token nodus_et_YOUR_TOKEN</pre>
                 </div>
@@ -1508,7 +1628,7 @@ dialog.cmdk-modal {
             <div style="display:flex;flex-direction:column;gap:16px">
               <div class="panel">
                 <h2>Fleet Settings</h2>
-                <p class="fleet-sub" style="margin-bottom:12px">Persisted in your fleet control plane and returned to syncing nodes.</p>
+                <p class="fleet-sub" style="margin-bottom:12px">Synced automatically to enrolled hosts.</p>
                 <form id="fleet-settings-form" style="display:flex;flex-direction:column;gap:10px">
                   <label class="field-stack">
                     <span>Fleet Display Name</span>
@@ -1532,7 +1652,7 @@ dialog.cmdk-modal {
 
               <div class="panel">
                 <h2>Workspace Keys &amp; Sharing</h2>
-                <p class="fleet-sub" style="margin-bottom:10px">Share read-only status links safely with teammates. View keys cannot modify nodes or slices.</p>
+                <p class="fleet-sub" style="margin-bottom:10px">View keys grant read-only visibility and cannot mutate nodes or slices.</p>
                 <div class="field-stack">
                   <span>Read-Only Share URL (<code class="mono">ovgpu_vk_...</code>)</span>
                   <div class="key-row">
@@ -1578,36 +1698,36 @@ dialog.cmdk-modal {
     <div class="dialog-inner">
       <div class="modal-head">
         <h2 id="connect-modal-title">Create or Connect a GPU Fleet</h2>
-        <button type="button" class="nd-icon-btn" id="close-connect-modal" aria-label="Close modal">&times;</button>
+        <button type="button" class="nd-icon-btn" id="close-connect-modal" aria-label="Close modal">×</button>
       </div>
 
       <div class="panel" style="padding:14px 16px;background:var(--nd-surface-sunken)">
         <h3 style="margin-bottom:4px">1. Create a New Fleet Workspace</h3>
         <p style="font-size:12px;color:var(--nd-text-muted);margin-bottom:10px">
-          Provisions a persistent fleet immediately with an operator key, read-only share link, and pre-filled host enrollment commands.
+          Provisions an operator key, read-only share link, and pre-filled host enrollment command.
         </p>
         <form id="modal-create-fleet-form" style="display:flex;gap:8px;flex-wrap:wrap">
           <input type="text" class="input input-sm" id="modal-new-fleet-name" style="flex:1;min-width:180px" placeholder="prod-hopper-west" maxlength="80">
-          <button type="submit" class="btn btn-sm btn-primary" id="modal-create-fleet-btn">Create Fleet</button>
+          <button type="submit" class="btn btn-sm btn-purple" id="modal-create-fleet-btn">Create Fleet</button>
         </form>
       </div>
 
       <div>
         <h3 style="margin-bottom:4px">2. Connect an Existing Fleet Key</h3>
         <p style="font-size:12px;color:var(--nd-text-muted);margin-bottom:8px">
-          Paste a Console Operator Key (<code class="mono">ovgpu_op_...</code>) for full control or a Read-Only View Key (<code class="mono">ovgpu_vk_...</code>). Keys stay in <code class="mono">sessionStorage</code> and are scrubbed from URLs.
+          Paste an operator key (<code class="mono">ovgpu_op_...</code>) or view key (<code class="mono">ovgpu_vk_...</code>). Keys stay in <code class="mono">sessionStorage</code>.
         </p>
         <form id="connect-key-form" style="display:flex;gap:8px;flex-wrap:wrap">
           <input type="password" class="input input-sm mono" id="fleet-key-input" style="flex:1;min-width:180px" placeholder="ovgpu_op_... or ovgpu_vk_..." autocomplete="off" required>
-          <button type="submit" class="btn btn-sm">Connect Key</button>
+          <button type="submit" class="btn btn-sm btn-primary">Connect Key</button>
         </form>
       </div>
 
       <details class="nd-disclosure">
-        <summary>Already on a GPU server? Link from terminal via open-vgpu CLI</summary>
+        <summary>Link directly from a GPU server via open-vgpu CLI</summary>
         <div class="disclosure-body">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <span style="font-size:12px;color:var(--nd-text-muted)">Registers a new fleet and prints your console link</span>
+            <span style="font-size:12px;color:var(--nd-text-muted)">Registers a fleet and prints your console URL</span>
             <button type="button" class="btn btn-xs" id="copy-link-cmd-btn">Copy</button>
           </div>
           <pre class="code-well" id="link-cli-snippet">pip install -U open-vgpu &amp;&amp; open-vgpu link --name prod-cluster</pre>
@@ -1621,9 +1741,9 @@ dialog.cmdk-modal {
     <div class="dialog-inner">
       <div class="modal-head">
         <h2 id="launcher-title">Schedule Fractional GPU Slice</h2>
-        <button type="button" class="nd-icon-btn" id="close-launcher-modal" aria-label="Close slice scheduler">&times;</button>
+        <button type="button" class="nd-icon-btn" id="close-launcher-modal" aria-label="Close slice scheduler">×</button>
       </div>
-      <p style="font-size:12px;color:var(--nd-text-muted)" id="launcher-gpu-context">Configure strict per-slice VRAM and SM compute limits.</p>
+      <p style="font-size:12px;color:var(--nd-text-muted)" id="launcher-gpu-context">Configure per-slice VRAM and SM compute limits.</p>
 
       <form id="schedule-slice-form" style="display:flex;flex-direction:column;gap:12px">
         <label class="field-stack">
@@ -1645,7 +1765,7 @@ dialog.cmdk-modal {
         <div class="field-stack">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
             <label for="launcher-mem-slider">VRAM Memory Fence</label>
-            <strong class="mono" id="launcher-mem-label" style="color:var(--nd-text-primary)">12288 MiB (12.0 GiB)</strong>
+            <strong class="mono" id="launcher-mem-label" style="color:var(--ink)">12288 MiB (12.0 GiB)</strong>
           </div>
           <input type="range" id="launcher-mem-slider" min="1024" max="81920" step="1024" value="12288">
         </div>
@@ -1653,7 +1773,7 @@ dialog.cmdk-modal {
         <div class="field-stack">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
             <label for="launcher-sm-slider">SM Compute Duty-Cycle Cap</label>
-            <strong class="mono" id="launcher-sm-label" style="color:var(--nd-text-primary)">50% SM</strong>
+            <strong class="mono" id="launcher-sm-label" style="color:var(--ink)">50% SM</strong>
           </div>
           <input type="range" id="launcher-sm-slider" min="10" max="100" step="5" value="50">
         </div>
@@ -1679,13 +1799,13 @@ dialog.cmdk-modal {
           <summary>CLI Command &amp; Kubernetes Pod YAML (open-vgpu v0.4.0)</summary>
           <div class="disclosure-body" style="display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:500">8-Command CLI</span>
+              <span style="font-size:12px;font-weight:560">8-Command CLI</span>
               <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy CLI</button>
             </div>
             <pre class="code-well" id="launcher-cli-code"></pre>
 
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:500">Kubernetes Pod Manifest</span>
+              <span style="font-size:12px;font-weight:560">Kubernetes Pod Manifest</span>
               <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy YAML</button>
             </div>
             <pre class="code-well" id="launcher-k8s-code"></pre>
@@ -1712,7 +1832,7 @@ dialog.cmdk-modal {
 
 <script${nonceAttr}>
 (function () {
-  var SEG_COLORS = ['var(--vram-0)', 'var(--vram-1)', 'var(--vram-2)', 'var(--vram-3)', 'var(--vram-4)', 'var(--vram-5)'];
+  var SEG_COLORS = ['#654a7d', '#211c29', '#8976ab', '#4c375e', '#b9a0cf', '#5e5468'];
   var SESSION_KEY_NAME = 'ovgpu_fleet_view_key';
   var WORKSPACES_STORAGE_KEY = 'ovgpu_saved_workspaces_v2';
 
@@ -1732,14 +1852,14 @@ dialog.cmdk-modal {
     return node;
   }
 
-  function renderTickMeter(containerId, filledCount, fillColor) {
+  function renderKpiTicks(containerId, filledCount, fillColor) {
     var box = byId(containerId);
     if (!box) return;
     clearChildren(box);
     var capped = Math.max(0, Math.min(13, Math.round(Number(filledCount || 0))));
     for (var i = 0; i < 13; i++) {
       var tick = el('span', 'kpi-tick');
-      tick.style.background = i < capped ? fillColor : 'var(--vram-track)';
+      tick.style.background = i < capped ? fillColor : '#efedf3';
       box.appendChild(tick);
     }
   }
@@ -1777,7 +1897,6 @@ dialog.cmdk-modal {
     });
   }
 
-  // Saved Fleet Workspaces (never stores or sends ovgpu_wt_ as a browser API bearer token)
   var memoryWorkspaces = [];
 
   function loadWorkspaces() {
@@ -2165,7 +2284,6 @@ dialog.cmdk-modal {
     };
   }
 
-  // Session Key & URL Fragment Scrubbing (Preserves Test #36 security contract)
   function readStoredKey() {
     try {
       if (typeof sessionStorage !== 'undefined' && sessionStorage) {
@@ -2230,7 +2348,6 @@ dialog.cmdk-modal {
     return { key: stored, rejectedWriteToken: false };
   }
 
-  // Live Application State
   var fleetKey = '';
   var fleetData = makeDemoState();
   var activeTab = 'gpus';
@@ -2453,7 +2570,6 @@ dialog.cmdk-modal {
     byId('enroll-seed-test-btn').disabled = !isOperatorCapable();
   }
 
-  // API Mutations & Fetching
   function apiFetch(path, method, payload) {
     var headers = { 'Accept': 'application/json' };
     if (fleetKey) headers['Authorization'] = 'Bearer ' + fleetKey;
@@ -2499,7 +2615,7 @@ dialog.cmdk-modal {
 
   function seedVerificationNode() {
     if (fleetData && fleetData.is_demo) {
-      showToast('Sample fleet already includes 3 preview nodes. Click "Create Live Fleet" to test against persistent storage.', 'warn');
+      showToast('Sample fleet already includes 3 preview nodes. Click "Create Live Fleet" to test persistent storage.', 'warn');
       return;
     }
     apiFetch('/api/v1/fleet/test-node', 'POST', {}).then(function (res) {
@@ -2642,7 +2758,6 @@ dialog.cmdk-modal {
       });
   }
 
-  // Slice Launcher Modal Helpers
   function populateLauncherTargets(preselectKey) {
     var sel = byId('launcher-target-select');
     if (!sel) return;
@@ -2750,7 +2865,6 @@ dialog.cmdk-modal {
     openModal(byId('launcher-modal'));
   }
 
-  // Strictly DOM createElement + textContent Rendering
   function buildSiliconBar(gpu) {
     var wrap = el('div', 'vram-cell-wrap');
     var totalMb = Math.max(1, Number(gpu.allocatable_mb || gpu.total_mb || 1));
@@ -2763,12 +2877,12 @@ dialog.cmdk-modal {
     meta.appendChild(el('span', '', pct + '%'));
     wrap.appendChild(meta);
 
-    var bar = el('div', 'silicon-bar');
+    var bar = el('div', 'vram-track silicon-bar');
     for (var i = 0; i < slices.length; i++) {
       var sl = slices[i];
       var sMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
       var wPct = Math.max(2, Math.min(100, (sMb / totalMb) * 100));
-      var seg = el('div', 'silicon-seg');
+      var seg = el('div', 'vram-seg silicon-seg');
       seg.style.width = wPct.toFixed(2) + '%';
       seg.style.background = SEG_COLORS[i % SEG_COLORS.length];
       seg.setAttribute('title', (sl.name || sl.slice_id) + ' · ' + fmtGib(sMb));
@@ -2795,12 +2909,13 @@ dialog.cmdk-modal {
 
     renderWorkspaceSelect();
 
-    // Header & Context Badges
     byId('fleet-title').textContent = fleetData.name || 'GPU Fleet';
     var badge = byId('cluster-mode-badge');
+    var sampleBadgeText = 'Sample Preview · ' + (sum.nodes_total || 0) + ' Nodes · ' + (sum.physical_gpus || 0) + ' GPUs';
     if (isDemo) {
       badge.className = 'chip';
-      badge.textContent = 'Sample Preview · ' + (sum.nodes_total || 0) + ' Nodes · ' + (sum.physical_gpus || 0) + ' GPUs';
+      badge.textContent = sampleBadgeText;
+      if (byId('sample-bar-badge')) byId('sample-bar-badge').textContent = sampleBadgeText;
     } else {
       var opMode = isOperatorCapable();
       badge.className = opMode ? 'chip chip-ok' : 'chip';
@@ -2814,20 +2929,20 @@ dialog.cmdk-modal {
     byId('toggle-poll-btn').hidden = isDemo;
     byId('refresh-now-btn').hidden = isDemo;
 
-    // 4 Airy Bordered KPI Cards + 13-Bar Vertical Tick Utilization Meters
+    // 4 KPI Cards + 13-Bar Canonical Nodus Vertical Tick Utilization Meters
     var totalVramMb = Number(sum.total_vram_mb || 0);
     var reservedVramMb = Number(sum.reserved_vram_mb || 0);
     byId('m-vram').textContent = fmtGibShort(reservedVramMb) + ' / ' + fmtGibShort(totalVramMb);
     byId('m-stranded').textContent = fmtGibShort(sum.stranded_vram_mb || 0);
     var vramTicks = totalVramMb > 0 ? Math.round((reservedVramMb / totalVramMb) * 13) : 0;
-    renderTickMeter('ticks-vram', vramTicks, 'var(--vram-0)');
+    renderKpiTicks('ticks-vram', vramTicks, '#654a7d');
 
     var physGpus = Number(sum.physical_gpus || 0);
     var healthyGpus = Number(sum.healthy_gpus !== undefined ? sum.healthy_gpus : physGpus);
     byId('m-gpus').textContent = String(physGpus);
     byId('m-gpus-sub').textContent = fmtGibShort(totalVramMb) + ' total HBM';
     var gpuTicks = physGpus > 0 ? Math.round((healthyGpus / physGpus) * 13) : 0;
-    renderTickMeter('ticks-gpus', gpuTicks, 'var(--vram-0)');
+    renderKpiTicks('ticks-gpus', gpuTicks, '#211c29');
 
     var actSlices = Number(sum.active_slices || 0);
     var densityVal = Number(sum.packing_ratio || 0);
@@ -2835,28 +2950,29 @@ dialog.cmdk-modal {
     byId('m-density').textContent = densityVal.toFixed(2) + '×';
     byId('m-slices-sub').textContent = (sum.contained_denials || 0) + ' OOMs fenced';
     var sliceTicks = actSlices > 0 ? Math.min(13, Math.max(2, Math.round((densityVal / 4.5) * 13))) : 0;
-    renderTickMeter('ticks-slices', sliceTicks, 'var(--vram-0)');
+    renderKpiTicks('ticks-slices', sliceTicks, '#654a7d');
 
     var nodesTotal = Number(sum.nodes_total || 0);
     var nodesOnline = Number(sum.nodes_online || 0);
+    var nodesCordoned = Number(sum.nodes_cordoned || 0);
     byId('m-nodes').textContent = nodesOnline + ' online';
-    byId('m-nodes-sub').textContent = sum.nodes_cordoned
-      ? (sum.nodes_cordoned + ' cordoned · ' + nodesTotal + ' total')
+    byId('m-nodes-sub').textContent = nodesCordoned
+      ? (nodesCordoned + ' cordoned · ' + nodesTotal + ' total')
       : (nodesTotal + (nodesTotal === 1 ? ' host reporting' : ' hosts reporting'));
+    var nodesHealthy = nodesOnline > 0 && nodesCordoned === 0 && nodesOnline >= nodesTotal;
+    var nodesTickColor = (nodesCordoned > 0 || (nodesTotal > 0 && nodesOnline < nodesTotal)) ? '#b45309' : '#1f6f43';
     var nodesDot = byId('m-nodes-dot');
     if (nodesDot) {
-      nodesDot.style.background = nodesOnline > 0 ? 'var(--nd-success-dot)' : 'var(--nd-neutral-dot)';
+      nodesDot.style.background = nodesOnline > 0 ? (nodesHealthy ? '#1f6f43' : '#b45309') : '#8f8699';
     }
     var nodeTicks = nodesTotal > 0 ? Math.round((nodesOnline / nodesTotal) * 13) : 0;
-    renderTickMeter('ticks-nodes', nodeTicks, 'var(--nd-success-dot)');
+    renderKpiTicks('ticks-nodes', nodeTicks, nodesTickColor);
 
-    // Tab Counts
     byId('tab-count-gpus').textContent = String(physGpus);
     byId('tab-count-slices').textContent = String(actSlices);
     byId('tab-count-nodes').textContent = String(nodes.length);
     byId('tab-count-events').textContent = String(events.length);
 
-    // Accelerator Pools Strip
     var poolCounts = {};
     var poolFreeMb = {};
     var poolOrder = [];
@@ -2891,7 +3007,6 @@ dialog.cmdk-modal {
       byId('reset-pool-filter-btn').hidden = activePoolModel === 'all';
     }
 
-    // Host Node Filter Options
     var hostSel = byId('table-node-filter');
     var prevHost = hostSel ? hostSel.value : 'all';
     if (hostSel) {
@@ -2911,7 +3026,7 @@ dialog.cmdk-modal {
     var availFilter = (byId('node-filter') && byId('node-filter').value) || 'all';
     var hostFilter = (hostSel && hostSel.value) || 'all';
 
-    // 1. Render Expandable GPUs & Nested Per-Slice Rows (Direction A + Direction B)
+    // 1. Expandable GPUs & Nested Per-Slice Rows
     var gpusTbody = byId('gpus-tbody');
     clearChildren(gpusTbody);
     var renderedGpuRows = 0;
@@ -2949,7 +3064,6 @@ dialog.cmdk-modal {
           renderFleet();
         });
 
-        // Col 1: Chevron + hostname · GPU idx (Model) + subtle metadata
         var tdGpu = el('td');
         var primaryLine = el('div', 'gpu-row-primary');
         var chev = el('span', 'row-chevron', isExpanded ? '▾' : '▸');
@@ -2961,12 +3075,10 @@ dialog.cmdk-modal {
         tdGpu.appendChild(el('div', 'gpu-row-sub', metaText));
         tr.appendChild(tdGpu);
 
-        // Col 2: Monochrome Segmented VRAM Bar
         var tdVram = el('td');
         tdVram.appendChild(buildSiliconBar(gpu));
         tr.appendChild(tdVram);
 
-        // Col 3: SM Quota & Slices (expanded shows SM quota summary, collapsed shows compact slice pills)
         var tdSm = el('td');
         var smAlloc = Math.round(Number(gpu.compute_reserved_pct || gpu.utilization_pct || 0));
         if (isExpanded || slices.length === 0) {
@@ -2986,12 +3098,10 @@ dialog.cmdk-modal {
         }
         tr.appendChild(tdSm);
 
-        // Col 4: Semantic Health Status Pill
         var tdStatus = el('td');
         tdStatus.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', gpu.healthy));
         tr.appendChild(tdStatus);
 
-        // Col 5: Inline Actions (Cordon/Uncordon + + Slice)
         var tdAct = el('td', 'action-col');
         var actWrap = el('div', 'row-actions');
         var isCordoned = nd.schedulable === 'cordoned';
@@ -3017,7 +3127,6 @@ dialog.cmdk-modal {
 
         gpusTbody.appendChild(tr);
 
-        // Direction B Expanded Per-Slice Child Rows
         if (isExpanded) {
           if (slices.length === 0) {
             var emptyChildTr = el('tr', 'slice-child-row');
@@ -3043,7 +3152,7 @@ dialog.cmdk-modal {
 
               var sTdName = el('td');
               var indent = el('div', 'slice-child-indent');
-              var sw = el('span', 'slice-swatch');
+              var sw = el('span', 'slice-color-dot');
               sw.style.background = SEG_COLORS[idx % SEG_COLORS.length];
               indent.appendChild(sw);
               indent.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
@@ -3106,7 +3215,7 @@ dialog.cmdk-modal {
       gpusTbody.appendChild(emptyTr);
     }
 
-    // 2. Render Workloads & Slices Table
+    // 2. Workloads & Slices Table
     var slicesTbody = byId('slices-tbody');
     clearChildren(slicesTbody);
     var extraQueued = (fleetData.workloads || []).filter(function (w) { return !w.node_id; });
@@ -3188,17 +3297,17 @@ dialog.cmdk-modal {
 
     if (renderedSlices === 0) {
       var emptySTr = el('tr');
-      var emptySTd = el('td', 'empty-cell', 'No workloads or slices active. Click "+ New Slice" in the top header to schedule a fractional GPU workload.');
+      var emptySTd = el('td', 'empty-cell', 'No workloads active. Click "+ New Slice" in the top bar to schedule a fractional GPU slice.');
       emptySTd.colSpan = 7;
       emptySTr.appendChild(emptySTd);
       slicesTbody.appendChild(emptySTr);
     }
 
-    // 3. Render Host Nodes & Silicon Cards
+    // 3. Host Nodes & Silicon Cards
     var nodesContainer = byId('nodes-container');
     clearChildren(nodesContainer);
     if (nodes.length === 0) {
-      var emptyNodeCard = el('div', 'panel', 'No hosts enrolled in this fleet yet. Switch to Enrollment or click "Send Verification Heartbeat" to add a host.');
+      var emptyNodeCard = el('div', 'panel', 'No hosts enrolled yet. Switch to Enrollment or send a verification heartbeat.');
       emptyNodeCard.style.color = 'var(--nd-text-muted)';
       nodesContainer.appendChild(emptyNodeCard);
     } else {
@@ -3274,7 +3383,7 @@ dialog.cmdk-modal {
           } else {
             gSlices.forEach(function (sl, idx) {
               var lp = el('span', 'legend-pill');
-              var dot = el('span', 'slice-swatch');
+              var dot = el('span', 'slice-color-dot');
               dot.style.background = SEG_COLORS[idx % SEG_COLORS.length];
               lp.appendChild(dot);
               lp.appendChild(el('span', '', (sl.name || sl.slice_id) + ' (' + fmtGibShort(sl.reserved_mb || sl.mem_limit_mb) + ')'));
@@ -3289,10 +3398,10 @@ dialog.cmdk-modal {
       });
     }
 
-    // 4. Render Enrollment & Keys
+    // 4. Enrollment & Keys
     renderEnrollmentPanel();
 
-    // 5. Render Audit & Events Timeline
+    // 5. Audit & Events Timeline
     var eventsTbody = byId('events-tbody');
     clearChildren(eventsTbody);
     if (events.length === 0) {
@@ -3381,7 +3490,6 @@ dialog.cmdk-modal {
     }
   }
 
-  // Command Palette (Cmd+K / Ctrl+K)
   function renderCmdkList() {
     var listEl = byId('cmdk-list');
     if (!listEl) return;
@@ -3441,7 +3549,6 @@ dialog.cmdk-modal {
     }
   }
 
-  // Event Listeners Wiring
   byId('reset-pool-filter-btn').addEventListener('click', function () {
     activePoolModel = 'all';
     renderFleet();
@@ -3626,7 +3733,6 @@ dialog.cmdk-modal {
     startOrResetMode(val);
   });
 
-  // Slice Scheduler Modal Listeners
   byId('open-new-slice-btn').addEventListener('click', function () {
     openSliceLauncher();
   });
@@ -3741,7 +3847,6 @@ dialog.cmdk-modal {
     });
   });
 
-  // Cmd+K Listeners
   byId('open-cmdk-btn').addEventListener('click', function () {
     byId('cmdk-input').value = '';
     renderCmdkList();
@@ -3802,12 +3907,13 @@ export function renderTelemetryDocsHTML(publicStats = {}, nonce = "") {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#fafafa">
-  <meta name="description" content="open-vgpu Anonymous Telemetry & Zero-PII Privacy Specification — No IP storage, CI isolation, and 1-variable opt-out.">
+  <meta name="theme-color" content="#fbfafa">
+  <meta name="description" content="open-vgpu Anonymous Telemetry & Zero-PII Privacy Specification — Zero client IP storage, CI isolation, and 1-variable opt-out.">
   <title>Telemetry &amp; Zero-PII Privacy · open-vgpu | Nodus Compute</title>
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
+  <link rel="preload" as="image" type="image/svg+xml" href="/marks/nodus.svg">
   <style>
 @font-face {
   font-family: Instrument;
@@ -3834,59 +3940,60 @@ export function renderTelemetryDocsHTML(publicStats = {}, nonce = "") {
 }
 :root {
   color-scheme: light;
-  --surface: #fafafa;
-  --surface-lowest: #ffffff;
-  --surface-low: #f4f4f5;
-  --surface-mid: #ececee;
-  --ink: #18181b;
-  --secondary: #3f3f46;
-  --muted: #52525b;
-  --subtle: #71717a;
-  --line: #e4e4e7;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --display: Instrument, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --face: "Inter Variable", Instrument, ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --surface: #ffffff;
+  --band: #efedf3;
+  --line: #dfdae2;
+  --line-strong: #d4cbd9;
+  --quiet: #625b69;
+  --face: Instrument, "Inter Variable", Arial, sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * { box-sizing: border-box; }
-::selection { background: #e4e4e7; color: var(--ink); }
-html { scroll-behavior: smooth; background: var(--surface); color: var(--ink); }
+::selection { background: var(--tint); color: var(--ink); }
+html { scroll-behavior: smooth; background: var(--white); color: var(--ink); }
 body {
   margin: 0;
-  font: 15px/1.6 var(--face);
-  background: var(--surface);
+  font: 15.5px/1.52 var(--face);
+  background: var(--white);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
 }
-main { flex: 1; padding-bottom: 64px; }
+main { flex: 1; padding-bottom: 72px; }
 p, h1, h2, h3 { margin: 0; }
 h1, h2, h3 {
-  font-family: var(--display);
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-family: Instrument, Arial, sans-serif;
+  font-weight: 540;
+  letter-spacing: -0.045em;
   color: var(--ink);
   text-wrap: balance;
 }
+em { font-style: normal; color: var(--purple); }
 p, li { text-wrap: pretty; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 2px solid #8462c0; outline-offset: 3px; }
 a { color: inherit; text-decoration: none; }
-button { font: inherit; color: inherit; cursor: pointer; }
-code, pre { font-family: var(--mono); }
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
+code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 p code, li code {
-  font-size: 0.88em;
-  background: var(--surface-low);
+  font-size: 0.86em;
+  background: #f5f2f8;
   border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 1px 5px;
+  border-radius: 0;
+  padding: 1px 6px;
   color: var(--ink);
 }
 .frame {
-  max-width: 1160px;
+  max-width: 1180px;
   width: 100%;
   margin-inline: auto;
   padding-inline: 32px;
@@ -3896,24 +4003,24 @@ p code, li code {
   z-index: 30;
   left: 16px;
   top: -60px;
-  background: var(--surface-lowest);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: 0;
   padding: 8px 14px;
   font-size: 13px;
 }
 .skip:focus { top: 10px; }
 
-/* Pure-Light Top Header */
+/* Canonical 72px Sticky Nodus Masthead */
 header.mast-header {
-  background: var(--surface-lowest);
+  background: var(--white);
   position: sticky;
   top: 0;
   z-index: 20;
   border-bottom: 1px solid var(--line);
 }
 .mast {
-  height: 64px;
+  min-height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3923,21 +4030,21 @@ header.mast-header {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font: 600 16px/1.2 var(--face);
-  letter-spacing: -0.015em;
+  gap: 9px;
+  font: 620 20px/1 Instrument, Arial, sans-serif;
+  letter-spacing: -0.055em;
   color: var(--ink);
   white-space: nowrap;
 }
 .nodus {
-  width: 24px;
-  height: 15px;
+  width: 31px;
+  height: 18px;
   display: inline-block;
-  background: var(--ink);
+  background: currentColor;
   -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
   mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
 }
-.brand-sub { color: var(--subtle); font-weight: 400; }
+.brand-sub { color: var(--purple); font-weight: 450; }
 .nav-group { display: flex; align-items: center; gap: 28px; }
 .mast nav {
   display: flex;
@@ -3945,60 +4052,64 @@ header.mast-header {
   gap: 24px;
   font-size: 14px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--quiet);
 }
-.mast nav a:hover { color: var(--ink); }
+.mast nav a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 .mast nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
 .action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 0;
   background: var(--ink);
   color: #ffffff;
-  font-weight: 500;
+  font-weight: 560;
   font-size: 14px;
   border: 1px solid var(--ink);
-  transition: background 100ms ease-out;
+  transition: background 120ms ease-out, border-color 120ms ease-out;
 }
-.action:hover { background: var(--secondary); border-color: var(--secondary); }
+.action:hover { background: var(--purple); border-color: var(--purple); }
 .menu { display: none; }
 
+/* Architectural Wash Hero Band */
+.hero-band {
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+  padding: 28px 0 36px;
+}
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font: 500 12.5px/1.4 var(--mono);
-  color: var(--subtle);
-  padding: 28px 0 8px;
+  gap: 8px;
+  font: 500 12px/1.4 var(--mono);
+  color: var(--quiet);
+  margin-bottom: 16px;
 }
 .breadcrumb a:hover { text-decoration: underline; color: var(--ink); }
-
-.hero {
-  padding: 18px 0 32px;
-  border-bottom: 1px solid var(--line);
-}
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
-  border-radius: 9999px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  font: 500 11.5px/1.3 var(--mono);
-  color: var(--muted);
+  padding: 3px 10px;
+  border-radius: 0;
+  background: var(--tint);
+  border: 1px solid var(--line-strong);
+  font: 580 11px/1.4 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
   margin-bottom: 14px;
 }
-.hero h1 {
-  font-size: clamp(32px, 3.8vw, 44px);
-  line-height: 1.12;
+.hero-band h1 {
+  font-size: clamp(34px, 3.8vw, 48px);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
   margin-bottom: 12px;
 }
-.hero p {
-  color: var(--muted);
-  max-width: 66ch;
+.hero-band p {
+  color: var(--quiet);
+  max-width: 60ch;
   font-size: 16.5px;
 }
 
@@ -4006,62 +4117,62 @@ header.mast-header {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  margin: 28px 0;
+  margin: 28px 0 22px;
 }
 .stat-box {
   padding: 20px 22px;
-  background: var(--surface-lowest);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
 }
 .stat-num {
-  font: 600 28px/1.15 var(--display);
-  letter-spacing: -0.025em;
+  font: 580 28px/1.1 Instrument, Arial, sans-serif;
+  letter-spacing: -0.035em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .stat-lbl {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--quiet);
   margin-top: 6px;
 }
 
 .two-col {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  margin-bottom: 18px;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 .card {
-  background: var(--surface-lowest);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 24px 26px;
+  border-radius: 0;
+  padding: 22px 24px;
 }
 .card h2 {
-  font-size: 20px;
-  line-height: 1.25;
-  margin-bottom: 10px;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin-bottom: 8px;
 }
 .card ul {
   margin: 10px 0 0;
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--quiet);
   font-size: 14.5px;
 }
-.card li { margin-bottom: 8px; }
-.card li strong { color: var(--ink); font-weight: 600; }
+.card li { margin-bottom: 7px; }
+.card li strong { color: var(--ink); font-weight: 580; }
 
 details.schema-drawer {
   margin-top: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--wash);
 }
 details.schema-drawer summary {
   padding: 11px 14px;
-  font: 500 12.5px/1.2 var(--mono);
+  font: 550 12.5px/1.2 var(--mono);
   color: var(--ink);
   cursor: pointer;
   list-style: none;
@@ -4072,14 +4183,15 @@ details.schema-drawer summary {
 details.schema-drawer summary::-webkit-details-marker { display: none; }
 details.schema-drawer summary::after {
   content: "+";
-  color: var(--subtle);
+  color: var(--purple);
   font-size: 15px;
 }
+details.schema-drawer[open] summary { background: var(--pick); box-shadow: inset 3px 0 var(--purple); }
 details.schema-drawer[open] summary::after { content: "−"; }
 pre.schema {
-  background: var(--surface-low);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  background: #f5f2f8;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
   padding: 14px;
   font: 12.5px/1.55 var(--mono);
   overflow-x: auto;
@@ -4089,33 +4201,42 @@ pre.schema {
 details.schema-drawer pre.schema {
   margin: 0;
   border: 0;
-  border-radius: 0;
   border-top: 1px solid var(--line);
 }
 
+/* Canonical #25202e Nodus Interior Footer */
 footer.site-footer {
-  background: var(--surface-lowest);
-  border-top: 1px solid var(--line);
+  background: #25202e;
+  color: #ffffff;
+  border-top: 1px solid #352e42;
 }
 .foot {
-  padding-block: 24px;
+  padding-block: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px;
   flex-wrap: wrap;
 }
-.foot-meta { font-size: 13.5px; color: var(--muted); }
+.foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 560 15px/1.3 Instrument, Arial, sans-serif;
+  color: #ffffff;
+}
+.foot-brand .nodus { width: 25px; height: 15px; background: #d6bfe7; }
+.foot-meta { color: #d6bfe7; font-weight: 450; }
 .foot nav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  font-size: 13.5px;
+  gap: 12px 22px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--muted);
+  color: #d6bfe7;
 }
-.foot nav a:hover { color: var(--ink); }
+.foot nav a:hover { color: #ffffff; text-decoration: underline; text-underline-offset: 4px; }
 
 @media (max-width: 860px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -4123,31 +4244,32 @@ footer.site-footer {
 }
 @media (max-width: 720px) {
   .frame { padding-inline: 20px; }
+  .mast { min-height: 62px; }
   .menu {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-sm);
+    width: 36px;
+    height: 36px;
+    border-radius: 0;
     border: 1px solid var(--line);
-    background: var(--surface-lowest);
+    background: var(--surface);
   }
   .menu i { height: 8px; width: 16px; border-block: 1.5px solid var(--ink); }
   .mast nav {
     display: none;
     position: absolute;
-    top: 64px;
+    top: 100%;
     inset-inline: 0;
     flex-direction: column;
     align-items: flex-start;
     gap: 0;
-    background: var(--surface-lowest);
+    background: var(--white);
     border-bottom: 1px solid var(--line);
     padding: 8px 20px 14px;
   }
   .mast nav.open { display: flex; }
-  .mast nav a { padding: 8px 0; width: 100%; }
+  .mast nav a { padding: 9px 0; width: 100%; }
 }
   </style>
 </head>
@@ -4172,21 +4294,22 @@ footer.site-footer {
   </div>
 </header>
 
-<main id="main" class="frame">
-  <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a href="/">open-vgpu</a>
-    <span aria-hidden="true">/</span>
-    <span style="color:var(--ink)">Privacy &amp; Telemetry</span>
-  </nav>
-
-  <section class="hero">
+<section class="hero-band">
+  <div class="frame">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">open-vgpu</a>
+      <span aria-hidden="true">/</span>
+      <span style="color:var(--ink)">Privacy &amp; Telemetry</span>
+    </nav>
     <div class="eyebrow">Privacy Specification</div>
-    <h1>Transparent, Zero-IP Telemetry</h1>
+    <h1>Transparent, <em>zero-IP</em> telemetry</h1>
     <p>
-      <code>open-vgpu</code> runs 100% offline in air-gapped clusters. When internet access is present, anonymous hardware counts help us prioritize GPU and driver support, with zero IP logging and 1-line opt-out.
+      <code>open-vgpu</code> runs offline in air-gapped clusters, logs zero client IPs when online, and disables in one variable.
     </p>
-  </section>
+  </div>
+</section>
 
+<main id="main" class="frame">
   <section class="stats-grid" aria-label="Public non-CI community aggregates">
     <div class="stat-box">
       <div class="stat-num" id="t-installs">${escapeHtml(String(stats.human_installs_total))}</div>
@@ -4208,8 +4331,8 @@ footer.site-footer {
 
   <div class="two-col">
     <section class="card">
-      <h2>What is collected</h2>
-      <p style="color:var(--muted);font-size:14.5px">A non-blocking background ping with anonymous GPU count, model name, and CLI version.</p>
+      <h2>Collected fields</h2>
+      <p style="color:var(--quiet);font-size:14.5px">Non-blocking background ping carrying anonymous GPU count, model name, and CLI version.</p>
       <details class="schema-drawer">
         <summary>Schema (open_vgpu.telemetry.v1)</summary>
         <pre class="schema">{
@@ -4231,20 +4354,20 @@ footer.site-footer {
     </section>
 
     <section class="card">
-      <h2>What is never collected</h2>
+      <h2>Never collected</h2>
       <ul>
-        <li><strong>Zero Client IP Addresses:</strong> Raw client IPs are discarded at the Worker edge and never stored.</li>
-        <li><strong>Zero Hostnames or Paths:</strong> Pings never include hostnames, usernames, container names, or file paths.</li>
-        <li><strong>Zero Workload Data:</strong> Model weights, prompts, environment variables, and tokens never leave your machine.</li>
-        <li><strong>Strict CI Isolation:</strong> Automated CI runs (<code>ci: true</code>) are separated from human cluster counts.</li>
-        <li><strong>Fail-Silent Offline Mode:</strong> Air-gapped nodes never block or slow down startup.</li>
+        <li><strong>Zero Client IP Addresses:</strong> Discarded at the Worker edge and never written to storage.</li>
+        <li><strong>Zero Hostnames or Paths:</strong> No hostnames, usernames, container names, or file paths.</li>
+        <li><strong>Zero Workload Data:</strong> Weights, prompts, tokens, and environment variables stay local.</li>
+        <li><strong>Strict CI Isolation:</strong> Automated runs (<code>ci: true</code>) never enter human counts.</li>
+        <li><strong>Fail-Silent Offline:</strong> Air-gapped nodes never block or delay startup.</li>
       </ul>
     </section>
   </div>
 
   <section class="card">
-    <h2>Instant 1-Line Opt-Out</h2>
-    <p style="color:var(--muted);font-size:14.5px">Disable telemetry permanently on any host, container, or Helm chart:</p>
+    <h2>1-Line Opt-Out</h2>
+    <p style="color:var(--quiet);font-size:14.5px">Set either variable on any host, container, or Helm chart:</p>
     <pre class="schema">export OPEN_VGPU_NO_TELEMETRY=1
 # or standard DO_NOT_TRACK:
 export DO_NOT_TRACK=1</pre>
@@ -4253,7 +4376,10 @@ export DO_NOT_TRACK=1</pre>
 
 <footer class="site-footer">
   <div class="frame foot">
-    <span class="foot-meta">Nodus Compute · open-vgpu · Apache-2.0 License</span>
+    <span class="foot-brand">
+      <i class="nodus" aria-hidden="true"></i>
+      <span>Nodus Compute <span class="foot-meta">· open-vgpu · Apache-2.0</span></span>
+    </span>
     <nav aria-label="Footer">
       <a href="/">Home</a>
       <a href="/guides">Migration Guides</a>
