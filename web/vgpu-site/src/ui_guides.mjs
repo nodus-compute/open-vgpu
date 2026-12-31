@@ -1184,14 +1184,6 @@ function renderSharedCss() {
   font-display: swap;
 }
 @font-face {
-  font-family: "Inter Variable";
-  src: url("/fonts/inter.woff2") format("woff2-variations"),
-       url("/fonts/inter.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
   font-family: "JetBrains Mono Variable";
   src: url("/fonts/jetbrains-mono.woff2") format("woff2-variations"),
        url("/fonts/jetbrains-mono.woff2") format("woff2");
@@ -1201,191 +1193,186 @@ function renderSharedCss() {
 }
 :root {
   color-scheme: light;
-  --surface: #fafafa;
-  --surface-lowest: #ffffff;
-  --surface-low: #f4f4f5;
-  --surface-mid: #ececee;
-  --ink: #18181b;
-  --secondary: #3f3f46;
-  --muted: #52525b;
-  --subtle: #71717a;
-  --line: #e4e4e7;
-  --emerald: #15803d;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --display: Instrument, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --face: "Inter Variable", Instrument, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --ink: #211c29;
+  --purple: #654a7d;
+  --active: var(--purple);
+  --lav: #b9a0cf;
+  --tint: #e8dbf0;
+  --pick: #eae4f6;
+  --white: #fbfafa;
+  --wash: #fcfbfd;
+  --line: #dfdae2;
+  --quiet: #625b69;
+  --face: Instrument, Arial, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * { box-sizing: border-box; }
-::selection { background: #e4e4e7; color: var(--ink); }
-html { scroll-behavior: smooth; scroll-padding-top: 84px; background: var(--surface); color: var(--ink); }
+::selection { background: var(--tint); color: var(--ink); }
+html { scroll-behavior: smooth; scroll-padding-top: 96px; background: var(--white); color: var(--ink); }
 body {
   margin: 0;
-  font: 15px/1.6 var(--face);
-  background: var(--surface);
+  font: 16px/1.55 var(--face);
+  background: var(--white);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   display: flex;
-  min-height: 100dvh;
+  min-height: 100svh;
   flex-direction: column;
 }
 main { flex: 1; }
 p, h1, h2, h3, h4 { margin: 0; }
 h1, h2, h3, h4 {
-  font-family: var(--display);
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-family: var(--face);
+  font-weight: 500;
+  letter-spacing: -0.055em;
   color: var(--ink);
   text-wrap: balance;
 }
-em { font-style: normal; color: var(--ink); }
+em { font-style: normal; color: var(--purple); }
 p, li { text-wrap: pretty; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 3px solid #8462c0; outline-offset: 4px; }
 a { color: inherit; text-decoration: none; }
-button { font: inherit; color: inherit; cursor: pointer; }
-code, pre { font-family: var(--mono); }
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
+code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 p code, li code, td code {
   font-size: 0.88em;
-  background: var(--surface-low);
+  background: #f2eef6;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 0;
   padding: 1px 5px;
   color: var(--ink);
 }
 .frame, .container {
-  max-width: 1160px;
-  width: 100%;
+  max-width: 1248px;
   margin-inline: auto;
-  padding-inline: 32px;
+  width: calc(100% - clamp(40px, 12vw, 190px));
 }
 .skip {
   position: fixed;
   z-index: 30;
-  left: 16px;
+  left: 15px;
   top: -60px;
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: 0;
   padding: 8px 14px;
-  font-size: 13px;
 }
-.skip:focus { top: 10px; }
+.skip:focus { top: 8px; }
 
-/* Pure-Light Top Header */
+/* Canonical Nodus 72px sticky masthead */
 header.mast-header {
-  background: var(--surface-lowest);
+  background: var(--white);
   position: sticky;
   top: 0;
   z-index: 20;
   border-bottom: 1px solid var(--line);
 }
-.mast {
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  position: relative;
-}
+.mast, .mast nav, .tools, .brand, .action, .menu { display: flex; align-items: center; }
+.mast { min-height: 72px; gap: clamp(14px, 2.25vw, 36px); position: relative; }
+.mast .brand { margin-right: auto; }
 .brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 16px/1.2 var(--face);
-  letter-spacing: -0.015em;
-  color: var(--ink);
+  gap: 8px;
+  font: 640 21px/1 var(--face);
+  letter-spacing: -0.065em;
   white-space: nowrap;
 }
+.brand-sub {
+  font: 500 13px/1 var(--mono);
+  letter-spacing: -0.01em;
+  color: var(--quiet);
+  margin-left: 2px;
+}
 .nodus {
-  width: 24px;
-  height: 15px;
+  width: 33px;
+  height: 19px;
   display: inline-block;
-  background: var(--ink);
+  background: currentColor;
   -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
   mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
 }
-.brand-sub {
-  color: var(--subtle);
-  font-weight: 400;
-}
-.nav-group {
-  display: flex;
-  align-items: center;
-  gap: 28px;
-}
-.mast nav {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.mast nav a:hover { color: var(--ink); }
-.mast nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.mast nav { gap: inherit; font-size: 14px; }
+.mast nav a:hover, .foot nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.mast nav a[aria-current="page"] { color: var(--purple); font-weight: 580; }
+.tools { display: contents; }
 .action {
-  display: inline-flex;
-  align-items: center;
+  width: max-content;
   justify-content: center;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  background: var(--ink);
+  min-height: 45px;
+  padding: 11px 21px;
+  background: var(--active);
   color: #ffffff;
-  font-weight: 500;
-  font-size: 14px;
-  border: 1px solid var(--ink);
-  transition: background 100ms ease-out;
+  font-weight: 580;
+  font-size: 15px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  transition: background 0.15s;
 }
-.action:hover { background: var(--secondary); border-color: var(--secondary); }
+.action:hover { background: #4c375e; }
+.action.compact { font-size: 14px; min-height: 39px; padding: 8px 17px; }
 .menu { display: none; }
 
+/* Breadcrumb & Hero */
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
-  font: 500 12.5px/1.4 var(--mono);
-  color: var(--subtle);
+  font: 500 13px/1.45 var(--mono);
+  color: var(--quiet);
   padding: 28px 0 8px;
 }
-.breadcrumb a:hover { color: var(--ink); text-decoration: underline; }
+.breadcrumb a:hover { text-decoration: underline; color: var(--purple); }
 
 .hero-guides { padding: 18px 0 32px; border-bottom: 1px solid var(--line); }
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 12px;
-  border-radius: 9999px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  font: 500 11.5px/1.3 var(--mono);
-  color: var(--muted);
+  padding: 4px 10px;
+  background: var(--pick);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
+  font: 500 11px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--purple);
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .eyebrow code { color: var(--ink); background: transparent; border: 0; padding: 0; }
 h1 {
   margin: 0 0 14px;
-  font-size: clamp(32px, 3.8vw, 44px);
-  line-height: 1.12;
+  font-size: clamp(38px, 4.3vw, 58px);
+  line-height: 1.01;
+  letter-spacing: -0.058em;
 }
-.lead { margin: 0; max-width: 64ch; font-size: 16.5px; color: var(--muted); line-height: 1.6; }
-.inline-link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.lead {
+  margin: 0;
+  max-width: 60ch;
+  font-size: clamp(16px, 1.18vw, 18.5px);
+  color: var(--quiet);
+  line-height: 1.5;
+}
+.inline-link {
+  color: var(--purple);
+  text-decoration: underline;
+  text-decoration-color: var(--lav);
+  text-underline-offset: 3px;
+}
+.inline-link:hover { text-decoration-color: currentColor; }
 
+/* Progressive <details> prompt drawers */
 details.prompt-drawer {
   margin-top: 18px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+  border-radius: 0;
   background: transparent;
 }
 details.prompt-drawer > summary {
-  padding: 13px 2px;
-  font-size: 14px;
-  font-weight: 500;
+  padding: 14px 0;
+  font-size: 16px;
+  font-weight: 530;
   color: var(--ink);
   cursor: pointer;
   display: flex;
@@ -1397,20 +1384,22 @@ details.prompt-drawer > summary {
 details.prompt-drawer > summary::-webkit-details-marker { display: none; }
 details.prompt-drawer > summary::after {
   content: "+";
-  font: 500 16px/1 var(--mono);
-  color: var(--subtle);
+  font: 500 18px/1 var(--mono);
+  color: var(--purple);
 }
 details[open].prompt-drawer > summary::after { content: "−"; }
+details.prompt-drawer > summary:hover { color: var(--purple); }
 details.prompt-drawer .code-card { margin-bottom: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   details.prompt-drawer::details-content {
     interpolate-size: allow-keywords;
     overflow: clip;
-    transition: block-size 0.18s ease, content-visibility 0.18s ease allow-discrete;
+    transition: block-size 0.2s ease, content-visibility 0.2s ease allow-discrete;
   }
   details.prompt-drawer:not([open])::details-content { block-size: 0; }
 }
 
+/* Guides directory cards (sharp 0px corners) */
 .guides-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1418,79 +1407,81 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
   margin: 32px 0 44px;
 }
 .guide-card {
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
-  transition: border-color 100ms ease-out;
+  transition: border-color 0.15s, background 0.15s;
 }
-.guide-card:hover { border-color: #d4d4d8; }
+.guide-card:hover { border-color: var(--purple); background: var(--wash); }
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cat-tag {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--subtle);
+  letter-spacing: 0.05em;
+  color: var(--purple);
 }
 .badge-pill {
   font: 500 11px/1 var(--mono);
   padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-low);
-  border: 1px solid var(--line);
-  color: var(--muted);
+  border-radius: 0;
+  background: var(--tint);
+  border: 1px solid #d4cbd9;
+  color: var(--ink);
 }
 .guide-card h2 {
-  font-family: var(--face);
-  margin: 10px 0 8px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
+  margin: 12px 0 10px;
+  font-size: 24px;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
 }
-.guide-card p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
-.card-cta { font: 500 12.5px/1 var(--mono); color: var(--ink); }
-.card-cta:hover { text-decoration: underline; }
+.guide-card p { margin: 0; font-size: 15px; line-height: 1.56; color: var(--quiet); }
+.card-cta { font: 500 12.5px/1 var(--mono); color: var(--purple); }
+.card-cta:hover { text-decoration: underline; text-underline-offset: 3px; }
 
+/* Guide detail layout & sections */
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 290px;
   gap: 36px;
   padding: 26px 0 56px;
   align-items: start;
 }
 .article-body { min-width: 0; }
-.article-body section { margin-bottom: 36px; }
+.article-body section { margin-bottom: 38px; }
 .article-body h2 {
   margin: 0 0 14px;
-  font-size: 22px;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
 .tldr-box {
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 20px 22px;
+  background: #eee8f4;
+  border: 1px solid #d4cbd9;
+  border-left: 3px solid var(--purple);
+  border-radius: 0;
+  padding: 18px 20px;
 }
 .tldr-label {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--subtle);
+  letter-spacing: 0.05em;
+  color: var(--purple);
   margin-bottom: 8px;
 }
-.tldr-box p { margin: 0; color: var(--ink); font-size: 15px; line-height: 1.65; }
+.tldr-box p { margin: 0; color: var(--ink); font-size: 15.5px; line-height: 1.6; }
+
+/* Code & command panels (#fcfbfd body + #eee8f4 top bar, 0px corners) */
 .code-card {
-  background: var(--surface-lowest);
+  background: var(--wash);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   overflow: hidden;
   margin-top: 12px;
 }
@@ -1500,26 +1491,27 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
   justify-content: space-between;
   gap: 12px;
   padding: 9px 14px;
-  background: var(--surface-low);
+  background: #eee8f4;
   border-bottom: 1px solid var(--line);
   font: 500 11.5px/1.3 var(--mono);
-  color: var(--muted);
+  color: #4c375e;
 }
+.code-head .after-label { color: #1f6f43; }
 .copy-btn {
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
   padding: 5px 11px;
   font: 500 11.5px/1 var(--mono);
   color: var(--ink);
   white-space: nowrap;
-  transition: background 100ms ease-out;
+  transition: background 0.12s, border-color 0.12s;
 }
-.copy-btn:hover { background: var(--surface-mid); }
+.copy-btn:hover { border-color: var(--purple); background: var(--pick); }
 .copy-btn.copied {
   border-color: var(--ink);
   background: var(--ink);
-  color: #ffffff;
+  color: var(--white);
 }
 .code-pre {
   margin: 0;
@@ -1531,36 +1523,52 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
   word-break: break-word;
 }
 .code-pre.nowrap { white-space: pre; word-break: normal; }
+
+/* Comparison tables (#f4eff8 header, tabular numerals, 0px corners) */
 .table-scroll {
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   overflow-x: auto;
 }
 table.aeo-table {
   width: 100%;
   border-collapse: collapse;
   min-width: 680px;
-  font-size: 13.5px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .aeo-table th, .aeo-table td {
-  padding: 12px 16px;
+  padding: 12px 15px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
-  color: var(--muted);
+  color: var(--quiet);
 }
+.aeo-table td strong { color: var(--ink); }
 .aeo-table thead th {
-  background: var(--surface-low);
-  font: 500 12px/1.3 var(--face);
-  color: var(--muted);
+  background: #f4eff8;
+  font: 500 11px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #4c375e;
 }
-.aeo-table th:nth-child(2), .aeo-table td:nth-child(2) {
-  background: var(--surface);
+.aeo-table th:nth-child(2) {
+  background: var(--pick);
+  border-left: 1px solid #d4cbd9;
+  border-right: 1px solid #d4cbd9;
   color: var(--ink);
-  font-weight: 500;
+}
+.aeo-table td:nth-child(2) {
+  background: var(--wash);
+  border-left: 1px solid #d4cbd9;
+  border-right: 1px solid #d4cbd9;
+  color: var(--ink);
+  font-weight: 550;
 }
 .aeo-table tbody tr:last-child td { border-bottom: 0; }
+
+/* Steps, Fabric callout, FAQs, and TOC sidebar */
 .steps-list {
   list-style: none;
   padding: 0;
@@ -1569,135 +1577,147 @@ table.aeo-table {
   gap: 10px;
 }
 .step-item {
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   padding: 14px 16px;
 }
-.step-num { font: 500 11px/1 var(--mono); color: var(--subtle); margin-right: 8px; }
+.step-num { font: 500 11px/1 var(--mono); color: var(--purple); margin-right: 8px; }
 .step-item strong { color: var(--ink); }
-.step-item p { margin: 5px 0 0; font-size: 14px; color: var(--muted); }
+.step-item p { margin: 5px 0 0; font-size: 14.5px; color: var(--quiet); }
 .diff-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
 .fabric-box {
-  background: var(--surface-lowest);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  background: var(--wash);
+  border: 1px solid #d4cbd9;
+  border-radius: 0;
   padding: 18px 20px;
 }
 .fabric-tag {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--subtle);
+  letter-spacing: 0.05em;
+  color: var(--purple);
   margin-bottom: 8px;
 }
-.fabric-box p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.fabric-box p { margin: 0 0 12px; color: var(--quiet); font-size: 14.5px; }
 .faq-list { display: grid; gap: 12px; }
 .faq-item {
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   padding: 16px 18px;
 }
-.faq-item h3 {
-  font-family: var(--face);
-  margin: 0 0 6px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.faq-item p { margin: 0; font-size: 14px; color: var(--muted); }
+.faq-item h3 { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.03em; color: var(--ink); }
+.faq-item p { margin: 0; font-size: 14.5px; color: var(--quiet); }
 .sidebar {
   position: sticky;
-  top: 84px;
+  top: 92px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .side-card {
-  background: var(--surface-lowest);
+  background: #ffffff;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   padding: 16px;
+}
+.side-card.support {
+  background: #eee8f4;
+  border-color: #d4cbd9;
 }
 .side-title {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--subtle);
+  letter-spacing: 0.05em;
+  color: var(--quiet);
   margin-bottom: 10px;
 }
-.side-links { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; }
+.side-card.support .side-title { color: #4c375e; }
+.side-links { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
 .side-links a {
   padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-}
-.side-links a:hover, .side-links a.current {
-  background: var(--surface-low);
+  border-radius: 0;
   color: var(--ink);
 }
-.side-links a.current { font-weight: 600; }
+.side-links a:hover, .side-links a.current {
+  background: var(--pick);
+  color: #4c375e;
+}
+.side-links a.current { box-shadow: inset 3px 0 var(--ink); font-weight: 560; }
 
-/* Minimal Pure-Light Footer */
+/* Canonical Nodus #25202e interior footer */
 footer.site-footer {
-  background: var(--surface-lowest);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
+  background: #25202e;
+  color: #ffffff;
 }
-.foot {
-  padding-block: 24px;
+.foot { padding-block: clamp(40px, 5vw, 72px); }
+.interior-foot {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 30px;
 }
-.foot-meta { font-size: 13.5px; color: var(--muted); }
-.foot nav {
+.interior-foot .brand-sub { color: #d6bfe7; }
+.foot-tagline {
+  margin-top: 12px;
+  color: #d6bfe7;
+  font-size: 14px;
+}
+.interior-foot nav {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 20px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--muted);
+  gap: 12px 24px;
+  font-size: 15px;
 }
-.foot nav a:hover { color: var(--ink); }
 
 @media (max-width: 960px) {
   .guides-grid { grid-template-columns: 1fr; }
   .detail-layout { grid-template-columns: 1fr; }
   .sidebar { position: static; }
 }
-@media (max-width: 720px) {
-  .frame, .container { padding-inline: 20px; }
+@media (max-width: 860px) {
+  .mast { gap: 13px; }
+  .mast nav { font-size: 13px; }
+  .frame, .container { width: calc(100% - 56px); }
+}
+@media (max-width: 700px) {
+  html { scroll-padding-top: 75px; }
+  .frame, .container { width: calc(100% - 38px); }
+  .mast { min-height: 60px; gap: 14px; }
+  .brand { font-size: 19px; }
+  .brand .nodus { width: 27px; height: 17px; }
+  .tools { display: flex; gap: 8px; }
+  .action.compact { min-height: 34px; font-size: 12px; padding: 7px 11px; }
   .menu {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--line);
-    background: var(--surface-lowest);
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    width: 33px;
+    height: 35px;
   }
-  .menu i { height: 8px; width: 16px; border-block: 1.5px solid var(--ink); }
+  .menu i { height: 9px; width: 19px; border-block: 1px solid; }
   .mast nav {
     display: none;
     position: absolute;
-    top: 64px;
+    top: 100%;
     inset-inline: 0;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 0;
-    background: var(--surface-lowest);
+    background: var(--white);
     border-bottom: 1px solid var(--line);
-    padding: 8px 20px 14px;
+    padding: 4px 19px 12px;
+    font-size: 16px;
   }
   .mast nav.open { display: flex; }
-  .mast nav a { padding: 8px 0; width: 100%; }
+  .mast nav a { padding: 9px 0; }
+  .interior-foot { flex-direction: column; gap: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .action, .guide-card, .copy-btn { transition: none; }
 }`;
 }
 
@@ -1706,16 +1726,16 @@ function renderHeaderNav() {
 <header class="mast-header">
   <div class="frame mast">
     <a href="/" class="brand" aria-label="Nodus Compute open-vgpu home">
-      <i class="nodus" aria-hidden="true"></i>Nodus <span class="brand-sub">/</span> open-vgpu
+      <i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span>
     </a>
-    <div class="nav-group">
-      <nav id="navigation" aria-label="Main">
-        <a aria-current="page" href="/guides">Migration Guides</a>
-        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI</a>
-        <a href="/#comparison">Comparison</a>
-        <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
-      </nav>
-      <a class="action" href="/fleet">Open Fleet Console</a>
+    <nav id="navigation" aria-label="Main">
+      <a href="/#slicer">Slicer</a>
+      <a href="/#comparison">Stack</a>
+      <a aria-current="page" href="/guides">Migration Guides</a>
+      <a href="/fleet">Fleet Console</a>
+    </nav>
+    <div class="tools">
+      <a class="action compact" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
       <button class="menu" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
     </div>
   </div>
@@ -1724,13 +1744,17 @@ function renderHeaderNav() {
 
 function renderFooter() {
   return `<footer class="site-footer">
-  <div class="frame foot">
-    <span class="foot-meta">Nodus Compute · open-vgpu · Apache-2.0 License</span>
+  <div class="frame foot interior-foot">
+    <div>
+      <a class="brand" href="/"><i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span></a>
+      <p class="foot-tagline">Apache-2.0 GPU virtualization core by Nodus Compute.</p>
+    </div>
     <nav aria-label="Footer">
-      <a href="/">Home</a>
+      <a href="/">Home &amp; Slicer</a>
       <a href="/guides">Migration Guides</a>
       <a href="/fleet">Fleet Console</a>
       <a href="/telemetry">Privacy</a>
+      <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Platform</a>
       <a href="/llms.txt">llms.txt</a>
       <a href="/llms-full.txt">llms-full.txt</a>
       <a href="/sitemap.xml">Sitemap</a>
@@ -1827,7 +1851,7 @@ export function renderGuidesIndexHTML(nonce = "") {
       </div>
       <div class="card-meta" style="padding-top:10px;border-top:1px solid var(--line)">
         <a class="card-cta" href="/guides/${escapeHtml(g.slug)}">Open migration playbook →</a>
-        <code style="font-size:11px;color:var(--subtle)">${escapeHtml(g.repoDocPath)}</code>
+        <code style="font-size:11px;color:var(--quiet)">${escapeHtml(g.repoDocPath)}</code>
       </div>
     </article>`
   ).join("\n");
@@ -1839,12 +1863,11 @@ export function renderGuidesIndexHTML(nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" content="#fbfafa">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
-<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="open-vgpu by Nodus Compute">
@@ -1872,9 +1895,9 @@ ${renderHeaderNav()}
       <span>·</span>
       <code>open-vgpu v0.4.0 · Apache-2.0</code>
     </div>
-    <h1>Zero-downtime migration guides</h1>
+    <h1>Migration guides. <em>Zero downtime.</em></h1>
     <p class="lead">
-      Choose your current GPU stack for side-by-side diffs and 1-command canary rollbacks. Machine-readable playbooks live at <a class="inline-link" href="/llms.txt">/llms.txt</a> and <a class="inline-link" href="/llms-full.txt">/llms-full.txt</a>.
+      Side-by-side diffs, 1-command canary rollbacks, and agent specs at <a class="inline-link" href="/llms.txt">/llms.txt</a> and <a class="inline-link" href="/llms-full.txt">/llms-full.txt</a>.
     </p>
 
     <details class="prompt-drawer">
@@ -2065,12 +2088,11 @@ export function renderGuideDetailHTML(slug, nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" content="#fbfafa">
 <title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(guide.metaDescription)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
-<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="open-vgpu by Nodus Compute">
@@ -2153,7 +2175,7 @@ ${renderHeaderNav()}
           </div>
           <div class="code-card">
             <div class="code-head">
-              <span style="color:var(--emerald)">${escapeHtml(guide.afterLabel)}</span>
+              <span class="after-label">${escapeHtml(guide.afterLabel)}</span>
               <button type="button" class="copy-btn" data-copy-target="guide-after-code" data-label="Copy after">Copy after</button>
             </div>
             <pre class="code-pre nowrap" id="guide-after-code">${escapeHtml(guide.afterCode)}</pre>
@@ -2200,12 +2222,12 @@ sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --syste
     </article>
 
     <aside class="sidebar" aria-label="Guide navigation and agent resources">
-      <div class="side-card">
-        <div class="side-title">Open-Source Core</div>
-        <p style="margin:4px 0 10px;font-size:13px;color:var(--muted)">Star <strong>open-vgpu</strong> on GitHub, run the 60s Colab GPU demo, or pick a good first issue.</p>
+      <div class="side-card support">
+        <div class="side-title">Apache-2.0 Core</div>
+        <p style="margin:4px 0 10px;font-size:13px;color:var(--ink)">Star <strong>open-vgpu</strong> on GitHub or try the 60s Colab GPU demo.</p>
         <div class="side-links">
-          <a style="color:var(--ink);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">nodus-compute/open-vgpu ↗</a>
-          <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">Open Colab GPU Demo ↗</a>
+          <a style="color:var(--purple);font-weight:580" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">nodus-compute/open-vgpu ↗</a>
+          <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">60s Colab GPU Demo ↗</a>
           <a href="https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue" target="_blank" rel="noreferrer">Good First Issues ↗</a>
         </div>
       </div>
@@ -2260,19 +2282,19 @@ export function renderGuideNotFoundHTML(slug, nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" content="#fbfafa">
 <meta name="robots" content="noindex">
 <title>Guide Not Found · open-vgpu Migration Guides</title>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
-<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
 <style>${renderSharedCss()}</style>
 </head>
 <body>
 ${renderHeaderNav()}
-<main id="main" class="container" style="padding:48px 32px 64px">
+<main id="main" class="container" style="padding:48px 0 64px">
   <div class="eyebrow"><code>HTTP 404</code> · <span>Guide not found</span></div>
   <h1>Migration guide "${escapeHtml(slug)}" was not found</h1>
-  <p class="lead" style="margin-bottom:24px">Choose one of our 8 verified migration playbooks below, or return to <a class="inline-link" href="/guides">/guides</a>.</p>
+  <p class="lead" style="margin-bottom:24px">Choose one of the 8 migration playbooks below, or return to <a class="inline-link" href="/guides">/guides</a>.</p>
   <ul style="line-height:2;padding-left:20px">${listHtml}</ul>
 </main>
 ${renderFooter()}
