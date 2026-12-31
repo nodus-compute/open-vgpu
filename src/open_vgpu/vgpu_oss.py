@@ -18,8 +18,8 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -303,6 +303,55 @@ class OpenVGPUManager:
             fcntl.flock(lock, fcntl.LOCK_EX)
             yield
 
+    @contextmanager
+    def _run_lock(self, slice_id: str, expected: list[int] | None = None):
+        """Lock a writable file independently of the shared VRAM file."""
+        unavailable = Error("slice_run_lock_unavailable", f"cannot verify the workload lock for slice {slice_id}", 503)
+        if not re.fullmatch(r"vgpu-[0-9a-f]{10}", slice_id):
+            raise unavailable
+        with ExitStack() as descriptors, ExitStack() as rollback:
+            try:
+                directory = os.open(self.vgpu_dir / slice_id, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                descriptors.callback(os.close, directory)
+                info = os.fstat(directory)
+                if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                    raise unavailable
+
+                flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+                if expected is None:
+                    flags |= os.O_CREAT | os.O_EXCL
+                fd = os.open("run.lock", flags, 0o600, dir_fd=directory)
+                # Closing this descriptor leaves any copy inherited by a live child locked.
+                descriptors.callback(os.close, fd)
+                if expected is None:
+                    rollback.callback(self._remove_run_lock, directory, fd)
+                    os.fchmod(fd, 0o600)
+                info = os.fstat(fd)
+                identity = [info.st_dev, info.st_ino]
+                if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                        or info.st_uid != os.geteuid() or info.st_nlink != 1
+                        or (expected is not None and identity != expected)):
+                    raise unavailable
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise Error("slice_in_use", f"slice {slice_id} is still owned by a workload", 409) from exc
+            except OSError as exc:
+                raise unavailable from exc
+            rollback.pop_all()
+            yield directory, fd, identity
+
+    @staticmethod
+    def _remove_run_lock(directory: int, fd: int) -> None:
+        """Remove the lock while its descriptor and the ledger lock are held."""
+        try:
+            current = os.stat("run.lock", dir_fd=directory, follow_symlinks=False)
+            if stat.S_ISREG(current.st_mode) and os.path.samestat(current, os.fstat(fd)):
+                os.unlink("run.lock", dir_fd=directory)
+        except OSError:
+            # The ledger transition already succeeded or there was no reservation.
+            pass
+
     def _save(self, data: dict[str, dict[str, Any]]) -> None:
         self._reject_symlinked_ledger()
         payload = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -328,54 +377,78 @@ class OpenVGPUManager:
         raise Error("gpu_not_found", f"GPU index {gpu_index} not found", 404)
 
     def committed_mb(self, gpu_index: int) -> int:
+        return self._committed_mb(self._load(), gpu_index)
+
+    @staticmethod
+    def _committed_mb(data: dict[str, dict[str, Any]], gpu_index: int) -> int:
         return sum(
             int(s.get("mem_limit_mb", 0))
-            for s in self._load().values()
+            for s in data.values()
             if s.get("gpu_index") == gpu_index and s.get("state") in {"reserved", "running"}
         )
 
-    def create(
-        self,
-        *,
-        gpu_index: int,
-        mem_limit_mb: int,
-        name: str = "",
-        gpu_total_mb: int | None = None,
-        sm_limit_pct: int | None = None,
-    ) -> dict[str, Any]:
+    def create(self, *, gpu_index: int, mem_limit_mb: int, name: str = "", gpu_total_mb: int | None = None, sm_limit_pct: int | None = None) -> dict[str, Any]:
+        with self._reservation(gpu_index=gpu_index, mem_limit_mb=mem_limit_mb, name=name, gpu_total_mb=gpu_total_mb, sm_limit_pct=sm_limit_pct) as (rec, _):
+            return rec
+
+    @contextmanager
+    def _reservation(self, *, gpu_index: int, mem_limit_mb: int, gpu_total_mb: int | None, name: str = "", sm_limit_pct: int | None = None, on_run_start: Callable[[], None] | None = None):
+
         _validate_slice_bounds(gpu_index, mem_limit_mb)
         resolved_sm = parse_sm_pct(sm_limit_pct)
         total = gpu_total_mb if gpu_total_mb is not None else self.query_gpu_mem_mb(gpu_index)
-        with self._locked():
-            committed = self.committed_mb(gpu_index)
-            usable = max(0, total - self.headroom_mb)
-            if committed + mem_limit_mb > usable:
-                raise Error(
-                    "insufficient_gpu_memory",
-                    f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable). "
-                    "Tip: need >100% combined peak VRAM across models? Nodus Fabric adds CUDA VMM memory ballooning (open-vgpu share on).",
-                    409,
-                )
-            sid = f"vgpu-{uuid.uuid4().hex[:10]}"
-            sdir = self.vgpu_dir / sid
-            sdir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            os.chmod(sdir, 0o700)
-            rec: dict[str, Any] = {
-                "slice_id": sid,
-                "name": name or sid,
-                "gpu_index": gpu_index,
-                "mem_limit_mb": mem_limit_mb,
-                "gpu_total_mb": total,
-                "shared_path": str(sdir / "shared.shm"),
-                "state": "reserved",
-                "created_at": time.time(),
-            }
-            if resolved_sm is not None:
-                rec["sm_limit_pct"] = resolved_sm
-            data = self._load()
-            data[sid] = rec
-            self._save(data)
-        return rec
+
+        with ExitStack() as owner:
+            with self._locked():
+                data = self._load()
+                committed = self._committed_mb(data, gpu_index)
+                usable = max(0, total - self.headroom_mb)
+                if committed + mem_limit_mb > usable:
+                    raise Error(
+                        "insufficient_gpu_memory",
+                        f"GPU {gpu_index} cannot admit {mem_limit_mb} MiB ({committed} MiB already committed of {usable} MiB usable). "
+                        "Tip: need >100% combined peak VRAM across models? Nodus Fabric adds CUDA VMM memory ballooning (open-vgpu share on).",
+                        409,
+                    )
+                sid = f"vgpu-{uuid.uuid4().hex[:10]}"
+                sdir = self.vgpu_dir / sid
+                # Never reuse an existing reservation or its ownership lock.
+                if sid in data or sdir.exists() or sdir.is_symlink():
+                    raise Error("slice_id_conflict", "slice ID already in use, retry the request", 409)
+                sdir.mkdir(mode=0o700)
+                os.chmod(sdir, 0o700)
+                rec = {
+                    "slice_id": sid,
+                    "name": name or sid,
+                    "gpu_index": gpu_index,
+                    "mem_limit_mb": mem_limit_mb,
+                    "gpu_total_mb": total,
+                    "shared_path": str(sdir / "shared.shm"),
+                    "state": "reserved",
+                    "created_at": time.time(),
+                }
+                if resolved_sm is not None:
+                    rec["sm_limit_pct"] = resolved_sm
+                owner_fd = None
+                if on_run_start is not None:
+                    on_run_start()
+                    directory, owner_fd, identity = owner.enter_context(self._run_lock(sid))
+                    rec.update(state="running", run_lock=identity)
+                data[sid] = rec
+                try:
+                    self._save(data)
+                except BaseException:
+                    # An interrupt can arrive after the atomic rename. Remove
+                    # ownership evidence only for a known unpublished record.
+                    if owner_fd is not None:
+                        try:
+                            if sid not in self._load():
+                                self._remove_run_lock(directory, owner_fd)
+                        except Error:
+                            pass  # The ledger could not be verified.
+                    raise
+            yield rec, owner_fd
+
 
     def list_slices(self, *, active_only: bool = False) -> list[dict[str, Any]]:
         out = [
@@ -385,14 +458,41 @@ class OpenVGPUManager:
         return sorted(out, key=lambda r: r.get("created_at", 0.0))
 
     def stop(self, slice_id: str) -> dict[str, Any]:
-        with self._locked():
+        with self._locked(), ExitStack() as owner:
             data = self._load()
             if slice_id not in data:
                 raise Error("slice_not_found", f"slice {slice_id} not found", 404)
-            data[slice_id]["state"] = "stopped"
-            data[slice_id]["stopped_at"] = time.time()
+            rec = data[slice_id]
+            run_lock = None
+            if rec.get("state") == "running" or "run_lock" in rec:
+                identity = rec.get("run_lock")
+                if (rec.get("slice_id") != slice_id or not isinstance(identity, list)
+                        or len(identity) != 2 or any(type(value) is not int for value in identity)):
+                    raise Error("slice_run_lock_unavailable", f"cannot verify the workload lock for slice {slice_id}", 503)
+                directory, fd, _ = owner.enter_context(self._run_lock(slice_id, expected=identity))
+                run_lock = directory, fd
+                del rec["run_lock"]
+            rec["state"] = "stopped"
+            rec["stopped_at"] = time.time()
             self._save(data)
-            return data[slice_id]
+            if run_lock is not None:
+                self._remove_run_lock(*run_lock)
+            return rec
+
+    def _release_after_run(self, slice_id: str) -> None:
+        # An unrelated concurrent fork can briefly retain the open file
+        # description until exec. Retry outside the ledger lock and recheck
+        # ownership every time. Allow up to a second of backoff, then
+        # report any surviving holder without forcing a release.
+        for delay in (0.005, 0.015, 0.050, 0.130, 0.300, 0.500):
+            try:
+                self.stop(slice_id)
+                return
+            except Error as exc:
+                if exc.code != "slice_in_use":
+                    raise
+            time.sleep(delay)
+        self.stop(slice_id)
 
     def run_in_slice(
         self,
@@ -410,41 +510,70 @@ class OpenVGPUManager:
         if not command:
             raise Error("invalid_request", "provide a command after -- (for example: open-vgpu run -g 0 -m 12g -- python3 train.py)", 400)
         lib = ensure_open_shim(self.state_dir / "bin")
-        rec = self.create(
-            gpu_index=gpu_index,
-            mem_limit_mb=mem_limit_mb,
-            name=name,
-            gpu_total_mb=gpu_total_mb,
-            sm_limit_pct=resolved_sm,
-        )
+
         env = scrub_slice_environment(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
         env["LD_PRELOAD"] = str(lib)
         env["VGPU_MEM_LIMIT_MB"] = str(mem_limit_mb)
-        env["VGPU_SHARED"] = rec["shared_path"]
         if resolved_sm is not None and resolved_sm < 100:
             env["VGPU_SM_LIMIT"] = str(resolved_sm)
             env["CUDA_DEVICE_SM_LIMIT"] = str(resolved_sm)
+        rec = None
+
         proc = None
+        pending_signal = None
         previous = {}
-        try:
-            proc = subprocess.Popen(command, env=env)
-            # A supervisor stops the job with SIGTERM or SIGHUP: pass it on so the
-            # workload exits and the slice below is released.
+
+        def forward_signal(signum, _frame):
+            nonlocal pending_signal
+            if proc is None:
+                pending_signal = signum
+            else:
+                proc.send_signal(signum)
+
+        def install_handlers():
+            # Remain interruptible while waiting for admission. Once admitted,
+            # defer signals across publication and launch until Popen returns.
             if threading.current_thread() is threading.main_thread():
                 for signum in (signal.SIGTERM, signal.SIGHUP):
-                    previous[signum] = signal.signal(signum, lambda received, _frame: proc.send_signal(received))
-            code = proc.wait()
-            return 128 - code if code < 0 else code
-        except BaseException:
-            if proc is not None:
-                proc.kill()
-                proc.wait()
-            raise
+                    # Preserve dispositions inherited through exec, including nohup.
+                    if signal.getsignal(signum) != signal.SIG_IGN:
+                        previous[signum] = signal.signal(signum, forward_signal)
+
+        try:
+            with self._reservation(
+                gpu_index=gpu_index, mem_limit_mb=mem_limit_mb, gpu_total_mb=gpu_total_mb,
+                name=name, sm_limit_pct=resolved_sm, on_run_start=install_handlers,
+            ) as (rec, owner_fd):
+                assert owner_fd is not None
+                env["VGPU_SHARED"] = rec["shared_path"]
+                if pending_signal is not None:
+                    return 128 + pending_signal
+                try:
+                    proc = subprocess.Popen(command, env=env, pass_fds=(owner_fd,))
+                    if pending_signal is not None:
+                        proc.send_signal(pending_signal)
+                    try:
+                        code = proc.wait()
+                    except KeyboardInterrupt:
+                        # The terminal already sent SIGINT to the foreground
+                        # group. Give the launcher a short window to reap its
+                        # workers before the forced cleanup below.
+                        with suppress(subprocess.TimeoutExpired):
+                            proc.wait(timeout=2)
+                        raise
+                    return 128 - code if code < 0 else code
+                except BaseException:
+                    if proc is not None and proc.returncode is None:
+                        proc.kill()
+                        proc.wait()
+                    raise
         finally:
-            for signum, handler in previous.items():
-                signal.signal(signum, handler)
             try:
-                self.stop(rec["slice_id"])
-            except Error as exc:  # keep the workload's exit code because the slice stays reserved
+                if rec is not None and (proc is None or proc.returncode is not None):
+                    self._release_after_run(rec["slice_id"])
+            except (Error, OSError) as exc:  # Keep the job status and report the outstanding reservation.
                 print(f"warning: could not release slice {rec['slice_id']}: {exc}", file=sys.stderr)
+            finally:
+                for signum, handler in previous.items():
+                    signal.signal(signum, handler)
