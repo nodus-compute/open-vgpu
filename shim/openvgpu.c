@@ -206,7 +206,14 @@ static inline void sub_u64_atomic_clamp(uint64_t *target, uint64_t n) {
     }
 }
 
-struct shslot { int pid, pad; uint64_t used[MAXDEV]; };
+/* tag tells a live owner from an unrelated process that was given its PID later. It holds the low bits of
+ * the owner's start time, and of its PID: shims that predate the field take over a slot without writing it,
+ * and a tag for another PID says nothing about them. */
+#define TAG_KNOWN 0x80000000u
+#define TAG_LOCKLESS 0x40000000u /* the owner admits allocations with reserve_shared() */
+#define TAG_PID(pid) (((uint32_t)(pid) & 0x3ffu) << 20)
+#define TAG_START(start) ((uint32_t)(start) & 0xfffffu)
+struct shslot { int pid; uint32_t tag; uint64_t used[MAXDEV]; };
 struct shreg { uint32_t magic, nslot; uint64_t limit; struct shslot s[NSLOT]; };
 #define SHMAGIC 0x6f766770u
 static struct shreg *shr;
@@ -609,6 +616,76 @@ static void set_real(int i, void *p) {
 /* Shared container memory cap region (VGPU_SHARED) */
 static int alive(int pid) { return pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH); }
 
+/* Reads when a process started, in clock ticks since boot (low 32 bits), and whether it has exited but
+ * was not waited for yet. Returns 0 if /proc cannot tell. */
+static int proc_identity(int pid, uint32_t *start, int *exited) {
+#if defined(__linux__)
+    char buf[1024];
+    snprintf(buf, sizeof buf, "/proc/%d/stat", pid);
+    int fd = open(buf, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n;
+    do n = read(fd, buf, sizeof buf - 1); while (n < 0 && errno == EINTR);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    /* The command name can hold spaces and parentheses, so count fields from the last ')'. */
+    char *p = strrchr(buf, ')');
+    if (!p || p[1] != ' ') return 0;
+    char state = p[2];
+    unsigned long threads = 0;
+    for (int field = 2; p && field < 22; field++) {
+        if (field == 20) threads = strtoul(p + 1, NULL, 10);
+        p = strchr(p + 1, ' ');
+    }
+    if (!p) return 0;
+    *start = (uint32_t)strtoull(p + 1, NULL, 10);
+    /* A main thread that exited before the others is a zombie too, but its process still runs. */
+    *exited = (state == 'Z' || state == 'X') && threads <= 1;
+    return 1;
+#else
+    (void)pid; (void)start; (void)exited;
+    return 0;
+#endif
+}
+
+static uint32_t proc_tag(int pid) {
+    uint32_t start = 0;
+    int exited = 0;
+    uint32_t tag = TAG_LOCKLESS | TAG_PID(pid);
+    return proc_identity(pid, &start, &exited) ? tag | TAG_KNOWN | TAG_START(start) : tag;
+}
+
+/* 1 if kill() finds pid, but the process that took the slot is gone: it exited and nobody waited for it,
+ * or its PID now belongs to another process. */
+static int owner_gone(int pid, uint32_t tag) {
+    uint32_t start = 0;
+    int exited = 0;
+    if (!proc_identity(pid, &start, &exited)) return 0;
+    if (exited) return 1;
+    return (tag & TAG_KNOWN) && (tag & TAG_PID(~0)) == TAG_PID(pid) && TAG_START(tag) != TAG_START(start);
+}
+
+/* Every process keeps a lock on one byte of the ledger, the index of its slot. The kernel drops it when the
+ * process dies, and it also shows across containers that share the file but not their PIDs. */
+static int slot_lock_op(int slot, int cmd, short type) {
+#ifdef F_OFD_SETLK
+    struct flock fl;
+    memset(&fl, 0, sizeof fl);
+    fl.l_type = type;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = slot;
+    fl.l_len = 1;
+    if (fcntl(shr_fd, cmd ? F_OFD_SETLK : F_OFD_GETLK, &fl) != 0) return 0;
+    return cmd || fl.l_type != F_UNLCK;
+#else
+    (void)slot; (void)cmd; (void)type;
+    return 0;
+#endif
+}
+static int slot_held_by_other(int slot) { return slot_lock_op(slot, 0, F_WRLCK); }
+static void slot_lock(int slot, short type) { (void)slot_lock_op(slot, 1, type); }
+
 static int shared_path_ok(const char *path) {
     if (!path || path[0] != '/') return 0;
     const char *p = path;
@@ -737,28 +814,43 @@ static int my_slot(void) {
     if (cur_slot >= 0 && LOAD(shr->s[cur_slot].pid) == me) return cur_slot;
     int slot = -1;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (LOAD(shr->s[i].pid) == me) slot = i;
+        if (LOAD(shr->s[i].pid) == me && !slot_held_by_other(i)) slot = i;
     for (int i = 0; i < NSLOT && slot < 0; i++)
-        if (!alive(LOAD(shr->s[i].pid))) slot = i;
+        if (!alive(LOAD(shr->s[i].pid)) && !slot_held_by_other(i)) slot = i;
+    for (int i = 0; i < NSLOT && slot < 0; i++)
+        if (owner_gone(LOAD(shr->s[i].pid), LOAD(shr->s[i].tag)) && !slot_held_by_other(i)) slot = i;
     if (slot >= 0) {
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE); /* no reader may pair the old PID with the new tag */
+        __atomic_store_n(&shr->s[slot].tag, proc_tag(me), __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, me, __ATOMIC_RELEASE);
+        slot_lock(slot, F_WRLCK);
     }
     __atomic_store_n(&shr_me, slot, __ATOMIC_RELEASE);
     return slot;
 }
 
-static uint64_t shared_sum(int dev, int reap) {
+/* A held lock settles it with one system call. Without one, verify also looks behind a PID that kill() finds. */
+static int slot_dead(int i, int pid, uint32_t tag, int verify) {
+    if (!verify) return !alive(pid) && !slot_held_by_other(i);
+    return !slot_held_by_other(i) && (!alive(pid) || owner_gone(pid, tag));
+}
+
+/* verify also drops slots whose owner is gone although kill() finds the PID. That can read /proc, so
+ * allocations only ask for it before they refuse. */
+static uint64_t shared_sum(int dev, int reap, int verify) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     uint64_t s = 0;
-    int me = getpid();
+    int mine = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     for (int i = 0; i < NSLOT; i++) {
         struct shslot *slot = &shr->s[i];
         int pid = LOAD(slot->pid);
         if (!pid) continue;
-        if (pid != me && !alive(pid)) {
+        uint32_t tag = LOAD(slot->tag);
+        if (i != mine && slot_dead(i, pid, tag, verify) && LOAD(slot->pid) == pid) {
             if (reap) {
                 for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&slot->used[d], 0, __ATOMIC_RELEASE);
+                __atomic_store_n(&slot->tag, 0, __ATOMIC_RELEASE);
                 __atomic_store_n(&slot->pid, 0, __ATOMIC_RELEASE);
             }
             continue;
@@ -770,12 +862,51 @@ static uint64_t shared_sum(int dev, int reap) {
     return s;
 }
 
+/* What every slot has charged on dev, dead owners included. Sets *lockless to 0 if a process that shares the
+ * ledger only checks the cap under the file lock (a shim that predates reserve_shared). */
+static uint64_t charged_sum(int dev, int *lockless) {
+    uint64_t s = 0;
+    for (int i = 0; i < NSLOT; i++) {
+        int pid = __atomic_load_n(&shr->s[i].pid, __ATOMIC_SEQ_CST);
+        if (!pid) continue;
+        uint32_t tag = LOAD(shr->s[i].tag);
+        if (!(tag & TAG_LOCKLESS) || (tag & TAG_PID(~0)) != TAG_PID(pid)) *lockless = 0;
+        s = add_u64_sat(s, __atomic_load_n(&shr->s[i].used[dev], __ATOMIC_SEQ_CST));
+    }
+    return s;
+}
+
+static int over_cap(uint64_t charged, uint64_t n, uint64_t lim) {
+    uint64_t with_res = 0, need = 0;
+    return !add_u64_checked(reserve_b, charged, &with_res) || !add_u64_checked(with_res, n, &need) ||
+           (lim && need > lim);
+}
+
+/* Charge first, then look at the total. Of the processes that race for the last memory, the one whose charge
+ * lands last sees all the others, so the cap holds without a lock. Whoever sees too much takes its charge back. */
+static void charge_slot(int slot, int dev, uint64_t n) {
+    __atomic_fetch_add(&shr->s[slot].used[dev], n, __ATOMIC_SEQ_CST);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
+/* The common case: this process has a slot and the memory fits even if every owner is alive. No system call
+ * per worker and no file lock. 0 means "not decided here", and take_room asks again under the lock. */
+static int reserve_shared(int dev, uint64_t n, uint64_t lim) {
+    int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE), lockless = 1;
+    if (slot < 0 || LOAD(shr->s[slot].pid) != getpid()) return 0;
+    if (over_cap(charged_sum(dev, &lockless), n, lim) || !lockless) return 0;
+    charge_slot(slot, dev, n);
+    if (!over_cap(charged_sum(dev, &lockless), 0, lim) && lockless) return 1;
+    sub_u64_atomic_clamp(&shr->s[slot].used[dev], n);
+    return 0;
+}
+
 static void init(void);
 
 static uint64_t vused(int dev) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     if (shr_required && !shr) return UINT64_MAX;
-    return add_u64_sat(reserve_b, shr ? shared_sum(dev, 0) : LOAD(used_b[dev]));
+    return add_u64_sat(reserve_b, shr ? shared_sum(dev, 0, 1) : LOAD(used_b[dev]));
 }
 
 static int take_room(int dev, uint64_t n, const char *what) {
@@ -790,31 +921,27 @@ static int take_room(int dev, uint64_t n, const char *what) {
         return 1;
     }
     int ok = 1;
-    if (shr) {
+    if (shr && !reserve_shared(dev, n, lim)) {
         pthread_mutex_lock(&shr_mu);
         if (flock(shr_fd, LOCK_EX) != 0) {
             pthread_mutex_unlock(&shr_mu);
             return 0;
         }
         int me = my_slot();
-        if (me < 0) {
-            ok = 0;
-        } else {
-            uint64_t cur_all = shared_sum(dev, 1);
-            uint64_t me_cur = LOAD(shr->s[me].used[dev]);
-            uint64_t with_res = 0, total_need = 0, me_next = 0;
-            if (!add_u64_checked(reserve_b, cur_all, &with_res) ||
-                !add_u64_checked(with_res, n, &total_need) ||
-                !add_u64_checked(me_cur, n, &me_next) ||
-                (lim && total_need > lim)) {
-                ok = 0;
-            } else {
-                __atomic_fetch_add(&shr->s[me].used[dev], n, __ATOMIC_ACQ_REL);
-            }
+        ok = 0;
+        while (me >= 0 && !ok) {
+            uint64_t cur_all = shared_sum(dev, 1, 0);
+            if (over_cap(cur_all, n, lim)) cur_all = shared_sum(dev, 1, 1);
+            if (over_cap(cur_all, n, lim)) break;
+            /* reserve_shared() does not take the file lock, so check again here too. */
+            int lockless;
+            charge_slot(me, dev, n);
+            ok = !over_cap(charged_sum(dev, &lockless), 0, lim);
+            if (!ok) sub_u64_atomic_clamp(&shr->s[me].used[dev], n);
         }
         flock(shr_fd, LOCK_UN);
         pthread_mutex_unlock(&shr_mu);
-    } else {
+    } else if (!shr) {
         uint64_t cur = LOAD(used_b[dev]);
         for (;;) {
             uint64_t with_res = 0, total_need = 0, next = 0;
@@ -2980,7 +3107,8 @@ __attribute__((constructor(101))) static void vgpu_start(void) {
 __attribute__((destructor)) static void vgpu_stop(void) {
     int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid()) {
+        /* Keep the slot: other threads can still be charging it, and must not charge its next owner. It is
+         * free once the process is gone. */
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE);
     }
 }
