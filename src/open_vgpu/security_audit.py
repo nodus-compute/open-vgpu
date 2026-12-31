@@ -767,7 +767,7 @@ def _check_nvidia_ctk_cve_baseline(*, nvidia_ctk_version: str | None = None, pro
             "id": "nvidia_ctk_cve_baseline",
             "status": "PASS",
             "message": "no local nvidia-ctk binary detected on host (prefer CDI v0.6.0 specs or nvidia-container-toolkit >= 1.17.8 on GPU nodes)",
-            "details": {"present": False, "min_safe_version": "1.17.8"},
+            "details": {"present": False, "min_safe_version": "1.17.8", "cves_detected": []},
         }
 
     parsed = _parse_version_tuple(raw_ver)
@@ -776,23 +776,72 @@ def _check_nvidia_ctk_cve_baseline(*, nvidia_ctk_version: str | None = None, pro
             "id": "nvidia_ctk_cve_baseline",
             "status": "WARN",
             "message": f"could not parse nvidia-ctk version from {raw_ver!r}, verify >= 1.17.8 for CVE-2025-23266",
-            "details": {"present": True, "raw_version": raw_ver, "min_safe_version": "1.17.8"},
+            "details": {"present": True, "raw_version": raw_ver, "min_safe_version": "1.17.8", "cves_detected": []},
         }
 
     if parsed < (1, 17, 8):
         ver_s = f"{parsed[0]}.{parsed[1]}.{parsed[2]}"
+        cves_structured = [
+            {
+                "cve_id": "CVE-2025-23266",
+                "cvss": 9.0,
+                "cisa_kev": False,
+                "component": "nvidia-container-toolkit",
+                "detected_version": ver_s,
+                "fixed_version": "1.17.8",
+                "summary": "NVIDIAScape OCI createContainer hook inherits container LD_PRELOAD as host root",
+                "remediation": "Upgrade nvidia-container-toolkit to >= 1.17.8 and attach vGPU slices via CDI v0.6.0",
+            },
+            {
+                "cve_id": "CVE-2025-23267",
+                "cvss": 8.5,
+                "cisa_kev": False,
+                "component": "nvidia-container-toolkit",
+                "detected_version": ver_s,
+                "fixed_version": "1.17.8",
+                "summary": "update-ldcache hook follows untrusted container symlinks as host root",
+                "remediation": "Upgrade nvidia-container-toolkit to >= 1.17.8 and enable CDI mode",
+            },
+        ]
+        if parsed < (1, 17, 4):
+            cves_structured.append(
+                {
+                    "cve_id": "CVE-2025-23359",
+                    "cvss": 8.3,
+                    "cisa_kev": False,
+                    "component": "libnvidia-container",
+                    "detected_version": ver_s,
+                    "fixed_version": "1.17.4",
+                    "summary": "TOCTOU symlink mount race exposing arbitrary host filesystem paths inside GPU containers",
+                    "remediation": "Upgrade nvidia-container-toolkit to >= 1.17.8 and enable CDI mode",
+                }
+            )
+        if parsed < (1, 16, 2):
+            cves_structured.append(
+                {
+                    "cve_id": "CVE-2024-0132",
+                    "cvss": 9.0,
+                    "cisa_kev": False,
+                    "component": "libnvidia-container",
+                    "detected_version": ver_s,
+                    "fixed_version": "1.16.2",
+                    "summary": "Default-mode TOCTOU mount race allowing full host root takeover from crafted GPU images",
+                    "remediation": "Upgrade nvidia-container-toolkit to >= 1.17.8 and enable CDI mode",
+                }
+            )
         return {
             "id": "nvidia_ctk_cve_baseline",
             "status": "FAIL",
             "message": (
                 f"nvidia-container-toolkit {ver_s} is vulnerable to CVE-2025-23266 (NVIDIAScape LD_PRELOAD root hook escape), "
-                "CVE-2025-23359, and CVE-2024-0132, upgrade to >= 1.17.8 and attach slices via CDI v0.6.0"
+                "CVE-2025-23267, CVE-2025-23359, and CVE-2024-0132, upgrade to >= 1.17.8 and attach slices via CDI v0.6.0"
             ),
             "details": {
                 "present": True,
                 "version": ver_s,
                 "min_safe_version": "1.17.8",
-                "cves": ["CVE-2025-23266", "CVE-2025-23359", "CVE-2024-0132"],
+                "cves": [item["cve_id"] for item in cves_structured],
+                "cves_detected": cves_structured,
             },
         }
 
@@ -801,7 +850,114 @@ def _check_nvidia_ctk_cve_baseline(*, nvidia_ctk_version: str | None = None, pro
         "id": "nvidia_ctk_cve_baseline",
         "status": "PASS",
         "message": f"nvidia-container-toolkit {ver_s} meets >= 1.17.8 baseline for CVE-2025-23266 (NVIDIAScape)",
-        "details": {"present": True, "version": ver_s, "min_safe_version": "1.17.8"},
+        "details": {"present": True, "version": ver_s, "min_safe_version": "1.17.8", "cves_detected": []},
+    }
+
+
+def _check_runc_cve_baseline(*, runc_version: str | None = None, probe_host: bool = True) -> dict[str, Any]:
+    raw_ver = runc_version
+    if raw_ver is None and probe_host:
+        exe = shutil.which("runc")
+        if exe:
+            try:
+                proc = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=1.5)
+                out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+                for line in out.splitlines():
+                    if "runc" in line.lower() and _parse_version_tuple(line) is not None:
+                        raw_ver = line.strip()
+                        break
+                if raw_ver is None and _parse_version_tuple(out) is not None:
+                    raw_ver = out.strip().splitlines()[0]
+            except Exception:
+                raw_ver = None
+
+    if not raw_ver:
+        return {
+            "id": "runc_cve_baseline",
+            "status": "PASS",
+            "message": "no local runc binary detected on host (ensure GPU worker nodes run runc >= 1.2.8 or >= 1.3.3, or gVisor runsc)",
+            "details": {"present": False, "min_safe_version": "1.2.8 / 1.3.3", "cves_detected": []},
+        }
+
+    parsed = _parse_version_tuple(raw_ver)
+    if parsed is None:
+        return {
+            "id": "runc_cve_baseline",
+            "status": "WARN",
+            "message": f"could not parse runc version from {raw_ver!r}, verify >= 1.2.8 or >= 1.3.3 for CVE-2025-52565",
+            "details": {"present": True, "raw_version": raw_ver, "min_safe_version": "1.2.8 / 1.3.3", "cves_detected": []},
+        }
+
+    ver_s = f"{parsed[0]}.{parsed[1]}.{parsed[2]}"
+    vuln_nov_2025 = parsed < (1, 2, 8) or (parsed[0] == 1 and parsed[1] == 3 and parsed[2] < 3)
+    if vuln_nov_2025:
+        cves_structured = [
+            {
+                "cve_id": "CVE-2025-52565",
+                "cvss": 8.4,
+                "cisa_kev": False,
+                "component": "runc",
+                "detected_version": ver_s,
+                "fixed_version": "1.2.8 / 1.3.3",
+                "summary": "/dev/pts console bind-mount race allowing writes to host procfs core_pattern for root breakout",
+                "remediation": "Upgrade runc to >= 1.2.8 or >= 1.3.3, and isolate untrusted GPU pods with Nodus Fabric gVisor runsc",
+            },
+            {
+                "cve_id": "CVE-2025-31133",
+                "cvss": 7.3,
+                "cisa_kev": False,
+                "component": "runc",
+                "detected_version": ver_s,
+                "fixed_version": "1.2.8 / 1.3.3",
+                "summary": "maskedPaths /dev/null inode verification race enabling arbitrary host path bind-mounts",
+                "remediation": "Upgrade runc to >= 1.2.8 or >= 1.3.3",
+            },
+            {
+                "cve_id": "CVE-2025-52881",
+                "cvss": 7.3,
+                "cisa_kev": False,
+                "component": "runc",
+                "detected_version": ver_s,
+                "fixed_version": "1.2.8 / 1.3.3",
+                "summary": "Shared-mount LSM label write redirection to arbitrary host procfs targets",
+                "remediation": "Upgrade runc to >= 1.2.8 or >= 1.3.3",
+            },
+        ]
+        if parsed < (1, 1, 12):
+            cves_structured.append(
+                {
+                    "cve_id": "CVE-2024-21626",
+                    "cvss": 8.6,
+                    "cisa_kev": True,
+                    "component": "runc",
+                    "detected_version": ver_s,
+                    "fixed_version": "1.1.12",
+                    "summary": "Leaky Vessels file-descriptor leak permitting WORKDIR /proc/self/fd host filesystem escape",
+                    "remediation": "Upgrade runc immediately to >= 1.2.8 or >= 1.3.3",
+                }
+            )
+        cve_ids = [item["cve_id"] for item in cves_structured]
+        return {
+            "id": "runc_cve_baseline",
+            "status": "FAIL",
+            "message": (
+                f"runc {ver_s} is vulnerable to container escape CVEs ({', '.join(cve_ids)}), "
+                "upgrade to runc >= 1.2.8 or >= 1.3.3"
+            ),
+            "details": {
+                "present": True,
+                "version": ver_s,
+                "min_safe_version": "1.2.8 / 1.3.3",
+                "cves": cve_ids,
+                "cves_detected": cves_structured,
+            },
+        }
+
+    return {
+        "id": "runc_cve_baseline",
+        "status": "PASS",
+        "message": f"runc {ver_s} meets >= 1.2.8 / >= 1.3.3 baseline against CVE-2025-52565 and CVE-2024-21626",
+        "details": {"present": True, "version": ver_s, "min_safe_version": "1.2.8 / 1.3.3", "cves_detected": []},
     }
 
 
@@ -899,10 +1055,23 @@ def _check_forbidden_host_exposures(
     }
 
 
+def _coerce_positive_int(val: Any, default: int = 1) -> int:
+    if isinstance(val, bool):
+        return default
+    if isinstance(val, int) and val > 0:
+        return val
+    if isinstance(val, str) and val.strip().isdigit():
+        parsed = int(val.strip())
+        return parsed if parsed > 0 else default
+    return default
+
+
 def _merge_pod_template(
     label: str,
     outer_meta: dict[str, Any],
     tpl: Any,
+    *,
+    replicas: int = 1,
 ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
     if not isinstance(tpl, dict):
         return None
@@ -912,7 +1081,7 @@ def _merge_pod_template(
         tspec = tpl
     if not tspec:
         return None
-    merged_meta = {**outer_meta, **tmeta}
+    merged_meta = {**outer_meta, **tmeta, "_openvgpu_replicas": max(1, int(replicas))}
     if isinstance(outer_meta.get("annotations"), dict) or isinstance(tmeta.get("annotations"), dict):
         merged_meta["annotations"] = {
             **(outer_meta.get("annotations") if isinstance(outer_meta.get("annotations"), dict) else {}),
@@ -934,7 +1103,7 @@ def _extract_ray_cluster_templates(
     out: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     head = cspec.get("headGroupSpec")
     if isinstance(head, dict):
-        item = _merge_pod_template(f"{prefix}/head", meta, head.get("template"))
+        item = _merge_pod_template(f"{prefix}/head", meta, head.get("template"), replicas=1)
         if item is not None:
             out.append(item)
     workers = cspec.get("workerGroupSpecs")
@@ -942,7 +1111,8 @@ def _extract_ray_cluster_templates(
         for idx, wg in enumerate(workers):
             if isinstance(wg, dict):
                 gname = str(wg.get("groupName") or f"worker-{idx}")
-                item = _merge_pod_template(f"{prefix}/{gname}", meta, wg.get("template"))
+                w_reps = _coerce_positive_int(wg.get("replicas"), 1)
+                item = _merge_pod_template(f"{prefix}/{gname}", meta, wg.get("template"), replicas=w_reps)
                 if item is not None:
                     out.append(item)
     return out
@@ -958,15 +1128,17 @@ def _extract_pod_specs(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, 
         if kind == "List" and isinstance(doc.get("items"), list):
             extracted.extend(_extract_pod_specs([d for d in doc["items"] if isinstance(d, dict)]))
         elif kind == "Pod":
-            extracted.append((f"Pod/{name}", meta, spec))
+            extracted.append((f"Pod/{name}", {**meta, "_openvgpu_replicas": 1}, spec))
         elif kind in {"Deployment", "DaemonSet", "StatefulSet", "ReplicaSet", "Job", "Notebook"}:
-            item = _merge_pod_template(f"{kind}/{name}", meta, spec.get("template"))
+            reps = _coerce_positive_int(spec.get("replicas") or spec.get("parallelism"), 1)
+            item = _merge_pod_template(f"{kind}/{name}", meta, spec.get("template"), replicas=reps)
             if item is not None:
                 extracted.append(item)
         elif kind == "CronJob":
             jt = spec.get("jobTemplate") if isinstance(spec.get("jobTemplate"), dict) else {}
             jspec = jt.get("spec") if isinstance(jt.get("spec"), dict) else {}
-            item = _merge_pod_template(f"CronJob/{name}", meta, jspec.get("template"))
+            reps = _coerce_positive_int(jspec.get("parallelism"), 1)
+            item = _merge_pod_template(f"CronJob/{name}", meta, jspec.get("template"), replicas=reps)
             if item is not None:
                 extracted.append(item)
         elif kind == "RayCluster":
@@ -974,7 +1146,7 @@ def _extract_pod_specs(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, 
         elif kind == "RayJob":
             rcs = spec.get("rayClusterSpec") if isinstance(spec.get("rayClusterSpec"), dict) else {}
             extracted.extend(_extract_ray_cluster_templates(f"RayJob/{name}", meta, rcs))
-            sub_item = _merge_pod_template(f"RayJob/{name}/submitter", meta, spec.get("submitterPodTemplate"))
+            sub_item = _merge_pod_template(f"RayJob/{name}/submitter", meta, spec.get("submitterPodTemplate"), replicas=1)
             if sub_item is not None:
                 extracted.append(sub_item)
         elif kind == "RayService":
@@ -989,20 +1161,25 @@ def _extract_pod_specs(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, 
             if isinstance(reps, dict):
                 for rname, rspec in reps.items():
                     if isinstance(rspec, dict):
-                        item = _merge_pod_template(f"{kind}/{name}/{rname}", meta, rspec.get("template"))
+                        r_cnt = _coerce_positive_int(rspec.get("replicas"), 1)
+                        item = _merge_pod_template(f"{kind}/{name}/{rname}", meta, rspec.get("template"), replicas=r_cnt)
                         if item is not None:
                             extracted.append(item)
         elif kind == "InferenceService":
             for comp in ("predictor", "transformer", "explainer"):
                 cspec = spec.get(comp)
                 if isinstance(cspec, dict):
-                    item = _merge_pod_template(f"InferenceService/{name}/{comp}", meta, cspec)
+                    r_cnt = _coerce_positive_int(cspec.get("minReplicas"), 1)
+                    item = _merge_pod_template(f"InferenceService/{name}/{comp}", meta, cspec, replicas=r_cnt)
                     if item is not None:
                         extracted.append(item)
         elif kind == "LeaderWorkerSet":
             lwt = spec.get("leaderWorkerTemplate") if isinstance(spec.get("leaderWorkerTemplate"), dict) else {}
+            lws_reps = _coerce_positive_int(spec.get("replicas"), 1)
+            lws_size = _coerce_positive_int(lwt.get("size"), 1)
             for rname in ("leaderTemplate", "workerTemplate"):
-                item = _merge_pod_template(f"LeaderWorkerSet/{name}/{rname}", meta, lwt.get(rname))
+                eff_reps = lws_reps if rname == "leaderTemplate" else max(1, lws_reps * max(1, lws_size - 1))
+                item = _merge_pod_template(f"LeaderWorkerSet/{name}/{rname}", meta, lwt.get(rname), replicas=eff_reps)
                 if item is not None:
                     extracted.append(item)
         elif kind == "VolcanoJob" or (kind == "Job" and isinstance(spec.get("tasks"), list)):
@@ -1010,7 +1187,8 @@ def _extract_pod_specs(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, 
             for idx, task in enumerate(tasks):
                 if isinstance(task, dict):
                     tname = str(task.get("name") or f"task-{idx}")
-                    item = _merge_pod_template(f"{kind}/{name}/{tname}", meta, task.get("template"))
+                    t_reps = _coerce_positive_int(task.get("replicas"), 1)
+                    item = _merge_pod_template(f"{kind}/{name}/{tname}", meta, task.get("template"), replicas=t_reps)
                     if item is not None:
                         extracted.append(item)
     return extracted
@@ -1026,36 +1204,297 @@ def _is_dangerous_k8s_hostpath(raw_path: str) -> bool:
     return False
 
 
-def _check_vulnerable_image_cve(image: str) -> str | None:
-    """Inspect container image tag (when not digest-only) against verified GPU stack CVEs."""
+def _inspect_vulnerable_image_cves(image: str) -> tuple[str | None, list[dict[str, Any]]]:
+    """Inspect container image tag (when not digest-only) against verified 2024-2026 GPU stack CVEs."""
     raw = (image or "").strip()
     if not raw:
-        return None
+        return None, []
     no_digest = raw.split("@", 1)[0]
     last_slash = no_digest.rfind("/")
     name_and_tag = no_digest[last_slash + 1 :]
     if ":" not in name_and_tag:
-        return None
+        return None, []
     repo_part, tag = no_digest.rsplit(":", 1)
     repo_low = repo_part.lower()
     ver = _parse_version_tuple(tag)
     if ver is None:
-        return None
+        return None, []
+    ver_s = f"{ver[0]}.{ver[1]}.{ver[2]}"
 
     if ("sglang" in repo_low) and ver < (0, 5, 10):
-        return f"image {raw!r} uses SGLang < 0.5.10 vulnerable to CVE-2026-3059 (ZeroMQ pickle RCE)"
+        return (
+            f"image {raw!r} uses SGLang < 0.5.10 vulnerable to CVE-2026-3059 and CVE-2026-3060 (ZeroMQ pickle RCE)",
+            [
+                {
+                    "cve_id": "CVE-2026-3059",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "SGLang",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.10",
+                    "summary": "Unauthenticated ZeroMQ multimodal broker deserializes untrusted pickle frames for RCE",
+                    "remediation": "Upgrade SGLang image to >= v0.5.10 and isolate ZeroMQ IPC/TCP sockets",
+                },
+                {
+                    "cve_id": "CVE-2026-3060",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "SGLang",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.10",
+                    "summary": "Unauthenticated pickle deserialization RCE in SGLang Encoder Parallel Disaggregation transport",
+                    "remediation": "Upgrade SGLang image to >= v0.5.10",
+                },
+            ],
+        )
     if ("vllm" in repo_low) and ver < (0, 8, 0):
-        return f"image {raw!r} uses vLLM < 0.8.0 vulnerable to CVE-2025-29783 (ZeroMQ Mooncake pickle RCE)"
+        return (
+            f"image {raw!r} uses vLLM < 0.8.0 vulnerable to CVE-2025-29783, CVE-2025-47277, and CVE-2025-30165 (ZeroMQ/TCPStore pickle RCE)",
+            [
+                {
+                    "cve_id": "CVE-2025-29783",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "Unsafe ZeroMQ pickle deserialization in vLLM Mooncake distributed KV-cache integration",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+                {
+                    "cve_id": "CVE-2025-47277",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "PyNcclPipe KV-cache transfer exposes unauthenticated PyTorch TCPStore pickle deserialization RCE",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+                {
+                    "cve_id": "CVE-2025-30165",
+                    "cvss": 8.0,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "V0 multi-node ZeroMQ SUB socket deserializes unauthenticated pickle payloads",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+            ],
+        )
+    if ("vllm" in repo_low) and ver < (0, 8, 5):
+        return (
+            f"image {raw!r} uses vLLM < 0.8.5 vulnerable to CVE-2025-47277 (PyNcclPipe TCPStore pickle RCE), CVE-2025-30165, and CVE-2025-30202",
+            [
+                {
+                    "cve_id": "CVE-2025-47277",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "PyNcclPipe KV-cache transfer exposes unauthenticated PyTorch TCPStore pickle deserialization RCE",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+                {
+                    "cve_id": "CVE-2025-30165",
+                    "cvss": 8.0,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "V0 multi-node ZeroMQ SUB socket deserializes unauthenticated pickle payloads",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+                {
+                    "cve_id": "CVE-2025-30202",
+                    "cvss": 7.5,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.8.5",
+                    "summary": "Primary node ZeroMQ XPUB binds 0.0.0.0 leaking internal scheduling state and allowing DoS",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+            ],
+        )
+    if ("vllm" in repo_low) and ver < (0, 9, 0):
+        return (
+            f"image {raw!r} uses vLLM < 0.9.0 vulnerable to CVE-2025-48942 and CVE-2025-48943 (guided-decoding crash and ReDoS)",
+            [
+                {
+                    "cve_id": "CVE-2025-48942",
+                    "cvss": 6.5,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.9.0",
+                    "summary": "Malformed guided-decoding json_schema payload crashes the entire vLLM serving process",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+                {
+                    "cve_id": "CVE-2025-48943",
+                    "cvss": 6.5,
+                    "cisa_kev": False,
+                    "component": "vLLM",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.9.0",
+                    "summary": "Regular-expression denial of service on /v1/completions guided decoding",
+                    "remediation": "Upgrade vLLM image to >= v0.9.0",
+                },
+            ],
+        )
     if ("tritonserver" in repo_low) and (ver[0], ver[1]) < (25, 8):
         return (
             f"image {raw!r} uses Triton Inference Server < 25.08 vulnerable to "
-            "CVE-2025-23311, CVE-2025-23316, and CVE-2025-23319"
+            "CVE-2025-23311, CVE-2025-23310, CVE-2025-23316, CVE-2025-23319, and CVE-2025-23320",
+            [
+                {
+                    "cve_id": "CVE-2025-23311",
+                    "cvss": 9.8,
+                    "cisa_kev": False,
+                    "component": "NVIDIA Triton Inference Server",
+                    "detected_version": f"{ver[0]}.{ver[1]:02d}",
+                    "fixed_version": "25.08",
+                    "summary": "Unauthenticated HTTP stack buffer overflow enabling remote code execution",
+                    "remediation": "Upgrade nvcr.io/nvidia/tritonserver to >= 25.08-py3",
+                },
+                {
+                    "cve_id": "CVE-2025-23319",
+                    "cvss": 8.1,
+                    "cisa_kev": False,
+                    "component": "NVIDIA Triton Inference Server",
+                    "detected_version": f"{ver[0]}.{ver[1]:02d}",
+                    "fixed_version": "25.08",
+                    "summary": "Python backend shared-memory IPC out-of-bounds write chainable with CVE-2025-23320",
+                    "remediation": "Upgrade nvcr.io/nvidia/tritonserver to >= 25.08-py3",
+                },
+                {
+                    "cve_id": "CVE-2025-23316",
+                    "cvss": 7.5,
+                    "cisa_kev": False,
+                    "component": "NVIDIA Triton Inference Server",
+                    "detected_version": f"{ver[0]}.{ver[1]:02d}",
+                    "fixed_version": "25.08",
+                    "summary": "Python backend model-name injection allowing remote code execution",
+                    "remediation": "Upgrade nvcr.io/nvidia/tritonserver to >= 25.08-py3",
+                },
+            ],
         )
     if (repo_low.endswith("ollama") or "/ollama" in repo_low) and ver < (0, 1, 34):
-        return f"image {raw!r} uses Ollama < 0.1.34 vulnerable to CVE-2024-37032 (Probllama registry path traversal RCE)"
+        return (
+            f"image {raw!r} uses Ollama < 0.1.34 vulnerable to CVE-2024-37032 (Probllama) and CVE-2024-7773 (/etc/ld.so.preload zip traversal RCE)",
+            [
+                {
+                    "cve_id": "CVE-2024-37032",
+                    "cvss": 9.1,
+                    "cisa_kev": False,
+                    "component": "Ollama",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.12",
+                    "summary": "Probllama /api/pull digest path traversal enabling arbitrary file overwrite and RCE",
+                    "remediation": "Upgrade Ollama to >= 0.5.12 and bind OLLAMA_HOST to 127.0.0.1",
+                },
+                {
+                    "cve_id": "CVE-2024-7773",
+                    "cvss": 8.8,
+                    "cisa_kev": False,
+                    "component": "Ollama",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.12",
+                    "summary": "Zip archive extraction path traversal writing /etc/ld.so.preload for root RCE",
+                    "remediation": "Upgrade Ollama to >= 0.5.12",
+                },
+            ],
+        )
+    if (repo_low.endswith("ollama") or "/ollama" in repo_low) and ver <= (0, 1, 37):
+        return (
+            f"image {raw!r} uses Ollama <= 0.1.37 vulnerable to CVE-2024-7773 (/etc/ld.so.preload zip traversal root RCE)",
+            [
+                {
+                    "cve_id": "CVE-2024-7773",
+                    "cvss": 8.8,
+                    "cisa_kev": False,
+                    "component": "Ollama",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.12",
+                    "summary": "Zip archive extraction path traversal writing /etc/ld.so.preload for root RCE",
+                    "remediation": "Upgrade Ollama to >= 0.5.12 and bind OLLAMA_HOST to 127.0.0.1",
+                }
+            ],
+        )
+    if (repo_low.endswith("ollama") or "/ollama" in repo_low) and ver <= (0, 5, 11):
+        return (
+            f"image {raw!r} uses Ollama <= 0.5.11 vulnerable to CVE-2025-1975 (malformed manifest denial of service)",
+            [
+                {
+                    "cve_id": "CVE-2025-1975",
+                    "cvss": 6.5,
+                    "cisa_kev": False,
+                    "component": "Ollama",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.5.12",
+                    "summary": "Malformed model manifest handling triggers serving denial of service",
+                    "remediation": "Upgrade Ollama to >= 0.5.12",
+                }
+            ],
+        )
+    if (repo_low == "ray" or repo_low.endswith("/ray") or "rayproject/ray" in repo_low) and ver < (2, 52, 0):
+        return (
+            f"image {raw!r} uses Ray < 2.52.0 vulnerable to CVE-2025-62593 (CISA KEV browser/DNS-rebinding Ray Jobs RCE)",
+            [
+                {
+                    "cve_id": "CVE-2025-62593",
+                    "cvss": 9.4,
+                    "cisa_kev": True,
+                    "component": "Ray",
+                    "detected_version": ver_s,
+                    "fixed_version": "2.52.0",
+                    "summary": "CISA KEV browser/DNS-rebinding request validation bypass on Ray Dashboard/Jobs API enabling 1-click RCE",
+                    "remediation": "Upgrade rayproject/ray to >= 2.52.0 and enforce RAY_AUTH_MODE=token",
+                }
+            ],
+        )
+    if (repo_low == "pytorch" or repo_low.endswith("/pytorch") or "pytorch/pytorch" in repo_low) and ver < (2, 6, 0):
+        return (
+            f"image {raw!r} uses PyTorch < 2.6.0 vulnerable to CVE-2025-32434 (torch.load weights_only=True RCE bypass)",
+            [
+                {
+                    "cve_id": "CVE-2025-32434",
+                    "cvss": 9.3,
+                    "cisa_kev": False,
+                    "component": "PyTorch",
+                    "detected_version": ver_s,
+                    "fixed_version": "2.6.0",
+                    "summary": "Deserialization bypass in torch.load achieving arbitrary code execution even with weights_only=True",
+                    "remediation": "Upgrade PyTorch image to >= 2.6.0 and load checkpoints strictly from safetensors",
+                }
+            ],
+        )
     if ("skypilot" in repo_low) and ver < (0, 13, 1):
-        return f"image {raw!r} uses SkyPilot < 0.13.1 vulnerable to CVE-2026-75481 (service-account admin escalation)"
-    return None
+        return (
+            f"image {raw!r} uses SkyPilot < 0.13.1 vulnerable to CVE-2026-75481 (service-account admin escalation)",
+            [
+                {
+                    "cve_id": "CVE-2026-75481",
+                    "cvss": 8.1,
+                    "cisa_kev": False,
+                    "component": "SkyPilot",
+                    "detected_version": ver_s,
+                    "fixed_version": "0.13.1",
+                    "summary": "Improper privilege validation permits service-account escalation to workspace administrator",
+                    "remediation": "Upgrade SkyPilot image to >= 0.13.1",
+                }
+            ],
+        )
+    return None, []
+
+
+def _check_vulnerable_image_cve(image: str) -> str | None:
+    """Inspect container image tag (when not digest-only) against verified GPU stack CVEs."""
+    msg, _ = _inspect_vulnerable_image_cves(image)
+    return msg
 
 
 def _extract_flag_value(tokens: list[str], flag: str) -> str | None:
@@ -1141,8 +1580,21 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
     external_services = _collect_external_service_selectors(docs)
     failures: list[str] = []
     warnings: list[str] = []
+    cves_detected: list[dict[str, Any]] = []
+    whole_nvidia_gpus_requested = 0
+    fractional_openvgpu_slices_requested = 0
+    fractional_hami_slices_requested = 0
+    fractional_gpumem_mb_total = 0
+    workload_gpu_profiles: list[dict[str, Any]] = []
+
+    def _record_cve(entry: dict[str, Any], *, target: str) -> None:
+        item = {**entry, "target": target}
+        key = (item.get("cve_id"), item.get("target"))
+        if not any((x.get("cve_id"), x.get("target")) == key for x in cves_detected):
+            cves_detected.append(item)
 
     for label, meta, pspec in workloads:
+        replicas = _coerce_positive_int(meta.get("_openvgpu_replicas"), 1)
         annotations = meta.get("annotations") if isinstance(meta.get("annotations"), dict) else {}
         pod_labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
         hardened = str(annotations.get("open-vgpu.nodus.ai/hardened", "")).strip().lower() == "true"
@@ -1202,11 +1654,16 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
         uses_openvgpu = uses_openvgpu_annot
         uses_whole_nvidia_gpu = False
 
-        for _, c in role_containers:
+        for role, c in role_containers:
             res = c.get("resources") if isinstance(c.get("resources"), dict) else {}
+            c_whole_gpu = 0
+            c_openvgpu_slices = 0
+            c_hami_slices = 0
+            c_gpumem_mb = 0
+            c_sm_pct = 0
             for bucket_name in ("limits", "requests"):
                 bucket = res.get(bucket_name) if isinstance(res.get(bucket_name), dict) else {}
-                for rk in bucket:
+                for rk, rv in bucket.items():
                     rk_s = str(rk)
                     if rk_s in {"nvidia.com/gpumem", "nvidia.com/gpumem-percentage", "nvidia.com/vgpu", "hami.io/vgpu"}:
                         uses_hami_gpumem = True
@@ -1214,6 +1671,41 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                         uses_openvgpu = True
                     if rk_s == "nvidia.com/gpu":
                         uses_whole_nvidia_gpu = True
+                    if bucket_name == "limits" or (bucket_name == "requests" and rk_s not in (res.get("limits") or {})):
+                        if rk_s == "nvidia.com/gpu":
+                            c_whole_gpu = max(c_whole_gpu, _coerce_positive_int(rv, 0))
+                        elif rk_s == "open-vgpu.ai/gpu":
+                            c_openvgpu_slices = max(c_openvgpu_slices, _coerce_positive_int(rv, 0))
+                        elif rk_s in {"nvidia.com/vgpu", "hami.io/vgpu"}:
+                            c_hami_slices = max(c_hami_slices, _coerce_positive_int(rv, 0))
+                        elif rk_s in {"open-vgpu.ai/gpumem", "nvidia.com/gpumem"}:
+                            c_gpumem_mb = max(c_gpumem_mb, _coerce_positive_int(rv, 0))
+                        elif rk_s in {"open-vgpu.ai/gpucores", "nvidia.com/gpucores"}:
+                            c_sm_pct = max(c_sm_pct, _coerce_positive_int(rv, 0))
+            if role == "container" and (c_whole_gpu or c_openvgpu_slices or c_hami_slices or c_gpumem_mb):
+                whole_nvidia_gpus_requested += c_whole_gpu * replicas
+                fractional_openvgpu_slices_requested += c_openvgpu_slices * replicas
+                fractional_hami_slices_requested += c_hami_slices * replicas
+                fractional_gpumem_mb_total += c_gpumem_mb * replicas
+                workload_gpu_profiles.append(
+                    {
+                        "workload": label,
+                        "container": str(c.get("name") or "unnamed"),
+                        "image": str(c.get("image") or "").strip(),
+                        "replicas": replicas,
+                        "whole_nvidia_gpus_per_replica": c_whole_gpu,
+                        "whole_nvidia_gpus_total": c_whole_gpu * replicas,
+                        "openvgpu_slices_total": c_openvgpu_slices * replicas,
+                        "hami_slices_total": c_hami_slices * replicas,
+                        "gpumem_mb_per_replica": c_gpumem_mb,
+                        "sm_pct_per_replica": c_sm_pct,
+                        "allocation_mode": (
+                            "whole_gpu_exclusive"
+                            if c_whole_gpu > 0 and not (c_openvgpu_slices or c_hami_slices or c_gpumem_mb)
+                            else ("fractional_openvgpu" if (c_openvgpu_slices or uses_openvgpu) else "fractional_hami")
+                        ),
+                    }
+                )
 
         if uses_whole_nvidia_gpu and (uses_openvgpu or uses_hami_gpumem):
             failures.append(
@@ -1226,9 +1718,11 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
             cname = str(c.get("name") or "unnamed")
             qualified = f"{cname}" if role == "container" else f"{role}:{cname}"
             image = str(c.get("image") or "").strip()
-            cve_issue = _check_vulnerable_image_cve(image)
+            cve_issue, img_cves = _inspect_vulnerable_image_cves(image)
             if cve_issue:
                 failures.append(f"{label} container {qualified} {cve_issue}")
+                for item in img_cves:
+                    _record_cve(item, target=f"{label}/{qualified}")
             if "skypilot" in image.lower() or "jupyter" in image.lower():
                 is_interactive_or_sky = True
 
@@ -1371,6 +1865,19 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                         f"{label} container {qualified} exposes Ray Dashboard/Jobs API (:8265/:10001) without "
                         "RAY_AUTH_MODE=token (CVE-2023-48022 ShadowRay RCE)"
                     )
+                    _record_cve(
+                        {
+                            "cve_id": "CVE-2023-48022",
+                            "cvss": 9.8,
+                            "cisa_kev": False,
+                            "component": "Ray Dashboard / Jobs API",
+                            "detected_version": "unauthenticated :8265",
+                            "fixed_version": "RAY_AUTH_MODE=token + Ray >= 2.52.0",
+                            "summary": "ShadowRay unauthenticated Ray Jobs API allows arbitrary Python and shell execution across all GPU workers",
+                            "remediation": "Set RAY_AUTH_MODE=token, restrict :8265/:10001 to loopback or internal ingress, and run Ray >= 2.52.0",
+                        },
+                        target=f"{label}/{qualified}",
+                    )
                 if env_map.get("RAY_USE_TLS") == "0":
                     failures.append(f"{label} container {qualified} explicitly disables Ray internal gRPC TLS (RAY_USE_TLS=0)")
                 elif (6379 in container_ports or 10001 in container_ports) and env_map.get("RAY_USE_TLS") != "1":
@@ -1389,8 +1896,21 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                         f"{label} container {qualified} exposes unauthenticated Ollama API on 0.0.0.0/external port 11434 "
                         "(CVE-2024-28224 / unauthorized model pull and SSRF)"
                     )
+                    _record_cve(
+                        {
+                            "cve_id": "CVE-2024-28224",
+                            "cvss": 8.1,
+                            "cisa_kev": False,
+                            "component": "Ollama HTTP API",
+                            "detected_version": "0.0.0.0:11434",
+                            "fixed_version": "OLLAMA_HOST=127.0.0.1:11434",
+                            "summary": "Unauthenticated Ollama API exposed on 0.0.0.0:11434 permits DNS-rebinding model exfiltration and SSRF",
+                            "remediation": "Bind OLLAMA_HOST to 127.0.0.1:11434 behind an authenticated gateway",
+                        },
+                        target=f"{label}/{qualified}",
+                    )
 
-            # vLLM & SGLang ZeroMQ pickle IPC, torch profiler, --trust-remote-code, and external exposure checks
+            # vLLM & SGLang ZeroMQ pickle IPC, PyNcclPipe TCPStore, torch profiler, --trust-remote-code, and external exposure checks
             is_llm_engine = any(
                 tok in cmd_str for tok in ("vllm ", "vllm.entrypoints", "sglang.launch_server")
             ) or any(tok in image.lower() for tok in ("vllm", "sglang"))
@@ -1402,6 +1922,39 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                         f"{label} container {qualified} exposes unauthenticated ZeroMQ distributed pickle socket "
                         "(CVE-2025-30165 / CVE-2026-3059 RCE class)"
                     )
+                    _record_cve(
+                        {
+                            "cve_id": "CVE-2025-30165",
+                            "cvss": 8.0,
+                            "cisa_kev": False,
+                            "component": "vLLM / SGLang ZeroMQ IPC",
+                            "detected_version": "shared ZeroMQ socket",
+                            "fixed_version": "vLLM >= 0.9.0 / SGLang >= 0.5.10 + private emptyDir",
+                            "summary": "Exposed ZeroMQ distributed pickle socket permits remote or cross-pod arbitrary code execution",
+                            "remediation": "Remove hostIPC/hostPath /tmp mounts and bind ZeroMQ sockets strictly inside pod-private namespaces",
+                        },
+                        target=f"{label}/{qualified}",
+                    )
+                if "pyncclpipe" in cmd_str.lower() or (
+                    "--kv-transfer-config" in cmd_str and (29500 in container_ports or pspec.get("hostNetwork") is True)
+                ):
+                    failures.append(
+                        f"{label} container {qualified} exposes PyNcclPipe / PyTorch TCPStore KV-transfer port without isolation "
+                        "(CVE-2025-47277 pickle deserialization RCE)"
+                    )
+                    _record_cve(
+                        {
+                            "cve_id": "CVE-2025-47277",
+                            "cvss": 9.8,
+                            "cisa_kev": False,
+                            "component": "vLLM PyNcclPipe / TCPStore",
+                            "detected_version": "PyNcclPipe KV-transfer",
+                            "fixed_version": "vLLM >= 0.8.5 + netns micro-segmentation",
+                            "summary": "Unauthenticated PyTorch TCPStore KV-cache socket accepts arbitrary pickle payloads for instant RCE",
+                            "remediation": "Upgrade to vLLM >= 0.9.0 and enforce Nodus Fabric per-slice netns + nftables isolation",
+                        },
+                        target=f"{label}/{qualified}",
+                    )
                 if env_map.get("VLLM_TORCH_PROFILER_DIR") or env_map.get("SGLANG_TORCH_PROFILER_DIR"):
                     failures.append(
                         f"{label} container {qualified} enables network-triggerable torch profiler trace directory"
@@ -1411,7 +1964,7 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                     if not rev or not _HEX40_RE.match(rev):
                         trc_msg = (
                             f"{label} container {qualified} enables --trust-remote-code without a pinned 40-char "
-                            "commit SHA --revision (GHSA-2pc9-4j83-qjmr dynamic auto_map RCE)"
+                            "commit SHA --revision (CWE-94 dynamic auto_map RCE)"
                         )
                         if hardened:
                             failures.append(trc_msg)
@@ -1457,6 +2010,14 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
             "workloads_audited": len(workloads),
             "failures": failures,
             "warnings": warnings,
+            "cves_detected": cves_detected,
+            "gpu_resource_summary": {
+                "whole_nvidia_gpus_requested": whole_nvidia_gpus_requested,
+                "fractional_openvgpu_slices_requested": fractional_openvgpu_slices_requested,
+                "fractional_hami_slices_requested": fractional_hami_slices_requested,
+                "fractional_gpumem_mb_total": fractional_gpumem_mb_total,
+                "workloads": workload_gpu_profiles,
+            },
         },
     }
 
@@ -1514,6 +2075,7 @@ def run_security_audit(
     fs_root: Path | None = None,
     ld_preload_file: Path | None = None,
     nvidia_ctk_version: str | None = None,
+    runc_version: str | None = None,
 ) -> dict[str, Any]:
     """Run all open-vgpu host, container, CVE baseline, and Kubernetes manifest security checks."""
     st_dir = Path(state_dir)
@@ -1539,6 +2101,10 @@ def run_security_audit(
         _check_state_dir_permissions(st_dir, trusted_uids=trusted_uids),
         _check_nvidia_ctk_cve_baseline(
             nvidia_ctk_version=nvidia_ctk_version,
+            probe_host=(fs_root is None),
+        ),
+        _check_runc_cve_baseline(
+            runc_version=runc_version,
             probe_host=(fs_root is None),
         ),
         _check_process_privilege_boundary(euid=euid, proc_status_path=proc_status_path),

@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.8.0
+          image: vllm/vllm-openai:v0.9.1
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
