@@ -2150,4 +2150,21 @@ def format_security_audit_report(report: dict[str, Any]) -> str:
     ]
     for chk in report["checks"]:
         lines.append(f"  [{chk['status']}] {chk['id']}: {chk['message']}")
+    fin = report.get("financial_model")
+    risk = report.get("risk_model")
+    if isinstance(fin, dict) and isinstance(risk, dict):
+        oss = fin.get("oss_consolidation") or {}
+        fab = fin.get("fabric_unlock") or {}
+        lines.append(
+            f"  [FINOPS] {fin.get('gpu_count')}x {fin.get('primary_gpu_model')} ({fin.get('cloud_profile')}, {fin.get('pricing_term')}): "
+            f"${int(fin.get('annual_stranded_burn_usd', 0)):,}/yr stranded ({fin.get('stranded_capacity_pct')}%) | "
+            f"open-vgpu saves ${int(oss.get('annual_savings_usd', 0)):,}/yr | "
+            f"Nodus Fabric unlocks ${int(fab.get('total_annual_savings_usd', 0)):,}/yr"
+        )
+        lines.append(
+            f"  [CISO] Grade {risk.get('letter_grade')} ({risk.get('score_0_100')}/100) | "
+            f"{risk.get('cves_detected_count', 0)} CVE(s) | "
+            f"expected annual AI breach exposure ${int(risk.get('expected_annual_loss_usd', 0)):,}/yr "
+            f"(-> ${int(risk.get('residual_loss_nodus_fabric_usd', 0)):,}/yr with Nodus Fabric + NodusSeal)"
+        )
     return "\n".join(lines)

@@ -96,6 +96,24 @@ def _configure_audit_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("--strict", action="store_true", help="exit non-zero on WARN as well as FAIL")
     p.add_argument("--shim-path", default=None, help="explicit path to libopenvgpu.so to inspect")
     p.add_argument("-f", "--manifest", default=None, help="optional Kubernetes YAML or JSON manifest to audit")
+    p.add_argument("--html", default=None, dest="html_output", help="write self-contained offline CFO + CISO HTML shock report to PATH")
+    p.add_argument(
+        "--cloud",
+        default="multicloud",
+        choices=["multicloud", "aws", "azure", "gcp", "onprem"],
+        help="GPU pricing benchmark profile for FinOps waste model (default: multicloud)",
+    )
+    p.add_argument(
+        "--pricing-term",
+        default="1yr-committed",
+        choices=["1yr-committed", "on-demand"],
+        help="pricing commitment basis for FinOps waste model (default: 1yr-committed)",
+    )
+    p.add_argument("--gpu-model", default="h100", help="default GPU hardware model for offline manifest or fleet sizing (e.g. h100, h200, a100, l40s, a10g, b200)")
+    p.add_argument("--gpus", type=int, default=None, help="override total GPU count for FinOps waste modeling")
+    p.add_argument("--avg-vram-pct", type=float, default=22.0, help="assumed active VRAM %% on whole-card exclusive GPUs (default: 22.0)")
+    p.add_argument("--avg-sm-pct", type=float, default=18.0, help="assumed average SM utilization %% on whole-card exclusive GPUs (default: 18.0)")
+    p.add_argument("--fleet-json", default=None, help="optional local fleet snapshot JSON file for offline FinOps modeling")
 
 
 def _configure_connect_parser(p: argparse.ArgumentParser) -> None:
@@ -697,15 +715,48 @@ def _run_cli_command(args, state: Path) -> int:
         print(json.dumps(quickstart(state), indent=2, sort_keys=True, allow_nan=False))
         return 0
     if effective_cmd in {"security-audit", "audit"}:
+        from .audit_report import (
+            enrich_audit_report_with_executive_models,
+            load_fleet_snapshot_nofollow,
+            render_executive_audit_html,
+            write_executive_audit_html,
+        )
         from .security_audit import format_security_audit_report, run_security_audit
+        if getattr(args, "gpus", None) is not None and args.gpus < 1:
+            raise Error("invalid_request", "--gpus must be >= 1", 400)
         raw_state = Path(os.path.abspath(os.path.expanduser(args.state_dir)))
         shim_p = Path(os.path.abspath(os.path.expanduser(args.shim_path))) if args.shim_path else None
         manifest_p = Path(os.path.abspath(os.path.expanduser(args.manifest))) if args.manifest else None
+        fleet_snap = None
+        if getattr(args, "fleet_json", None):
+            fleet_p = Path(os.path.abspath(os.path.expanduser(args.fleet_json)))
+            fleet_snap = load_fleet_snapshot_nofollow(fleet_p)
         report = run_security_audit(state_dir=raw_state, shim_path=shim_p, manifest_path=manifest_p)
+        enrich_audit_report_with_executive_models(
+            report,
+            state_dir=raw_state,
+            cloud_profile=getattr(args, "cloud", "multicloud"),
+            pricing_term=getattr(args, "pricing_term", "1yr-committed"),
+            gpu_model=getattr(args, "gpu_model", "h100"),
+            gpu_count_override=getattr(args, "gpus", None),
+            avg_vram_pct=getattr(args, "avg_vram_pct", 22.0),
+            avg_sm_pct=getattr(args, "avg_sm_pct", 18.0),
+            fleet_snapshot=fleet_snap,
+        )
+        html_written: Path | None = None
+        if getattr(args, "html_output", None):
+            html_written = write_executive_audit_html(
+                Path(args.html_output),
+                render_executive_audit_html(report),
+            )
+            report["html_report_path"] = str(html_written)
         if args.json_output:
             print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
         else:
-            print(format_security_audit_report(report))
+            out_txt = format_security_audit_report(report)
+            if html_written is not None:
+                out_txt += f"\n  [HTML] executive CFO + CISO shock report written to {html_written}"
+            print(out_txt)
         if args.strict:
             return 0 if report["strict_ok"] else 1
         return 0 if report["ok"] else 1
