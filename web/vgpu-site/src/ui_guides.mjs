@@ -1184,6 +1184,14 @@ function renderSharedCss() {
   font-display: swap;
 }
 @font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter.woff2") format("woff2-variations"),
+       url("/fonts/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
   font-family: "JetBrains Mono Variable";
   src: url("/fonts/jetbrains-mono.woff2") format("woff2-variations"),
        url("/fonts/jetbrains-mono.woff2") format("woff2");
@@ -1193,180 +1201,180 @@ function renderSharedCss() {
 }
 :root {
   color-scheme: light;
-  --ink: #211c29;
-  --purple: #654a7d;
-  --active: var(--purple);
-  --lav: #b9a0cf;
-  --tint: #e8dbf0;
-  --white: #fbfafa;
-  --line: #dfdae2;
-  --quiet: #625b69;
-  --face: Instrument, Arial, sans-serif;
+  --surface: #fafafa;
+  --surface-lowest: #ffffff;
+  --surface-low: #f4f4f5;
+  --surface-mid: #ececee;
+  --ink: #18181b;
+  --secondary: #3f3f46;
+  --muted: #52525b;
+  --subtle: #71717a;
+  --line: #e4e4e7;
+  --emerald: #15803d;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --display: Instrument, "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --face: "Inter Variable", Instrument, ui-sans-serif, system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --cyan: var(--purple);
-  --emerald: #2c7a1b;
 }
 * { box-sizing: border-box; }
-::selection { background: var(--tint); color: var(--ink); }
-html { scroll-behavior: smooth; scroll-padding-top: 96px; background: var(--white); color: var(--ink); }
+::selection { background: #e4e4e7; color: var(--ink); }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; background: var(--surface); color: var(--ink); }
 body {
   margin: 0;
-  font: 16px/1.55 var(--face);
-  background: var(--white);
+  font: 15px/1.6 var(--face);
+  background: var(--surface);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   display: flex;
-  min-height: 100svh;
+  min-height: 100dvh;
   flex-direction: column;
 }
 main { flex: 1; }
 p, h1, h2, h3, h4 { margin: 0; }
 h1, h2, h3, h4 {
-  font-family: var(--face);
-  font-weight: 500;
-  letter-spacing: -0.055em;
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.025em;
   color: var(--ink);
   text-wrap: balance;
 }
-em { font-style: normal; color: var(--purple); }
+em { font-style: normal; color: var(--ink); }
 p, li { text-wrap: pretty; }
-:focus-visible { outline: 3px solid #8462c0; outline-offset: 4px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 code, pre { font-family: var(--mono); }
 p code, li code, td code {
   font-size: 0.88em;
-  background: #f2eef6;
+  background: var(--surface-low);
   border: 1px solid var(--line);
+  border-radius: 4px;
   padding: 1px 5px;
   color: var(--ink);
 }
 .frame, .container {
-  max-width: 1248px;
+  max-width: 1160px;
+  width: 100%;
   margin-inline: auto;
-  width: calc(100% - clamp(40px, 12vw, 190px));
+  padding-inline: 32px;
 }
 .skip {
   position: fixed;
   z-index: 30;
-  left: 15px;
+  left: 16px;
   top: -60px;
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   padding: 8px 14px;
+  font-size: 13px;
 }
-.skip:focus { top: 8px; }
+.skip:focus { top: 10px; }
 
-/* Nodus announcement strip */
-.news-strip { background: var(--ink); color: var(--white); text-align: center; }
-.news-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
-  max-width: 100%;
-  min-height: 2.5rem;
-  padding: 0.45rem 0.625rem;
-  text-align: start;
-}
-.news-flag {
-  flex: none;
-  background: var(--tint);
-  color: var(--ink);
-  padding: 0.23rem 0.8rem 0.23rem 0.55rem;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 0.23rem) 50%, 100% 100%, 0 100%);
-  font-size: 0.75rem;
-  line-height: 1.1;
-  font-weight: 650;
-  letter-spacing: 0.025em;
-}
-.news-headline { font-size: 0.875rem; line-height: 1.3; font-weight: 500; }
-.news-link:hover .news-headline { text-decoration: underline; text-underline-offset: 0.2em; }
-
-/* Nodus sticky masthead */
+/* Pure-Light Top Header */
 header.mast-header {
-  background: var(--white);
+  background: var(--surface-lowest);
   position: sticky;
   top: 0;
   z-index: 20;
   border-bottom: 1px solid var(--line);
 }
-.mast, .mast nav, .tools, .brand, .action, .menu { display: flex; align-items: center; }
-.mast { min-height: 72px; gap: clamp(14px, 2.25vw, 36px); position: relative; }
-.mast .brand { margin-right: auto; }
+.mast {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  position: relative;
+}
 .brand {
-  gap: 8px;
-  font: 640 21px/1 var(--face);
-  letter-spacing: -0.065em;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 16px/1.2 var(--face);
+  letter-spacing: -0.015em;
+  color: var(--ink);
   white-space: nowrap;
 }
-.brand-sub {
-  font: 500 13px/1 var(--mono);
-  letter-spacing: -0.01em;
-  color: var(--quiet);
-  margin-left: 2px;
-}
 .nodus {
-  width: 33px;
-  height: 19px;
+  width: 24px;
+  height: 15px;
   display: inline-block;
-  background: currentColor;
+  background: var(--ink);
   -webkit-mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
   mask: url("/marks/nodus.svg") center / 100% auto no-repeat;
 }
-.mast nav { gap: inherit; font-size: 14px; }
-.mast nav a:hover, .foot nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.mast nav a[aria-current="page"] { color: var(--purple); font-weight: 580; }
-.tools { display: contents; }
-.action {
-  width: max-content;
-  justify-content: center;
-  min-height: 45px;
-  padding: 11px 21px;
-  background: var(--active);
-  color: #fff;
-  font-weight: 580;
-  font-size: 15px;
-  border: 1px solid transparent;
-  transition: background 0.15s;
+.brand-sub {
+  color: var(--subtle);
+  font-weight: 400;
 }
-.action:hover { background: #4834bd; }
-.action.compact { font-size: 14px; min-height: 39px; padding: 8px 17px; }
+.nav-group {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.mast nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.mast nav a:hover { color: var(--ink); }
+.mast nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: #ffffff;
+  font-weight: 500;
+  font-size: 14px;
+  border: 1px solid var(--ink);
+  transition: background 100ms ease-out;
+}
+.action:hover { background: var(--secondary); border-color: var(--secondary); }
 .menu { display: none; }
 
-/* Nodus pages.css breadcrumb */
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  font: 500 13px/1.45 var(--mono);
-  color: #695c73;
+  font: 500 12.5px/1.4 var(--mono);
+  color: var(--subtle);
   padding: 28px 0 8px;
 }
-.breadcrumb a:hover { text-decoration: underline; color: var(--purple); }
+.breadcrumb a:hover { color: var(--ink); text-decoration: underline; }
 
-.hero-guides { padding: 20px 0 34px; border-bottom: 1px solid var(--line); }
+.hero-guides { padding: 18px 0 32px; border-bottom: 1px solid var(--line); }
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  background: #eee8f4;
-  border: 1px solid #d4c8df;
-  font: 500 11px/1.3 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #513963;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: var(--surface-lowest);
+  border: 1px solid var(--line);
+  font: 500 11.5px/1.3 var(--mono);
+  color: var(--muted);
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .eyebrow code { color: var(--ink); background: transparent; border: 0; padding: 0; }
 h1 {
   margin: 0 0 14px;
-  font-size: clamp(38px, 4.4vw, 60px);
-  line-height: 1.01;
+  font-size: clamp(32px, 3.8vw, 44px);
+  line-height: 1.12;
 }
-.lead { margin: 0; max-width: 60ch; font-size: clamp(16px, 1.2vw, 19px); color: var(--quiet); line-height: 1.52; }
+.lead { margin: 0; max-width: 64ch; font-size: 16.5px; color: var(--muted); line-height: 1.6; }
+.inline-link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 details.prompt-drawer {
   margin-top: 18px;
@@ -1375,9 +1383,9 @@ details.prompt-drawer {
   background: transparent;
 }
 details.prompt-drawer > summary {
-  padding: 14px 0;
-  font-size: 16px;
-  font-weight: 530;
+  padding: 13px 2px;
+  font-size: 14px;
+  font-weight: 500;
   color: var(--ink);
   cursor: pointer;
   display: flex;
@@ -1389,17 +1397,16 @@ details.prompt-drawer > summary {
 details.prompt-drawer > summary::-webkit-details-marker { display: none; }
 details.prompt-drawer > summary::after {
   content: "+";
-  font: 500 18px/1 var(--mono);
-  color: var(--purple);
+  font: 500 16px/1 var(--mono);
+  color: var(--subtle);
 }
 details[open].prompt-drawer > summary::after { content: "−"; }
-details.prompt-drawer > summary:hover { color: var(--purple); }
 details.prompt-drawer .code-card { margin-bottom: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   details.prompt-drawer::details-content {
     interpolate-size: allow-keywords;
     overflow: clip;
-    transition: block-size 0.22s ease, content-visibility 0.22s ease allow-discrete;
+    transition: block-size 0.18s ease, content-visibility 0.18s ease allow-discrete;
   }
   details.prompt-drawer:not([open])::details-content { block-size: 0; }
 }
@@ -1411,68 +1418,79 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
   margin: 32px 0 44px;
 }
 .guide-card {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 100ms ease-out;
 }
-.guide-card:hover { border-color: var(--purple); background: #fcfbfd; }
+.guide-card:hover { border-color: #d4d4d8; }
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cat-tag {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--purple);
+  letter-spacing: 0.04em;
+  color: var(--subtle);
 }
 .badge-pill {
   font: 500 11px/1 var(--mono);
   padding: 4px 8px;
-  background: #f5f1f9;
-  border: 1px solid #d4c8df;
-  color: #513963;
+  border-radius: var(--radius-sm);
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  color: var(--muted);
 }
-.guide-card h2 { margin: 12px 0 10px; font-size: 24px; line-height: 1.12; letter-spacing: -0.04em; }
-.guide-card p { margin: 0; font-size: 15px; line-height: 1.56; color: var(--quiet); }
-.card-cta { font: 500 12.5px/1 var(--mono); color: var(--purple); }
+.guide-card h2 {
+  font-family: var(--face);
+  margin: 10px 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+.guide-card p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.card-cta { font: 500 12.5px/1 var(--mono); color: var(--ink); }
+.card-cta:hover { text-decoration: underline; }
 
 .detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   gap: 36px;
   padding: 26px 0 56px;
   align-items: start;
 }
 .article-body { min-width: 0; }
-.article-body section { margin-bottom: 38px; }
+.article-body section { margin-bottom: 36px; }
 .article-body h2 {
   margin: 0 0 14px;
-  font-size: 28px;
-  line-height: 1.1;
-  letter-spacing: -0.045em;
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
   padding-top: 18px;
   border-top: 1px solid var(--line);
 }
 .tldr-box {
-  background: #eee8f4;
-  border: 1px solid #d4c8df;
-  border-left: 3px solid var(--purple);
-  padding: 18px 20px;
+  background: var(--surface-lowest);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
 }
 .tldr-label {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #513963;
+  letter-spacing: 0.04em;
+  color: var(--subtle);
   margin-bottom: 8px;
 }
-.tldr-box p { margin: 0; color: var(--ink); font-size: 15.5px; line-height: 1.6; }
+.tldr-box p { margin: 0; color: var(--ink); font-size: 15px; line-height: 1.65; }
 .code-card {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   margin-top: 12px;
 }
@@ -1482,24 +1500,26 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
   justify-content: space-between;
   gap: 12px;
   padding: 9px 14px;
-  background: #f5f1f9;
+  background: var(--surface-low);
   border-bottom: 1px solid var(--line);
   font: 500 11.5px/1.3 var(--mono);
-  color: #513963;
+  color: var(--muted);
 }
 .copy-btn {
-  background: #fff;
-  border: 1px solid #d0c2dc;
+  background: var(--surface-lowest);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
   padding: 5px 11px;
   font: 500 11.5px/1 var(--mono);
-  color: #513963;
+  color: var(--ink);
   white-space: nowrap;
+  transition: background 100ms ease-out;
 }
-.copy-btn:hover { border-color: var(--purple); background: #eae4f6; }
+.copy-btn:hover { background: var(--surface-mid); }
 .copy-btn.copied {
   border-color: var(--ink);
   background: var(--ink);
-  color: var(--white);
+  color: #ffffff;
 }
 .code-pre {
   margin: 0;
@@ -1512,35 +1532,33 @@ details.prompt-drawer .code-card { margin-bottom: 16px; }
 }
 .code-pre.nowrap { white-space: pre; word-break: normal; }
 .table-scroll {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   overflow-x: auto;
 }
 table.aeo-table {
   width: 100%;
   border-collapse: collapse;
   min-width: 680px;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 .aeo-table th, .aeo-table td {
-  padding: 12px 15px;
+  padding: 12px 16px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
+  color: var(--muted);
 }
 .aeo-table thead th {
-  background: #f5f1f9;
-  font: 500 11px/1.3 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #513963;
+  background: var(--surface-low);
+  font: 500 12px/1.3 var(--face);
+  color: var(--muted);
 }
 .aeo-table th:nth-child(2), .aeo-table td:nth-child(2) {
-  background: #f4eff8;
-  border-left: 1px solid #d8cce4;
-  border-right: 1px solid #d8cce4;
+  background: var(--surface);
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 .aeo-table tbody tr:last-child td { border-bottom: 0; }
 .steps-list {
@@ -1551,158 +1569,153 @@ table.aeo-table {
   gap: 10px;
 }
 .step-item {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   padding: 14px 16px;
 }
-.step-num { font: 500 11px/1 var(--mono); color: var(--purple); margin-right: 8px; }
+.step-num { font: 500 11px/1 var(--mono); color: var(--subtle); margin-right: 8px; }
 .step-item strong { color: var(--ink); }
-.step-item p { margin: 5px 0 0; font-size: 14.5px; color: var(--quiet); }
+.step-item p { margin: 5px 0 0; font-size: 14px; color: var(--muted); }
 .diff-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
 .fabric-box {
-  background: #fcfbfd;
-  border: 1px solid #d0c2dc;
+  background: var(--surface-lowest);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   padding: 18px 20px;
 }
 .fabric-tag {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #4834bd;
+  letter-spacing: 0.04em;
+  color: var(--subtle);
   margin-bottom: 8px;
 }
-.fabric-box p { margin: 0 0 12px; color: var(--quiet); font-size: 14.5px; }
+.fabric-box p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
 .faq-list { display: grid; gap: 12px; }
 .faq-item {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   padding: 16px 18px;
 }
-.faq-item h3 { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.03em; color: var(--ink); }
-.faq-item p { margin: 0; font-size: 14.5px; color: var(--quiet); }
+.faq-item h3 {
+  font-family: var(--face);
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.faq-item p { margin: 0; font-size: 14px; color: var(--muted); }
 .sidebar {
   position: sticky;
-  top: 92px;
+  top: 84px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 .side-card {
-  background: #fff;
+  background: var(--surface-lowest);
   border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   padding: 16px;
-}
-.side-card.support {
-  background: #eee8f4;
-  border-color: #d0c2dc;
 }
 .side-title {
   font: 500 11px/1 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--quiet);
+  letter-spacing: 0.04em;
+  color: var(--subtle);
   margin-bottom: 10px;
 }
-.side-card.support .side-title { color: #513963; }
-.side-links { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.side-links { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; }
 .side-links a {
   padding: 6px 8px;
-  color: var(--ink);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
 }
 .side-links a:hover, .side-links a.current {
-  background: #eae4f6;
-  color: #4c375e;
+  background: var(--surface-low);
+  color: var(--ink);
 }
-.side-links a.current { box-shadow: inset 2px 0 var(--ink); font-weight: 560; }
+.side-links a.current { font-weight: 600; }
 
-/* Nodus dark interior footer (#25202e) */
+/* Minimal Pure-Light Footer */
 footer.site-footer {
-  background: #25202e;
-  color: #fff;
+  background: var(--surface-lowest);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
 }
-.foot { padding-block: clamp(40px, 5vw, 72px); }
-.interior-foot {
+.foot {
+  padding-block: 24px;
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 30px;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.interior-foot .brand-sub { color: #d6bfe7; }
-.interior-foot nav {
+.foot-meta { font-size: 13.5px; color: var(--muted); }
+.foot nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 24px;
-  font-size: 15px;
+  align-items: center;
+  gap: 12px 20px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
 }
+.foot nav a:hover { color: var(--ink); }
 
 @media (max-width: 960px) {
   .guides-grid { grid-template-columns: 1fr; }
   .detail-layout { grid-template-columns: 1fr; }
   .sidebar { position: static; }
 }
-@media (max-width: 860px) {
-  .mast { gap: 13px; }
-  .mast nav { font-size: 13px; }
-  .frame, .container { width: calc(100% - 56px); }
-}
-@media (max-width: 700px) {
-  html { scroll-padding-top: 75px; }
-  .frame, .container { width: calc(100% - 38px); }
-  .mast { min-height: 60px; gap: 14px; }
-  .brand { font-size: 19px; }
-  .brand .nodus { width: 27px; height: 17px; }
-  .tools { display: flex; gap: 8px; }
-  .action.compact { min-height: 34px; font-size: 12px; padding: 7px 11px; }
+@media (max-width: 720px) {
+  .frame, .container { padding-inline: 20px; }
   .menu {
-    display: grid;
-    place-items: center;
-    background: transparent;
-    border: 0;
-    width: 33px;
-    height: 35px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface-lowest);
   }
-  .menu i { height: 9px; width: 19px; border-block: 1px solid; }
+  .menu i { height: 8px; width: 16px; border-block: 1.5px solid var(--ink); }
   .mast nav {
     display: none;
     position: absolute;
-    top: 100%;
+    top: 64px;
     inset-inline: 0;
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 0;
-    background: var(--white);
+    background: var(--surface-lowest);
     border-bottom: 1px solid var(--line);
-    padding: 4px 19px 12px;
-    font-size: 16px;
+    padding: 8px 20px 14px;
   }
   .mast nav.open { display: flex; }
-  .mast nav a { padding: 9px 0; }
-  .interior-foot { flex-direction: column; gap: 22px; }
+  .mast nav a { padding: 8px 0; width: 100%; }
 }`;
 }
 
 function renderHeaderNav() {
   return `<a class="skip" href="#main">Skip to content</a>
-<aside class="news-strip" aria-label="Announcement">
-  <a class="news-link" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">
-    <span class="news-flag">open-vgpu v0.4.0</span>
-    <span class="news-headline">Zero-header C11 CUDA memory slicing by Nodus Compute — run the 60s Colab demo</span>
-  </a>
-</aside>
 <header class="mast-header">
   <div class="frame mast">
     <a href="/" class="brand" aria-label="Nodus Compute open-vgpu home">
-      <i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span>
+      <i class="nodus" aria-hidden="true"></i>Nodus <span class="brand-sub">/</span> open-vgpu
     </a>
-    <nav id="navigation" aria-label="Main">
-      <a href="/#slicer">Slicer</a>
-      <a aria-current="page" href="/guides">Migration Guides</a>
-      <a href="/fleet">Fleet Console</a>
-      <a href="/telemetry">Privacy</a>
-      <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Platform</a>
-    </nav>
-    <div class="tools">
-      <a class="action compact" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">Star on GitHub</a>
+    <div class="nav-group">
+      <nav id="navigation" aria-label="Main">
+        <a aria-current="page" href="/guides">Migration Guides</a>
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/docs/cli.md" target="_blank" rel="noreferrer">CLI</a>
+        <a href="/#comparison">Comparison</a>
+        <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
+      </nav>
+      <a class="action" href="/fleet">Open Fleet Console</a>
       <button class="menu" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
     </div>
   </div>
@@ -1711,18 +1724,13 @@ function renderHeaderNav() {
 
 function renderFooter() {
   return `<footer class="site-footer">
-  <div class="frame foot interior-foot">
-    <div>
-      <a class="brand" href="/"><i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span></a>
-      <p style="margin-top:12px;color:#c5bccd;font-size:14px">Apache-2.0 open-source GPU memory virtualization core by Nodus Compute.</p>
-    </div>
+  <div class="frame foot">
+    <span class="foot-meta">Nodus Compute · open-vgpu · Apache-2.0 License</span>
     <nav aria-label="Footer">
-      <a href="/">Home &amp; Slicer</a>
+      <a href="/">Home</a>
       <a href="/guides">Migration Guides</a>
       <a href="/fleet">Fleet Console</a>
       <a href="/telemetry">Privacy</a>
-      <a href="https://nodus-compute.ai" target="_blank" rel="noreferrer">Nodus Platform</a>
-      <a href="https://research.nodus-compute.ai" target="_blank" rel="noreferrer">Research</a>
       <a href="/llms.txt">llms.txt</a>
       <a href="/llms-full.txt">llms-full.txt</a>
       <a href="/sitemap.xml">Sitemap</a>
@@ -1756,12 +1764,12 @@ function renderCopyScript(nonce = "") {
       }
       var btn = this;
       var orig = btn.getAttribute('data-label') || 'Copy';
-      btn.textContent = 'Copied ✓';
+      btn.textContent = 'Copied';
       btn.classList.add('copied');
       setTimeout(function () {
         btn.textContent = orig;
         btn.classList.remove('copied');
-      }, 1500);
+      }, 1400);
     });
   }
 })();
@@ -1819,7 +1827,7 @@ export function renderGuidesIndexHTML(nonce = "") {
       </div>
       <div class="card-meta" style="padding-top:10px;border-top:1px solid var(--line)">
         <a class="card-cta" href="/guides/${escapeHtml(g.slug)}">Open migration playbook →</a>
-        <code style="font-size:11px;color:var(--quiet)">${escapeHtml(g.repoDocPath)}</code>
+        <code style="font-size:11px;color:var(--subtle)">${escapeHtml(g.repoDocPath)}</code>
       </div>
     </article>`
   ).join("\n");
@@ -1831,11 +1839,13 @@ export function renderGuidesIndexHTML(nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fbfafa">
+<meta name="theme-color" content="#fafafa">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(desc)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="open-vgpu by Nodus Compute">
 <meta property="og:title" content="${escapeHtml(title)}">
@@ -1862,9 +1872,9 @@ ${renderHeaderNav()}
       <span>·</span>
       <code>open-vgpu v0.4.0 · Apache-2.0</code>
     </div>
-    <h1>Migration Guides. <em>Zero downtime.</em></h1>
+    <h1>Zero-downtime migration guides</h1>
     <p class="lead">
-      Choose your current GPU stack for side-by-side diffs and 1-command canary rollbacks. Machine-readable playbooks live at <a href="/llms.txt" style="color:var(--purple);text-decoration:underline">/llms.txt</a> and <a href="/llms-full.txt" style="color:var(--purple);text-decoration:underline">/llms-full.txt</a>.
+      Choose your current GPU stack for side-by-side diffs and 1-command canary rollbacks. Machine-readable playbooks live at <a class="inline-link" href="/llms.txt">/llms.txt</a> and <a class="inline-link" href="/llms-full.txt">/llms-full.txt</a>.
     </p>
 
     <details class="prompt-drawer">
@@ -2055,11 +2065,13 @@ export function renderGuideDetailHTML(slug, nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fbfafa">
+<meta name="theme-color" content="#fafafa">
 <title>${escapeHtml(pageTitle)}</title>
 <meta name="description" content="${escapeHtml(guide.metaDescription)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="open-vgpu by Nodus Compute">
 <meta property="og:title" content="${escapeHtml(pageTitle)}">
@@ -2188,13 +2200,13 @@ sudo open-vgpu license activate --file /etc/nodus/enterprise-license.key --syste
     </article>
 
     <aside class="sidebar" aria-label="Guide navigation and agent resources">
-      <div class="side-card support">
-        <div class="side-title">★ Support Apache-2.0 Core</div>
-        <p style="margin:6px 0 10px;font-size:13px;color:var(--ink)">Star <strong>open-vgpu</strong> on GitHub to track releases, try the 60s free Colab GPU stress demo, or pick a 15-minute good first issue.</p>
+      <div class="side-card">
+        <div class="side-title">Open-Source Core</div>
+        <p style="margin:4px 0 10px;font-size:13px;color:var(--muted)">Star <strong>open-vgpu</strong> on GitHub, run the 60s Colab GPU demo, or pick a good first issue.</p>
         <div class="side-links">
-          <a style="color:var(--purple);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">★ Star nodus-compute/open-vgpu ↗</a>
-          <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">▶ Open Free Colab GPU Demo ↗</a>
-          <a href="https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue" target="_blank" rel="noreferrer">Pick a Good First Issue ↗</a>
+          <a style="color:var(--ink);font-weight:600" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">nodus-compute/open-vgpu ↗</a>
+          <a href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noreferrer">Open Colab GPU Demo ↗</a>
+          <a href="https://github.com/nodus-compute/open-vgpu/labels/good%20first%20issue" target="_blank" rel="noreferrer">Good First Issues ↗</a>
         </div>
       </div>
 
@@ -2238,7 +2250,7 @@ ${renderCopyScript(nonce)}
 
 export function renderGuideNotFoundHTML(slug, nonce = "") {
   const listHtml = GUIDES.map(
-    (g) => `<li><a href="/guides/${escapeHtml(g.slug)}" style="color:var(--purple);text-decoration:underline">${escapeHtml(g.title)}</a></li>`
+    (g) => `<li><a class="inline-link" href="/guides/${escapeHtml(g.slug)}">${escapeHtml(g.title)}</a></li>`
   ).join("\n");
 
   return `<!doctype html>
@@ -2248,18 +2260,19 @@ export function renderGuideNotFoundHTML(slug, nonce = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#fbfafa">
+<meta name="theme-color" content="#fafafa">
 <meta name="robots" content="noindex">
 <title>Guide Not Found · open-vgpu Migration Guides</title>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-sans.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/inter.woff2">
 <style>${renderSharedCss()}</style>
 </head>
 <body>
 ${renderHeaderNav()}
-<main id="main" class="container" style="padding:48px 0 64px">
+<main id="main" class="container" style="padding:48px 32px 64px">
   <div class="eyebrow"><code>HTTP 404</code> · <span>Guide not found</span></div>
   <h1>Migration guide "${escapeHtml(slug)}" was not found</h1>
-  <p class="lead" style="margin-bottom:24px">Choose one of our 8 verified migration playbooks below, or return to <a href="/guides" style="color:var(--purple);text-decoration:underline">/guides</a>.</p>
+  <p class="lead" style="margin-bottom:24px">Choose one of our 8 verified migration playbooks below, or return to <a class="inline-link" href="/guides">/guides</a>.</p>
   <ul style="line-height:2;padding-left:20px">${listHtml}</ul>
 </main>
 ${renderFooter()}

@@ -51,29 +51,33 @@ EXPECTED_GUIDE_SLUGS = (
 
 NODUS_LANDING_TOKENS = (
     "color-scheme: light",
-    "--ink: #211c29",
-    "--purple: #654a7d",
-    "--lav: #b9a0cf",
-    "--tint: #e8dbf0",
-    "--white: #fbfafa",
-    "--line: #dfdae2",
-    "--quiet: #625b69",
+    "--surface: #fafafa",
+    "--surface-lowest: #ffffff",
+    "--surface-low: #f4f4f5",
+    "--ink: #18181b",
+    "--muted: #52525b",
+    "--subtle: #71717a",
+    "--line: #e4e4e7",
     "/fonts/instrument-sans.woff2",
+    "/fonts/inter.woff2",
     "/fonts/jetbrains-mono.woff2",
     "/marks/nodus.svg",
 )
 
 NODUS_CONSOLE_TOKENS = (
+    "color-scheme: light",
     "--nd-bg-canvas: #ffffff",
     "--nd-bg-shell: #fafafa",
-    "--nd-border-default: #e5e7eb",
-    "--nd-text-primary: #111315",
-    "--nd-accent: #141517",
-    "--nd-action-primary: #141517",
+    "--nd-bg-subtle: #f4f4f5",
+    "--nd-border-default: #e4e4e7",
+    "--nd-text-primary: #18181b",
+    "--nd-text-secondary: #52525b",
+    "--nd-accent: #18181b",
+    "--nd-action-primary: #18181b",
     "--nd-action-primary-fg: #ffffff",
-    "--nd-action-primary-border: #141517",
-    "--nd-bg-canvas: #0f1012",
-    "--nd-action-primary: #f4f4f5",
+    "--nd-action-primary-border: #18181b",
+    "--vram-0: #27272a",
+    "--vram-track: #f4f4f5",
     "/fonts/inter.woff2",
     "/fonts/jetbrains-mono.woff2",
     "/marks/nodus.svg",
@@ -452,14 +456,17 @@ class TestAEOMigrationGuides(unittest.TestCase):
             self.assertIn(route, worker_src, f"worker.mjs missing route check {route}")
 
         landing_src = (ROOT / "web/vgpu-site/src/ui_landing.mjs").read_text(encoding="utf-8")
+        guides_src = (ROOT / "web/vgpu-site/src/ui_guides.mjs").read_text(encoding="utf-8")
         fleet_src = (ROOT / "web/vgpu-site/src/ui_fleet.mjs").read_text(encoding="utf-8")
         for token in NODUS_LANDING_TOKENS:
             self.assertIn(token, landing_src, f"ui_landing.mjs missing Nodus landing token {token!r}")
             self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus landing token {token!r}")
         for token in NODUS_CONSOLE_TOKENS:
             self.assertIn(token, fleet_src, f"ui_fleet.mjs missing Nodus console token {token!r}")
-        self.assertNotIn('content="dark"', landing_src)
-        self.assertNotIn('content="dark"', fleet_src)
+        for pure_light_src in (landing_src, guides_src, fleet_src):
+            self.assertNotIn('content="dark"', pure_light_src)
+            self.assertNotIn('data-theme="dark"', pure_light_src)
+            self.assertNotIn("prefers-color-scheme: dark", pure_light_src)
         self.assertGreaterEqual(
             landing_src.count('href="/guides">Migration Guides</a>'),
             2,

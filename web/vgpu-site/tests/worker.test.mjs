@@ -138,7 +138,9 @@ test("2. GET / renders landing portal with self-contained CSP, no-referrer, slic
   assert.match(csp, /frame-ancestors 'none'/);
 
   const html = await res.text();
+  assert.match(html, /Exact fractional NVIDIA GPUs without OOMs or driver forks/);
   assert.match(html, /Run several AI jobs on one NVIDIA GPU/);
+  assert.doesNotMatch(html, /prefers-color-scheme:\s*dark/i);
   assert.match(html, /vLLM Qwen3-32B/);
   assert.match(html, /GRPO RL Rollout/);
   assert.match(html, /Whisper-v3 Voice/);
@@ -159,7 +161,7 @@ test("2. GET / renders landing portal with self-contained CSP, no-referrer, slic
 });
 
 // 3. GET /fleet Live Console & Demo Cluster Mode
-test("3. GET /fleet renders fleet console with Demo Cluster, 5-metric strip, no-store, and no-referrer", async () => {
+test("3. GET /fleet renders pure-light fleet console with Sample Fleet, 4 airy KPI cards, no-store, and no-referrer", async () => {
   const { env } = createTestEnv();
   const res = await callWorker(env, "/fleet");
   assert.equal(res.status, 200);
@@ -170,13 +172,14 @@ test("3. GET /fleet renders fleet console with Demo Cluster, 5-metric strip, no-
   const html = await res.text();
   assert.match(html, /Sample Preview · 3 Nodes · 8 GPUs/);
   assert.match(html, /Create Live Fleet/);
+  assert.match(html, /VRAM Packed/);
   assert.match(html, /Physical GPUs/);
-  assert.match(html, /Active Fractional Slices/);
-  assert.match(html, /Packing Density/);
-  assert.match(html, /Est\. Savings/);
-  assert.match(html, /Stranded Allocatable VRAM/);
+  assert.match(html, /Active Slices/);
+  assert.match(html, /Nodes/);
   assert.match(html, /\+ New Slice on GPU/);
   assert.match(html, /open-vgpu link/);
+  assert.doesNotMatch(html, /data-theme="dark"/);
+  assert.doesNotMatch(html, /prefers-color-scheme:\s*dark/i);
 });
 
 // 4. GET /telemetry Privacy & Opt-Out Docs
@@ -1217,18 +1220,20 @@ test("24. Client scripts on GET / and GET /fleet execute interactively without r
   assert.equal(fleetDom.byIdMap.get("m-gpus").textContent, "8");
   assert.equal(fleetDom.byIdMap.get("m-slices").textContent, "23");
   assert.equal(fleetDom.byIdMap.get("m-density").textContent, "3.83×");
-  assert.equal(fleetDom.byIdMap.get("fabric-advisor").hidden, false);
+  assert.equal(fleetDom.byIdMap.get("ticks-vram").children.length, 13);
 
-  // Verify SkyPilot-inspired GPU Pool strip (H100, A100, RTX 4090) and expandable operational GPU table
+  // Verify GPU Pool strip (H100, A100, RTX 4090) and Direction B expandable per-slice child rows
   assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children.length, 3);
   assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[0].children[0].textContent, "H100 80GB");
   assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[1].children[0].textContent, "A100 80GB");
   assert.equal(fleetDom.byIdMap.get("gpu-pool-strip").children[2].children[0].textContent, "RTX 4090");
-  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 9); // 8 GPU rows + 1 default expanded detail row
-  fleetDom.byIdMap.get("gpus-tbody").children[0].click(); // collapse node-hopper-01:0
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 13); // 8 GPU rows + 5 nested slice rows on node-hopper-01::0
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children[1].className, "slice-child-row");
+  fleetDom.byIdMap.get("gpus-tbody").children[0].click(); // collapse node-hopper-01::0
   assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 8);
-  fleetDom.byIdMap.get("gpus-tbody").children[1].click(); // expand node-hopper-01:1
-  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 9);
+  fleetDom.byIdMap.get("gpus-tbody").children[1].click(); // expand node-hopper-01::1 (4 nested slice rows)
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children.length, 12);
+  assert.equal(fleetDom.byIdMap.get("gpus-tbody").children[2].className, "slice-child-row");
 
   // Verify accessible tab switching between GPUs & Nodes, Workloads & Slices, and Silicon Cards
   fleetDom.byIdMap.get("tab-workloads").click();
@@ -2023,18 +2028,21 @@ test("40. Worker serves canonical nodus-compute-hub SVG mark, WOFF2 variable fon
   const missingFont = await callWorker(env, "/fonts/nonexistent.woff2");
   assert.equal(missingFont.status, 404);
 
-  // Verify canonical nodus-landing & nodus-console shell structures on /, /guides, /fleet, and /telemetry
+  // Verify pure-light Direction A shell structures on /, /guides, /fleet, and /telemetry
   const landing = await (await callWorker(env, "/")).text();
-  assert.match(landing, /--purple:\s*#654a7d/);
+  assert.match(landing, /--surface:\s*#fafafa/);
+  assert.match(landing, /--ink:\s*#18181b/);
   assert.match(landing, /\/fonts\/instrument-sans\.woff2/);
   assert.match(landing, /\/marks\/nodus\.svg/);
+  assert.doesNotMatch(landing, /prefers-color-scheme:\s*dark/i);
 
   const fleet = await (await callWorker(env, "/fleet")).text();
   assert.match(fleet, /id="nd-app-shell"/);
   assert.match(fleet, /id="nd-sidebar"/);
-  assert.match(fleet, /id="theme-toggle-btn"/);
-  assert.match(fleet, /--nd-action-primary:\s*#141517/);
+  assert.match(fleet, /--nd-action-primary:\s*#18181b/);
   assert.match(fleet, /\/fonts\/inter\.woff2/);
+  assert.doesNotMatch(fleet, /data-theme="dark"/);
+  assert.doesNotMatch(fleet, /id="theme-toggle-btn"/);
 });
 
 // 41. Legacy Pre-v2 Production SQLite Schema Auto-Migration & Operator Key Backfill
