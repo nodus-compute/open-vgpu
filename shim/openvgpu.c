@@ -206,8 +206,21 @@ static inline void sub_u64_atomic_clamp(uint64_t *target, uint64_t n) {
     }
 }
 
-struct shslot { int pid, pad; uint64_t used[MAXDEV]; };
-struct shreg { uint32_t magic, nslot; uint64_t limit; struct shslot s[NSLOT]; };
+struct shslot {
+    int pid;
+    int pad; /* per-slot OOM denial count, saturated at INT32_MAX */
+    uint64_t used[MAXDEV];
+};
+_Static_assert(sizeof(struct shslot) == 136, "shslot ABI size");
+_Static_assert(__builtin_offsetof(struct shslot, pad) == 4, "shslot pad offset");
+
+struct shreg {
+    uint32_t magic, nslot;
+    uint64_t limit; /* cumulative slice OOM denial count at byte offset 8 */
+    struct shslot s[NSLOT];
+};
+_Static_assert(sizeof(struct shreg) == 17424, "shreg ABI size");
+_Static_assert(__builtin_offsetof(struct shreg, limit) == 8, "shreg limit offset");
 #define SHMAGIC 0x6f766770u
 static struct shreg *shr;
 static int shr_fd = -1, shr_me = -1, shr_required = 0;
@@ -731,6 +744,37 @@ static void shared_open(const char *path) {
     shr_fd = fd;
 }
 
+/* Lock hierarchy matches atfork_prepare: shr_mu (+ flock) -> mu -> sm_mu.
+ * Callers of sh_lock, vused, and take_room never hold mu or sm_mu.
+ */
+static int sh_lock(void) {
+    pthread_mutex_lock(&shr_mu);
+    for (;;) {
+        if (flock(shr_fd, LOCK_EX) == 0) return 1;
+        if (errno != EINTR) {
+            pthread_mutex_unlock(&shr_mu);
+            return 0;
+        }
+    }
+}
+
+static void sh_unlock(void) {
+    (void)flock(shr_fd, LOCK_UN);
+    pthread_mutex_unlock(&shr_mu);
+}
+
+static void record_shared_oom_locked(int me) {
+    (void)__atomic_add_fetch(&shr->limit, 1, __ATOMIC_RELAXED);
+    if (me >= 0 && me < NSLOT) {
+        int cur_pad = __atomic_load_n(&shr->s[me].pad, __ATOMIC_RELAXED);
+        if (cur_pad < 0) {
+            __atomic_store_n(&shr->s[me].pad, 1, __ATOMIC_RELEASE);
+        } else if (cur_pad < INT32_MAX) {
+            __atomic_store_n(&shr->s[me].pad, cur_pad + 1, __ATOMIC_RELEASE);
+        }
+    }
+}
+
 static int my_slot(void) {
     int me = getpid();
     int cur_slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
@@ -741,6 +785,7 @@ static int my_slot(void) {
     for (int i = 0; i < NSLOT && slot < 0; i++)
         if (!alive(LOAD(shr->s[i].pid))) slot = i;
     if (slot >= 0) {
+        __atomic_store_n(&shr->s[slot].pad, 0, __ATOMIC_RELEASE);
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, me, __ATOMIC_RELEASE);
     }
@@ -759,6 +804,7 @@ static uint64_t shared_sum(int dev, int reap) {
         if (pid != me && !alive(pid)) {
             if (reap) {
                 for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&slot->used[d], 0, __ATOMIC_RELEASE);
+                __atomic_store_n(&slot->pad, 0, __ATOMIC_RELEASE);
                 __atomic_store_n(&slot->pid, 0, __ATOMIC_RELEASE);
             }
             continue;
@@ -775,7 +821,15 @@ static void init(void);
 static uint64_t vused(int dev) {
     if (dev < 0 || dev >= MAXDEV) dev = 0;
     if (shr_required && !shr) return UINT64_MAX;
-    return add_u64_sat(reserve_b, shr ? shared_sum(dev, 0) : LOAD(used_b[dev]));
+    if (!shr) return add_u64_sat(reserve_b, LOAD(used_b[dev]));
+    uint64_t used = 0;
+    if (sh_lock()) {
+        used = shared_sum(dev, 1);
+        sh_unlock();
+    } else {
+        used = shared_sum(dev, 0);
+    }
+    return add_u64_sat(reserve_b, used);
 }
 
 static int take_room(int dev, uint64_t n, const char *what) {
@@ -791,9 +845,8 @@ static int take_room(int dev, uint64_t n, const char *what) {
     }
     int ok = 1;
     if (shr) {
-        pthread_mutex_lock(&shr_mu);
-        if (flock(shr_fd, LOCK_EX) != 0) {
-            pthread_mutex_unlock(&shr_mu);
+        if (!sh_lock()) {
+            (void)__atomic_add_fetch(&shr->limit, 1, __ATOMIC_RELAXED);
             return 0;
         }
         int me = my_slot();
@@ -812,8 +865,8 @@ static int take_room(int dev, uint64_t n, const char *what) {
                 __atomic_fetch_add(&shr->s[me].used[dev], n, __ATOMIC_ACQ_REL);
             }
         }
-        flock(shr_fd, LOCK_UN);
-        pthread_mutex_unlock(&shr_mu);
+        if (!ok) record_shared_oom_locked(me);
+        sh_unlock();
     } else {
         uint64_t cur = LOAD(used_b[dev]);
         for (;;) {
@@ -2977,10 +3030,12 @@ __attribute__((constructor(101))) static void vgpu_start(void) {
     init();
 }
 
+/* Preserve shr->limit across clean process exit so slice-wide OOM denial totals persist. */
 __attribute__((destructor)) static void vgpu_stop(void) {
     int slot = __atomic_load_n(&shr_me, __ATOMIC_ACQUIRE);
     if (shr && slot >= 0 && LOAD(shr->s[slot].pid) == getpid()) {
         for (int d = 0; d < MAXDEV; d++) __atomic_store_n(&shr->s[slot].used[d], 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&shr->s[slot].pad, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&shr->s[slot].pid, 0, __ATOMIC_RELEASE);
     }
 }

@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +27,20 @@ typedef void *CUpool;
 typedef void *CUarr;
 typedef void *CUgraph;
 typedef void *CUgraphNode;
+typedef int nvmlReturn_t;
+typedef void *nvmlDevice_t;
+typedef struct {
+    unsigned long long total;
+    unsigned long long free;
+    unsigned long long used;
+} nvmlMemory_t;
+typedef struct {
+    unsigned int version;
+    unsigned long long total;
+    unsigned long long reserved;
+    unsigned long long free;
+    unsigned long long used;
+} nvmlMemory_v2_t;
 
 typedef struct CUipcMemHandle_st {
     char reserved[64];
@@ -122,6 +137,8 @@ struct shslot_mirror {
     int pad;
     uint64_t used[MAXDEV];
 };
+_Static_assert(sizeof(struct shslot_mirror) == 136, "shslot_mirror ABI size");
+_Static_assert(__builtin_offsetof(struct shslot_mirror, pad) == 4, "shslot_mirror pad offset");
 
 struct shreg_mirror {
     uint32_t magic;
@@ -129,6 +146,8 @@ struct shreg_mirror {
     uint64_t limit;
     struct shslot_mirror s[NSLOT];
 };
+_Static_assert(sizeof(struct shreg_mirror) == 17424, "shreg_mirror ABI size");
+_Static_assert(__builtin_offsetof(struct shreg_mirror, limit) == 8, "shreg_mirror limit offset");
 
 typedef int (*bind_real_fn_t)(const char *, void *);
 typedef int (*shared_mapped_fn_t)(void);
@@ -172,6 +191,8 @@ typedef CUresult (*meminfo_fn_t)(size_t *, size_t *);
 typedef CUresult (*totmem_v1_fn_t)(unsigned int *, CUdevice);
 typedef CUresult (*getproc_fn_t)(const char *, void **, int, cuuint64_t);
 typedef CUresult (*getproc2_fn_t)(const char *, void **, int, cuuint64_t, void *);
+typedef nvmlReturn_t (*nvml_mem_fn_t)(nvmlDevice_t, nvmlMemory_t *);
+typedef nvmlReturn_t (*nvml_mem2_fn_t)(nvmlDevice_t, nvmlMemory_v2_t *);
 
 struct shim_api {
     void *handle;
@@ -221,6 +242,8 @@ struct shim_api {
     totmem_v1_fn_t dev_total_mem_v1;
     getproc_fn_t get_proc_address;
     getproc2_fn_t get_proc_address_v2;
+    nvml_mem_fn_t nvml_mem_get_info;
+    nvml_mem2_fn_t nvml_mem_get_info_v2;
 };
 
 struct kv {
@@ -247,9 +270,10 @@ static int g_fake_import_loc_type = 1;
 static int g_fake_import_loc_id = 0;
 static size_t g_fake_ipc_range_size = 16 * MIB;
 static size_t g_fake_ipc_close_calls = 0;
+static CUdevice g_fake_cur_dev = 0;
 
 static CUresult fake_cuCtxGetDevice(CUdevice *d) {
-    if (d) *d = 0;
+    if (d) *d = g_fake_cur_dev;
     return CUDA_SUCCESS;
 }
 
@@ -572,6 +596,32 @@ static CUresult fake_cuGetProcAddress_v2(const char *sym, void **pfn, int ver, c
     return fake_cuGetProcAddress(sym, pfn, ver, flags);
 }
 
+static nvmlReturn_t fake_nvmlDeviceGetIndex(nvmlDevice_t d, unsigned int *idx) {
+    if (idx) *idx = (unsigned int)(uintptr_t)d;
+    return 0;
+}
+
+static nvmlReturn_t fake_nvmlDeviceGetMemoryInfo(nvmlDevice_t d, nvmlMemory_t *m) {
+    (void)d;
+    if (m) {
+        m->total = 80ULL << 30;
+        m->free = 64ULL << 30;
+        m->used = 16ULL << 30;
+    }
+    return 0;
+}
+
+static nvmlReturn_t fake_nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t d, nvmlMemory_v2_t *m) {
+    (void)d;
+    if (m) {
+        m->total = 80ULL << 30;
+        m->reserved = 2ULL << 30;
+        m->free = 64ULL << 30;
+        m->used = 14ULL << 30;
+    }
+    return 0;
+}
+
 static void clear_vgpu_env(void) {
     unsetenv("VGPU_MEM_LIMIT_MB");
     unsetenv("VGPU_MEM_LIMIT");
@@ -662,7 +712,10 @@ static int init_shim_api(struct shim_api *api) {
         load_sym(api->handle, "cuMemGetInfo_v2", &api->mem_get_info, sizeof api->mem_get_info) != 0 ||
         load_sym(api->handle, "cuDeviceTotalMem", &api->dev_total_mem_v1, sizeof api->dev_total_mem_v1) != 0 ||
         load_sym(api->handle, "cuGetProcAddress", &api->get_proc_address, sizeof api->get_proc_address) != 0 ||
-        load_sym(api->handle, "cuGetProcAddress_v2", &api->get_proc_address_v2, sizeof api->get_proc_address_v2) != 0) {
+        load_sym(api->handle, "cuGetProcAddress_v2", &api->get_proc_address_v2, sizeof api->get_proc_address_v2) != 0 ||
+        load_sym(api->handle, "nvmlDeviceGetMemoryInfo", &api->nvml_mem_get_info, sizeof api->nvml_mem_get_info) != 0 ||
+        load_sym(api->handle, "nvmlDeviceGetMemoryInfo_v2", &api->nvml_mem_get_info_v2,
+                 sizeof api->nvml_mem_get_info_v2) != 0) {
         return -1;
     }
 
@@ -717,6 +770,9 @@ static int init_shim_api(struct shim_api *api) {
     BIND_FAKE(api, "cuDeviceTotalMem", fake_cuDeviceTotalMem);
     BIND_FAKE(api, "cuGetProcAddress", fake_cuGetProcAddress);
     BIND_FAKE(api, "cuGetProcAddress_v2", fake_cuGetProcAddress_v2);
+    BIND_FAKE(api, "nvmlDeviceGetIndex", fake_nvmlDeviceGetIndex);
+    BIND_FAKE(api, "nvmlDeviceGetMemoryInfo", fake_nvmlDeviceGetMemoryInfo);
+    BIND_FAKE(api, "nvmlDeviceGetMemoryInfo_v2", fake_nvmlDeviceGetMemoryInfo_v2);
     return 0;
 }
 
@@ -1309,6 +1365,537 @@ static int case_formats_locations_green_ctx_slab_and_fork(const struct shim_api 
     return 0;
 }
 
+/* 13. OOM denial counters at shreg offset 8 and shslot.pad across threads, processes, and vgpu_stop. */
+struct oom_mt_arg {
+    const struct shim_api *api;
+    int denials_per_thread;
+    int failed;
+};
+
+static void *oom_mt_worker(void *p) {
+    struct oom_mt_arg *arg = (struct oom_mt_arg *)p;
+    CUdeviceptr ok_ptr = 0;
+    if (arg->api->mem_alloc(&ok_ptr, 1 * MIB) != CUDA_SUCCESS) {
+        arg->failed = 1;
+        return NULL;
+    }
+    if (arg->api->mem_free(ok_ptr) != CUDA_SUCCESS) {
+        arg->failed = 1;
+        return NULL;
+    }
+    for (int i = 0; i < arg->denials_per_thread; i++) {
+        CUdeviceptr denied = 0;
+        if (arg->api->mem_alloc(&denied, 80 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) {
+            arg->failed = 1;
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+static int find_pid_slot(const struct shreg_mirror *reg, int target_pid) {
+    for (int i = 0; i < NSLOT; i++) {
+        if (__atomic_load_n(&reg->s[i].pid, __ATOMIC_ACQUIRE) == target_pid) return i;
+    }
+    return -1;
+}
+
+static int read_raw_offset8_u64(const char *shm_path, uint64_t *out) {
+    int fd = open(shm_path, O_RDONLY);
+    if (fd < 0) return -1;
+    uint64_t val = 0;
+    ssize_t nr = pread(fd, &val, sizeof val, 8);
+    close(fd);
+    if (nr != (ssize_t)sizeof val) return -1;
+    *out = val;
+    return 0;
+}
+
+static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
+    if (sizeof(struct shreg_mirror) != 17424 || sizeof(struct shslot_mirror) != 136) {
+        fprintf(stderr, "  unexpected shreg_mirror/shslot_mirror ABI size\n");
+        return 1;
+    }
+
+    char shm_path[PATH_MAX];
+    snprintf(shm_path, sizeof shm_path, "%s/oom_denial_counters.shm", tmpdir);
+    unlink(shm_path);
+
+    enum { NPROC = 4, NTHREADS = 4, DENIALS_EACH = 25 };
+    int rdy_pipe[2] = {-1, -1}, go_pipe[2] = {-1, -1};
+    if (pipe(rdy_pipe) != 0 || pipe(go_pipe) != 0) return 1;
+
+    pid_t pids[NPROC];
+    fflush(stdout);
+    fflush(stderr);
+    for (int p = 0; p < NPROC; p++) {
+        pid_t pid = fork();
+        if (pid < 0) return 1;
+        if (pid == 0) {
+            alarm(15);
+            if (p == 0) {
+                close(rdy_pipe[0]);
+                close(go_pipe[1]);
+            } else {
+                close(rdy_pipe[0]);
+                close(rdy_pipe[1]);
+                close(go_pipe[0]);
+                close(go_pipe[1]);
+            }
+            clear_vgpu_env();
+            if (setenv("VGPU_MEM_LIMIT_MB", "64", 1) != 0 ||
+                setenv("VGPU_SHARED", shm_path, 1) != 0) {
+                _exit(2);
+            }
+            struct shim_api api;
+            if (init_shim_api(&api) != 0 || api.shared_mapped() != 1) _exit(2);
+
+            CUdeviceptr held = 0;
+            if (p == 0 && api.mem_alloc(&held, 4 * MIB) != CUDA_SUCCESS) _exit(1);
+
+            pthread_t th[NTHREADS];
+            struct oom_mt_arg args[NTHREADS];
+            for (int t = 0; t < NTHREADS; t++) {
+                args[t] = (struct oom_mt_arg){&api, DENIALS_EACH, 0};
+                if (pthread_create(&th[t], NULL, oom_mt_worker, &args[t]) != 0) _exit(2);
+            }
+            int bad = 0;
+            for (int t = 0; t < NTHREADS; t++) {
+                pthread_join(th[t], NULL);
+                if (args[t].failed) bad = 1;
+            }
+            if (bad) _exit(1);
+
+            if (p == 0) {
+                char tok = 'R';
+                if (write(rdy_pipe[1], &tok, 1) != 1) _exit(1);
+                if (read(go_pipe[0], &tok, 1) != 1) _exit(1);
+                /* Two extra denials verify INT32_MAX per-slot saturation without signed overflow. */
+                CUdeviceptr over = 0;
+                if (api.mem_alloc(&over, 80 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) _exit(1);
+                if (api.mem_alloc(&over, 80 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) _exit(1);
+                tok = 'S';
+                if (write(rdy_pipe[1], &tok, 1) != 1) _exit(1);
+                if (read(go_pipe[0], &tok, 1) != 1) _exit(1);
+                close(rdy_pipe[1]);
+                close(go_pipe[0]);
+            }
+            /* Standard exit(0) runs libopenvgpu.so destructor vgpu_stop. */
+            exit(0);
+        }
+        pids[p] = pid;
+    }
+
+    close(rdy_pipe[1]);
+    close(go_pipe[0]);
+
+    char sig_ch = 0;
+    if (read(rdy_pipe[0], &sig_ch, 1) != 1 || sig_ch != 'R') {
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+
+    struct stat st;
+    if (stat(shm_path, &st) != 0 || st.st_size != 17424) {
+        fprintf(stderr, "  expected shared.shm size 17424, got %lld\n", (long long)st.st_size);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+
+    int shm_fd = open(shm_path, O_RDWR);
+    if (shm_fd < 0) {
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+    struct shreg_mirror *reg = mmap(NULL, sizeof *reg, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    close(shm_fd);
+    if (reg == MAP_FAILED || reg->magic != SHMAGIC) {
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+
+    int p0_slot = find_pid_slot(reg, (int)pids[0]);
+    if (p0_slot < 0 ||
+        __atomic_load_n(&reg->s[p0_slot].used[0], __ATOMIC_ACQUIRE) != 4 * MIB ||
+        __atomic_load_n(&reg->s[p0_slot].pad, __ATOMIC_ACQUIRE) != NTHREADS * DENIALS_EACH) {
+        fprintf(stderr, "  live slot0 mismatch: slot=%d pad=%d\n",
+                p0_slot, p0_slot >= 0 ? reg->s[p0_slot].pad : -1);
+        munmap(reg, sizeof *reg);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+
+    /* Seed INT32_MAX - 1 to verify per-slot counter saturates cleanly at INT32_MAX. */
+    __atomic_store_n(&reg->s[p0_slot].pad, INT32_MAX - 1, __ATOMIC_RELEASE);
+    char go_ch = 'G';
+    if (write(go_pipe[1], &go_ch, 1) != 1 ||
+        read(rdy_pipe[0], &sig_ch, 1) != 1 || sig_ch != 'S') {
+        munmap(reg, sizeof *reg);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+    int sat_pad = __atomic_load_n(&reg->s[p0_slot].pad, __ATOMIC_ACQUIRE);
+    if (sat_pad != INT32_MAX) {
+        fprintf(stderr, "  expected saturated pad INT32_MAX, got %d\n", sat_pad);
+        munmap(reg, sizeof *reg);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+    if (write(go_pipe[1], &go_ch, 1) != 1) {
+        munmap(reg, sizeof *reg);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
+    close(rdy_pipe[0]);
+    close(go_pipe[1]);
+
+    for (int p = 0; p < NPROC; p++) {
+        int status = 0;
+        while (waitpid(pids[p], &status, 0) < 0) {
+            if (errno != EINTR) {
+                munmap(reg, sizeof *reg);
+                return 1;
+            }
+        }
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            munmap(reg, sizeof *reg);
+            return 1;
+        }
+    }
+
+    /* Verify vgpu_stop cleared every slot while preserving cumulative OOM denials at offset 8. */
+    for (int i = 0; i < NSLOT; i++) {
+        if (__atomic_load_n(&reg->s[i].pid, __ATOMIC_ACQUIRE) != 0 ||
+            __atomic_load_n(&reg->s[i].pad, __ATOMIC_ACQUIRE) != 0 ||
+            __atomic_load_n(&reg->s[i].used[0], __ATOMIC_ACQUIRE) != 0) {
+            fprintf(stderr, "  slot %d not cleaned by vgpu_stop (pid=%d pad=%d)\n",
+                    i, reg->s[i].pid, reg->s[i].pad);
+            munmap(reg, sizeof *reg);
+            return 1;
+        }
+    }
+
+    uint64_t expected_total = (uint64_t)(NPROC * NTHREADS * DENIALS_EACH + 2);
+    uint64_t mmap_cnt = __atomic_load_n(&reg->limit, __ATOMIC_ACQUIRE);
+    uint64_t raw_cnt = 0;
+    if (read_raw_offset8_u64(shm_path, &raw_cnt) != 0 ||
+        mmap_cnt != expected_total || raw_cnt != expected_total) {
+        fprintf(stderr, "  offset-8 OOM counter mismatch after vgpu_stop: mmap=%llu raw=%llu expected=%llu\n",
+                (unsigned long long)mmap_cnt, (unsigned long long)raw_cnt,
+                (unsigned long long)expected_total);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    /* Verify per-device limit denials (CUDA_DEVICE_MEMORY_LIMIT_1) also increment offset 8 and persist. */
+    pid_t dev_pid = fork();
+    if (dev_pid < 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (dev_pid == 0) {
+        alarm(15);
+        clear_vgpu_env();
+        if (setenv("CUDA_DEVICE_MEMORY_LIMIT_1", "32m", 1) != 0 ||
+            setenv("VGPU_SHARED", shm_path, 1) != 0) {
+            _exit(2);
+        }
+        g_fake_cur_dev = 1;
+        struct shim_api api;
+        if (init_shim_api(&api) != 0 || api.shared_mapped() != 1) _exit(2);
+
+        CUdeviceptr p_ok = 0, p_bad = 0;
+        if (api.mem_alloc(&p_ok, 16 * MIB) != CUDA_SUCCESS) _exit(1);
+        if (api.mem_alloc(&p_bad, 24 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) _exit(1);
+
+        int prop_dev1[6] = {1, 0, 1, 1, 0, 0};
+        CUmemHandle h_bad = 0;
+        if (api.mem_create(&h_bad, 20 * MIB, prop_dev1, 0) != CUDA_ERROR_OUT_OF_MEMORY) _exit(1);
+
+        CUDA_MEM_ALLOC_NODE_PARAMS gp;
+        memset(&gp, 0, sizeof gp);
+        gp.poolProps.allocType = 1;
+        gp.poolProps.locType = 1;
+        gp.poolProps.locId = 1;
+        gp.bytesize = 24 * MIB;
+        CUgraphNode gn = NULL;
+        if (api.graph_add_alloc_node(&gn, (CUgraph)(uintptr_t)0xb001ULL, NULL, 0, &gp) !=
+            CUDA_ERROR_OUT_OF_MEMORY) {
+            _exit(1);
+        }
+
+        int my_idx = find_pid_slot(reg, (int)getpid());
+        if (my_idx < 0 || __atomic_load_n(&reg->s[my_idx].pad, __ATOMIC_ACQUIRE) != 3) _exit(1);
+        exit(0);
+    }
+
+    int dev_st = 0;
+    while (waitpid(dev_pid, &dev_st, 0) < 0) {
+        if (errno != EINTR) {
+            munmap(reg, sizeof *reg);
+            return 1;
+        }
+    }
+    if (!WIFEXITED(dev_st) || WEXITSTATUS(dev_st) != 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    expected_total += 3;
+    mmap_cnt = __atomic_load_n(&reg->limit, __ATOMIC_ACQUIRE);
+    if (read_raw_offset8_u64(shm_path, &raw_cnt) != 0 ||
+        mmap_cnt != expected_total || raw_cnt != expected_total) {
+        fprintf(stderr, "  per-device OOM counter mismatch: mmap=%llu raw=%llu expected=%llu\n",
+                (unsigned long long)mmap_cnt, (unsigned long long)raw_cnt,
+                (unsigned long long)expected_total);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    munmap(reg, sizeof *reg);
+    unlink(shm_path);
+    return 0;
+}
+
+/* 14. Dead-PID reaping immediately on read (cuMemGetInfo_v2 & NVML) with concurrent lock-order stress. */
+struct reap_stress_ctx {
+    const struct shim_api *api;
+    struct shreg_mirror *reg;
+    int dead_pid;
+    int failed;
+};
+
+static void *reap_query_worker(void *p) {
+    struct reap_stress_ctx *sc = (struct reap_stress_ctx *)p;
+    for (int i = 0; i < 300; i++) {
+        size_t fre = 0, tot = 0;
+        if (sc->api->mem_get_info(&fre, &tot) != CUDA_SUCCESS || tot != 64 * MIB) {
+            sc->failed = 1;
+            return NULL;
+        }
+        nvmlMemory_v2_t nm;
+        memset(&nm, 0, sizeof nm);
+        if (sc->api->nvml_mem_get_info_v2((nvmlDevice_t)(uintptr_t)0, &nm) != 0 || nm.total != 64 * MIB) {
+            sc->failed = 1;
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+static void *reap_alloc_worker(void *p) {
+    struct reap_stress_ctx *sc = (struct reap_stress_ctx *)p;
+    for (int i = 0; i < 300; i++) {
+        CUdeviceptr ptr = 0;
+        if (sc->api->mem_alloc(&ptr, 256 * 1024) == CUDA_SUCCESS) {
+            if (sc->api->mem_free(ptr) != CUDA_SUCCESS) {
+                sc->failed = 1;
+                return NULL;
+            }
+        }
+        CUdeviceptr denied = 0;
+        if (sc->api->mem_alloc(&denied, 96 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) {
+            sc->failed = 1;
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+static void *reap_inject_dead_worker(void *p) {
+    struct reap_stress_ctx *sc = (struct reap_stress_ctx *)p;
+    for (int i = 0; i < 200; i++) {
+        int idx = NSLOT - 1 - (i & 1);
+        int zero = 0;
+        if (__atomic_compare_exchange_n(&sc->reg->s[idx].pid, &zero, sc->dead_pid, 0,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            __atomic_store_n(&sc->reg->s[idx].used[0], 12 * MIB, __ATOMIC_RELEASE);
+        }
+    }
+    return NULL;
+}
+
+static pid_t spawn_sigkill_victim(const struct shim_api *api, size_t alloc_bytes) {
+    int pfd[2] = {-1, -1};
+    if (pipe(pfd) != 0) return -1;
+    fflush(stdout);
+    fflush(stderr);
+    pid_t vpid = fork();
+    if (vpid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (vpid == 0) {
+        close(pfd[0]);
+        CUdeviceptr vp = 0;
+        if (api->mem_alloc(&vp, alloc_bytes) != CUDA_SUCCESS) _exit(1);
+        char c = 'A';
+        if (write(pfd[1], &c, 1) != 1) _exit(1);
+        close(pfd[1]);
+        for (;;) pause();
+    }
+    close(pfd[1]);
+    char ready = 0;
+    ssize_t nr = read(pfd[0], &ready, 1);
+    close(pfd[0]);
+    if (nr != 1 || ready != 'A') {
+        kill(vpid, SIGKILL);
+        int st = 0;
+        (void)waitpid(vpid, &st, 0);
+        return -1;
+    }
+    return vpid;
+}
+
+static int kill_and_reap_os_pid(pid_t vpid) {
+    if (kill(vpid, SIGKILL) != 0) return -1;
+    int st = 0;
+    while (waitpid(vpid, &st, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return (WIFSIGNALED(st) && WTERMSIG(st) == SIGKILL) ? 0 : -1;
+}
+
+static int case_dead_pid_reaped_on_read_and_mt_stress(const struct shim_api *api, void *ctx) {
+    const char *shm_path = (const char *)ctx;
+    if (api->shared_mapped() != 1) return 1;
+
+    int fd = open(shm_path, O_RDWR);
+    if (fd < 0) return 1;
+    struct shreg_mirror *reg = mmap(NULL, sizeof *reg, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (reg == MAP_FAILED || reg->magic != SHMAGIC) return 1;
+
+    CUdeviceptr obs_ptr = 0;
+    if (api->mem_alloc(&obs_ptr, 8 * MIB) != CUDA_SUCCESS) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (!assert_free_mb(api, 56 * MIB, "observer_initial_8mb")) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    /* 14a. SIGKILL victim holding 40 MiB must be reaped immediately on cuMemGetInfo_v2 without take_room. */
+    pid_t v1 = spawn_sigkill_victim(api, 40 * MIB);
+    if (v1 <= 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (!assert_free_mb(api, 16 * MIB, "while_victim1_alive")) {
+        (void)kill_and_reap_os_pid(v1);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    int v1_slot = find_pid_slot(reg, (int)v1);
+    if (v1_slot < 0 || __atomic_load_n(&reg->s[v1_slot].used[0], __ATOMIC_ACQUIRE) != 40 * MIB) {
+        (void)kill_and_reap_os_pid(v1);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (kill_and_reap_os_pid(v1) != 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    /* Confirm SIGKILL skipped vgpu_stop so dead bytes are still present in shared.shm prior to read. */
+    if (__atomic_load_n(&reg->s[v1_slot].pid, __ATOMIC_ACQUIRE) != (int)v1 ||
+        __atomic_load_n(&reg->s[v1_slot].used[0], __ATOMIC_ACQUIRE) != 40 * MIB) {
+        fprintf(stderr, "  expected SIGKILL victim1 slot to remain dirty before read query\n");
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (!assert_free_mb(api, 56 * MIB, "after_victim1_sigkill_cumemgetinfo_reap")) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (__atomic_load_n(&reg->s[v1_slot].pid, __ATOMIC_ACQUIRE) != 0 ||
+        __atomic_load_n(&reg->s[v1_slot].pad, __ATOMIC_ACQUIRE) != 0 ||
+        __atomic_load_n(&reg->s[v1_slot].used[0], __ATOMIC_ACQUIRE) != 0) {
+        fprintf(stderr, "  cuMemGetInfo_v2 did not clear dead victim1 slot in shared.shm\n");
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    /* 14b. SIGKILL victim holding 32 MiB must also be reaped immediately by nvmlDeviceGetMemoryInfo. */
+    pid_t v2 = spawn_sigkill_victim(api, 32 * MIB);
+    if (v2 <= 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    nvmlMemory_t nm1;
+    memset(&nm1, 0, sizeof nm1);
+    if (api->nvml_mem_get_info((nvmlDevice_t)(uintptr_t)0, &nm1) != 0 ||
+        nm1.total != 64 * MIB || nm1.used != 40 * MIB || nm1.free != 24 * MIB) {
+        (void)kill_and_reap_os_pid(v2);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    int v2_slot = find_pid_slot(reg, (int)v2);
+    if (v2_slot < 0 || kill_and_reap_os_pid(v2) != 0) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (__atomic_load_n(&reg->s[v2_slot].pid, __ATOMIC_ACQUIRE) != (int)v2) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (api->nvml_mem_get_info((nvmlDevice_t)(uintptr_t)0, &nm1) != 0 ||
+        nm1.total != 64 * MIB || nm1.used != 8 * MIB || nm1.free != 56 * MIB) {
+        fprintf(stderr, "  NVML did not reclaim SIGKILL victim2 memory: used=%llu free=%llu\n",
+                nm1.used, nm1.free);
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (__atomic_load_n(&reg->s[v2_slot].pid, __ATOMIC_ACQUIRE) != 0 ||
+        __atomic_load_n(&reg->s[v2_slot].used[0], __ATOMIC_ACQUIRE) != 0) {
+        fprintf(stderr, "  NVML read did not clear dead victim2 slot in shared.shm\n");
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+
+    /* 14c. Multi-thread lock-ordering stress across vused, take_room, give_room, and mu. */
+    struct reap_stress_ctx sc = {api, reg, (int)v2, 0};
+    pthread_t qth[3], ath[3], ith[2];
+    for (int i = 0; i < 3; i++) {
+        if (pthread_create(&qth[i], NULL, reap_query_worker, &sc) != 0) return 1;
+        if (pthread_create(&ath[i], NULL, reap_alloc_worker, &sc) != 0) return 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        if (pthread_create(&ith[i], NULL, reap_inject_dead_worker, &sc) != 0) return 1;
+    }
+    for (int i = 0; i < 3; i++) {
+        pthread_join(qth[i], NULL);
+        pthread_join(ath[i], NULL);
+    }
+    for (int i = 0; i < 2; i++) {
+        pthread_join(ith[i], NULL);
+    }
+    if (sc.failed) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (!assert_free_mb(api, 56 * MIB, "after_mt_reap_stress")) {
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    if (find_pid_slot(reg, (int)v2) >= 0) {
+        fprintf(stderr, "  dead PID survived post-stress cuMemGetInfo_v2 reap\n");
+        munmap(reg, sizeof *reg);
+        return 1;
+    }
+    munmap(reg, sizeof *reg);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && argv[1][0] != '\0') {
         g_so_path = argv[1];
@@ -1642,6 +2229,30 @@ int main(int argc, char **argv) {
         };
         run_forked("formats_locations_green_ctx_slab_and_fork", 0022, envs,
                    case_formats_locations_green_ctx_slab_and_fork, NULL);
+    }
+
+    /* 13. Shared OOM denial counters at offset 8 and slot.pad across threads, processes, and vgpu_stop */
+    {
+        if (run_oom_counter_and_vgpu_stop_suite(tmpdir) != 0) {
+            fprintf(stderr, "FAIL [oom_denial_counters_mt_mp_vgpu_stop_and_per_device]\n");
+            g_fail++;
+        } else {
+            g_pass++;
+        }
+    }
+
+    /* 14. Immediate dead-PID reaping on cuMemGetInfo_v2 and NVML reads without deadlock */
+    {
+        char reap_shm[PATH_MAX];
+        snprintf(reap_shm, sizeof reap_shm, "%s/dead_pid_reap_on_read.shm", tmpdir);
+        const struct kv envs[] = {
+            {"VGPU_MEM_LIMIT_MB", "64"},
+            {"VGPU_SHARED", reap_shm},
+            {NULL, NULL},
+        };
+        run_forked("dead_pid_reaped_on_read_cumemgetinfo_nvml_and_mt_stress", 0022, envs,
+                   case_dead_pid_reaped_on_read_and_mt_stress, reap_shm);
+        unlink(reap_shm);
     }
 
     rmdir(tmpdir);
