@@ -469,16 +469,20 @@ func TestModernSegmentedSiliconDashboardXSSAndContent(t *testing.T) {
 		t.Fatalf("expected HTML-escaped gang group in /ui output")
 	}
 
-	// 2. Modern Segmented-Silicon UI elements, KPI strip, Pod YAML, Fleet Link & Nodus Fabric banner assertions.
+	// 2. Canonical Nodus light-first Segmented-Silicon UI, KPI strip, Turnkey Quotas, Scale-to-Zero, Pod YAML & Nodus Fabric assertions.
 	for _, want := range []string{
-		"#07090e",
-		"#0e131b",
+		"#fbfafa",
+		"#fcfbfd",
+		"#211c29",
+		"#654a7d",
 		"1px solid var(--border)",
 		"Physical GPUs",
 		"Active Fractional Slices / Pods",
 		"Packing Density",
 		"Cluster VRAM Reserved / Allocatable",
 		"Contained OOM / Admission Denials",
+		"Node Scale-to-Zero &amp; Consolidation",
+		"Turnkey Team Quotas &amp; GPU Chargeback",
 		"silicon-bar",
 		"silicon-seg",
 		"silicon-free",
