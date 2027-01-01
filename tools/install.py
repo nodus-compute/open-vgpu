@@ -160,16 +160,19 @@ def install_shim_atomic(src_so, dest_so):
 
 def install_wheel_offline(destination, wheel):
     """Install a pure-Python wheel into destination venv, falling back cleanly if ensurepip is absent."""
+    import importlib.util
+
     with zipfile.ZipFile(wheel) as precheck_zf:
         validate_zip_members(precheck_zf, destination)
-    try:
-        venv.EnvBuilder(with_pip=True).create(destination)
-        subprocess.run([str(destination / "bin/python"), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
-                        "--disable-pip-version-check", str(wheel)], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60)
-        return
-    except (subprocess.SubprocessError, OSError):
-        pass
+    if importlib.util.find_spec("ensurepip") is not None:
+        try:
+            venv.EnvBuilder(with_pip=True).create(destination)
+            subprocess.run([str(destination / "bin/python"), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
+                            "--disable-pip-version-check", str(wheel)], check=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=60)
+            return
+        except (subprocess.SubprocessError, OSError, SystemExit):
+            pass
     # Clean-room Ubuntu/Debian images often omit python3-venv (ensurepip); unpack purelib wheel directly.
     import shutil
     if destination.exists():

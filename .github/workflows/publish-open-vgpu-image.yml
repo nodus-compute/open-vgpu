@@ -60,6 +60,10 @@ jobs:
               echo "${IMAGE}:latest"
               echo "${IMAGE}:sha-${SHORT_SHA}"
             elif [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+              PKG_VER="$(python3 -c 'import build_backend; print(build_backend.VERSION)')"
+              if [[ "${PKG_VER}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+                echo "${IMAGE}:${PKG_VER}"
+              fi
               echo "${IMAGE}:latest"
               echo "${IMAGE}:edge"
               echo "${IMAGE}:sha-${SHORT_SHA}"

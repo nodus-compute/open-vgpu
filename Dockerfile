@@ -14,12 +14,7 @@ COPY src/ src/
 COPY tools/install.py tools/install.py
 
 RUN mkdir -p /tmp/out /tmp/dist && \
-    gcc -std=c11 -O2 -fPIC -shared \
-      -fvisibility=hidden -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 \
-      -fstack-protector-strong -Wformat -Wformat-security \
-      -Wl,-Bsymbolic-functions -Wl,--no-undefined \
-      -Wl,-z,relro,-z,now -Wl,-z,noexecstack \
-      -o /tmp/out/libopenvgpu.so shim/openvgpu.c -ldl -lpthread && \
+    sh shim/build.sh /tmp/out && \
     chmod 0755 /tmp/out/libopenvgpu.so && \
     WHEEL_NAME="$(python3 -c 'import build_backend; print(build_backend.build_wheel("/tmp/dist"))')" && \
     python3 tools/install.py install \
