@@ -160,6 +160,41 @@ class TestExecutiveAuditReport(unittest.TestCase):
             self.assertEqual(vmw["nodus_fabric_illustrative_3yr_usd"], 288_000)
             self.assertEqual(vmw["savings_vs_legacy_3yr_net_usd"], 1_132_800)
 
+            # Verify Two-Tier Competitor Pricing & 3-Year TCO Comparison on 64x H100 Frontier HBM ($250/mo = $3,000/yr)
+            comp_h100 = report64["financial_model"]["competitor_pricing_comparison"]
+            self.assertEqual(comp_h100["frontier_hbm_gpu_count"], 64)
+            self.assertEqual(comp_h100["inference_48g_gpu_count"], 0)
+            self.assertEqual(comp_h100["nodus_turnkey_annual_usd"], 192_000)
+            self.assertEqual(comp_h100["nvidia_nvaie_list_annual_usd"], 288_000)
+            self.assertEqual(comp_h100["nodus_discount_vs_nvaie_list_pct"], 33.3)
+            self.assertEqual(comp_h100["savings_vs_nvaie_list_3yr_usd"], 288_000)
+
+            # Verify Inference Class (64x L40S <= 48 GB) pricing ($100/GPU/mo = $1,200/yr -> 73.3% cheaper than $4,500 NVAIE)
+            report_l40s = run_security_audit(
+                state_dir=state,
+                shim_path=shim,
+                environ={},
+                euid=1000,
+                proc_status_path=proc_status,
+                fs_root=fs_root,
+            )
+            enrich_audit_report_with_executive_models(
+                report_l40s,
+                state_dir=state,
+                cloud_profile="aws",
+                gpu_model="l40s",
+                gpu_count_override=64,
+                probe_live_gpus=False,
+            )
+            comp_l40s = report_l40s["financial_model"]["competitor_pricing_comparison"]
+            self.assertEqual(comp_l40s["inference_48g_gpu_count"], 64)
+            self.assertEqual(comp_l40s["frontier_hbm_gpu_count"], 0)
+            self.assertEqual(comp_l40s["nodus_turnkey_annual_usd"], 76_800)
+            self.assertEqual(comp_l40s["nvidia_nvaie_list_annual_usd"], 288_000)
+            self.assertEqual(comp_l40s["nodus_discount_vs_nvaie_list_pct"], 73.3)
+            self.assertEqual(comp_l40s["savings_vs_nvaie_list_3yr_usd"], 633_600)
+            self.assertGreater(comp_l40s["variable_savings_tax_18pct_annual_usd"], comp_l40s["nodus_turnkey_annual_usd"])
+
     def test_ciso_grade_xss_escaping_design_tokens_and_zero_prose_semicolons(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)

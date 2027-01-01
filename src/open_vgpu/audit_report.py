@@ -397,6 +397,84 @@ def _compute_vmware_double_tax_3yr(gpu_count: int) -> dict[str, Any]:
     }
 
 
+def _nodus_volume_monthly_rates(gpu_count: int) -> tuple[int, int]:
+    """Return (inference_48g_monthly_usd, frontier_hbm_monthly_usd) for fleet volume band."""
+    if gpu_count > 256:
+        return (60, 160)
+    if gpu_count > 64:
+        return (75, 200)
+    return (100, 250)
+
+
+def _compute_competitor_pricing_comparison(
+    cards: list[dict[str, Any]],
+    total_annual_savings_usd: int,
+) -> dict[str, Any]:
+    """Compare Nodus two-tier flat GPU pricing against NVIDIA AI Enterprise and 18% variable savings-tax tools."""
+    n_gpus = max(1, len(cards))
+    inf_rate_mo, front_rate_mo = _nodus_volume_monthly_rates(n_gpus)
+
+    inference_gpus = 0
+    frontier_gpus = 0
+    for c in cards:
+        mkey = str(c.get("model_key") or "").lower()
+        tot_mb = int(c.get("total_vram_mb") or 0)
+        if mkey in {"l40s", "a10g"} or (0 < tot_mb <= 49152 and mkey not in {"a100", "h100", "h200", "b200"}):
+            inference_gpus += 1
+        else:
+            frontier_gpus += 1
+
+    nodus_annual = (inference_gpus * inf_rate_mo * 12) + (frontier_gpus * front_rate_mo * 12)
+    nodus_3yr = nodus_annual * 3
+
+    nvaie_list_annual = n_gpus * 4500
+    nvaie_list_3yr = nvaie_list_annual * 3
+
+    nvaie_payg_annual = n_gpus * HOURS_PER_YEAR
+    nvaie_payg_3yr = nvaie_payg_annual * 3
+
+    variable_tax_annual = int(round(max(0, total_annual_savings_usd) * 0.18))
+    variable_tax_3yr = variable_tax_annual * 3
+
+    discount_vs_nvaie_pct = round(
+        max(0.0, (1.0 - (nodus_annual / max(1, nvaie_list_annual))) * 100.0),
+        1,
+    )
+
+    if inference_gpus > 0 and frontier_gpus == 0:
+        tier_basis = f"{inference_gpus}x Inference Class (<= 48 GB) @ ${inf_rate_mo}/GPU/mo"
+    elif frontier_gpus > 0 and inference_gpus == 0:
+        tier_basis = f"{frontier_gpus}x Frontier HBM Class (> 48 GB) @ ${front_rate_mo}/GPU/mo"
+    else:
+        tier_basis = (
+            f"{inference_gpus}x Inference @ ${inf_rate_mo}/mo + "
+            f"{frontier_gpus}x Frontier HBM @ ${front_rate_mo}/mo"
+        )
+
+    return {
+        "gpu_count": n_gpus,
+        "inference_48g_gpu_count": inference_gpus,
+        "frontier_hbm_gpu_count": frontier_gpus,
+        "inference_monthly_rate_usd": inf_rate_mo,
+        "frontier_monthly_rate_usd": front_rate_mo,
+        "nodus_tier_basis": tier_basis,
+        "open_vgpu_oss_annual_usd": 0,
+        "open_vgpu_oss_3yr_usd": 0,
+        "nodus_turnkey_annual_usd": nodus_annual,
+        "nodus_turnkey_3yr_usd": nodus_3yr,
+        "nvidia_nvaie_list_annual_usd": nvaie_list_annual,
+        "nvidia_nvaie_list_3yr_usd": nvaie_list_3yr,
+        "nvidia_nvaie_payg_annual_usd": nvaie_payg_annual,
+        "nvidia_nvaie_payg_3yr_usd": nvaie_payg_3yr,
+        "variable_savings_tax_18pct_annual_usd": variable_tax_annual,
+        "variable_savings_tax_18pct_3yr_usd": variable_tax_3yr,
+        "nodus_discount_vs_nvaie_list_pct": discount_vs_nvaie_pct,
+        "savings_vs_nvaie_list_3yr_usd": max(0, nvaie_list_3yr - nodus_3yr),
+        "savings_vs_variable_tax_3yr_usd": max(0, variable_tax_3yr - nodus_3yr),
+        "net_first_year_roi_after_nodus_usd": max(0, total_annual_savings_usd - nodus_annual),
+    }
+
+
 def _build_financial_model(
     source: str,
     cards: list[dict[str, Any]],
@@ -546,6 +624,10 @@ def _build_financial_model(
             "onprem_annual_spend_usd": int(round(cloud_comparison_totals["onprem"])),
         },
         "vmware_double_tax_3yr": _compute_vmware_double_tax_3yr(n_gpus),
+        "competitor_pricing_comparison": _compute_competitor_pricing_comparison(
+            enriched_cards,
+            total_annual_savings,
+        ),
         "cards": enriched_cards,
     }
 
@@ -802,7 +884,7 @@ def render_executive_audit_html(report: Mapping[str, Any]) -> str:
     oss = fin.get("oss_consolidation") or {}
     fab = fin.get("fabric_unlock") or {}
     ptab = fin.get("pricing_table_comparison") or {}
-    vmw = fin.get("vmware_double_tax_3yr") or {}
+    comp_price = fin.get("competitor_pricing_comparison") or {}
     cards = fin.get("cards") or []
     cves = risk.get("cves_detected") or []
 
@@ -1124,17 +1206,18 @@ def render_executive_audit_html(report: Mapping[str, Any]) -> str:
       </table>
     </div>
     <div>
-      <h2>2. 3-Year VMware VCF + NVIDIA vGPU Double-Tax Avoidance</h2>
+      <h2>2. Turnkey GPU Platform Pricing &amp; 3-Year TCO Comparison</h2>
       <table>
         <thead>
-          <tr><th>3-Year Software Stack ({_esc(vmw.get('gpu_count'))} GPUs / {_esc(vmw.get('estimated_cpu_cores'))} Cores)</th><th class="num">3-Yr Net Cost</th><th class="num">3-Yr List Cost</th></tr>
+          <tr><th>Platform ({_esc(comp_price.get('nodus_tier_basis', 'Flat Per-GPU Licensing'))})</th><th class="num">Annual Cost</th><th class="num">3-Yr Total</th></tr>
         </thead>
         <tbody>
-          <tr><td>VMware Cloud Foundation ($225-$350/core/yr)</td><td class="num">{_esc(_fmt_usd(vmw.get('vmware_vcf_3yr_net_usd', 0)))}</td><td class="num">{_esc(_fmt_usd(vmw.get('vmware_vcf_3yr_list_usd', 0)))}</td></tr>
-          <tr><td>NVIDIA AI Enterprise vGPU ($3,800-$4,500/GPU/yr)</td><td class="num">{_esc(_fmt_usd(vmw.get('nvidia_vgpu_nvaie_3yr_net_usd', 0)))}</td><td class="num">{_esc(_fmt_usd(vmw.get('nvidia_vgpu_nvaie_3yr_list_usd', 0)))}</td></tr>
-          <tr><td class="strong">Legacy Hypervisor + Slicing Double-Tax</td><td class="num strong">{_esc(_fmt_usd(vmw.get('legacy_double_tax_3yr_net_usd', 0)))}</td><td class="num strong">{_esc(_fmt_usd(vmw.get('legacy_double_tax_3yr_list_usd', 0)))}</td></tr>
-          <tr><td class="strong">Linux/K8s + open-vgpu + Nodus Fabric</td><td class="num strong">{_esc(_fmt_usd(vmw.get('nodus_fabric_illustrative_3yr_usd', 0)))}</td><td class="num strong">{_esc(_fmt_usd(vmw.get('nodus_fabric_illustrative_3yr_usd', 0)))}</td></tr>
-          <tr><td class="strong">3-Year Direct Licensing Savings</td><td class="num strong">{_esc(_fmt_usd(vmw.get('savings_vs_legacy_3yr_net_usd', 0)))}</td><td class="num strong">{_esc(_fmt_usd(vmw.get('savings_vs_legacy_3yr_list_usd', 0)))}</td></tr>
+          <tr><td>open-vgpu Core (Apache-2.0, Quotas &amp; Static Slicing)</td><td class="num strong">$0</td><td class="num strong">$0</td></tr>
+          <tr><td class="strong">Nodus Fabric Turnkey Platform (Flat Two-Tier SKU)</td><td class="num strong">{_esc(_fmt_usd(comp_price.get('nodus_turnkey_annual_usd', 0)))}</td><td class="num strong">{_esc(_fmt_usd(comp_price.get('nodus_turnkey_3yr_usd', 0)))}</td></tr>
+          <tr><td>NVIDIA AI Enterprise / Run:ai ($4,500/GPU/yr Lock-In)</td><td class="num">{_esc(_fmt_usd(comp_price.get('nvidia_nvaie_list_annual_usd', 0)))}</td><td class="num">{_esc(_fmt_usd(comp_price.get('nvidia_nvaie_list_3yr_usd', 0)))}</td></tr>
+          <tr><td>NVIDIA AI Enterprise Cloud PAYG ($1.00/GPU-hr)</td><td class="num">{_esc(_fmt_usd(comp_price.get('nvidia_nvaie_payg_annual_usd', 0)))}</td><td class="num">{_esc(_fmt_usd(comp_price.get('nvidia_nvaie_payg_3yr_usd', 0)))}</td></tr>
+          <tr><td>Variable 18% Savings-Tax Tools (CAST AI / ScaleOps)</td><td class="num">{_esc(_fmt_usd(comp_price.get('variable_savings_tax_18pct_annual_usd', 0)))}</td><td class="num">{_esc(_fmt_usd(comp_price.get('variable_savings_tax_18pct_3yr_usd', 0)))}</td></tr>
+          <tr><td class="strong">3-Year Savings vs NVIDIA AI Enterprise ({_esc(comp_price.get('nodus_discount_vs_nvaie_list_pct', 0))}% Lower)</td><td class="num strong">Net Yr-1 ROI {_esc(_fmt_usd(comp_price.get('net_first_year_roi_after_nodus_usd', 0)))}</td><td class="num strong">{_esc(_fmt_usd(comp_price.get('savings_vs_nvaie_list_3yr_usd', 0)))}</td></tr>
         </tbody>
       </table>
     </div>
