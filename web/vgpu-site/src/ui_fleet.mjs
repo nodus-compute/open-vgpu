@@ -236,7 +236,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   .rail-collapsed .nd-sidebar .nd-nav-count,
   .rail-collapsed .nd-sidebar .nd-rail-search-wrap { display: none; }
   .rail-collapsed .nd-rail-top, .rail-collapsed .nd-nav-item { justify-content: center; padding-inline: 0; }
-  .instance-toolbar { display: none; }
+  .controls-stack .instance-toolbar { display: none; }
 }
 
 .visually-hidden {
