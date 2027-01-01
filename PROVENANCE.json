@@ -1,6 +1,6 @@
 {
   "product": "open-vgpu",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "code_origin": "Original Nodus Compute open-source implementation. No third-party proprietary or copyleft source is included in this distribution.",
   "new_code_license": "Apache-2.0",
   "qualification": "Verified across NVIDIA Ampere (A100-SXM4-80GB), Ada (1x & 2x GeForce RTX 4090), Hopper (H100 80GB HBM3), and Blackwell (RTX PRO 6000 96GB CC 12.0) with checked-in silicon receipts under benchmarks/. See docs/support-matrix.md and LICENSING.md for the scope boundary between Apache-2.0 open-vgpu and Nodus Fabric.",

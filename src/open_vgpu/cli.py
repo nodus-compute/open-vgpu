@@ -87,6 +87,13 @@ def _configure_slice_run_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
     p.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100, e.g. 50 or 50%%)")
     p.add_argument("--name", default="", help="optional human-readable slice name")
+    p.add_argument(
+        "--owner",
+        default=(os.environ.get("OPEN_VGPU_OWNER") or "").strip() or "cli/local",
+        help="workload owner tag (default: $OPEN_VGPU_OWNER or cli/local)",
+    )
+    p.add_argument("--policy", default="hard_cap", help="VRAM enforcement policy (default: hard_cap)")
+    p.add_argument("--force", action="store_true", help="bypass local Fleet Console node cordon gate")
     p.add_argument("--gpu-total-mb", type=int, default=None, help="override physical GPU total MiB")
     p.add_argument("slice_cmd", nargs=argparse.REMAINDER, help="command to run after --")
 
@@ -155,7 +162,10 @@ def _configure_license_parser(lic_p: argparse.ArgumentParser) -> None:
 def parser():
     p = _RootArgumentParser(prog="open-vgpu", usage="open-vgpu [global-options] <command> [args...]")
     p.add_argument("--version", action="version", version=__version__)
-    p.add_argument("--state-dir", default=str(Path.home() / ".local/state/open-vgpu"))
+    p.add_argument(
+        "--state-dir",
+        default=(os.environ.get("OPEN_VGPU_STATE_DIR") or "").strip() or str(Path.home() / ".local/state/open-vgpu"),
+    )
     p.add_argument("--allocation-authority", choices=["observe", "standalone", "kubernetes"], default="observe",
                    help="standalone explicitly makes this service allocation owner, observe is read-only")
     p.add_argument("--enable-trusted-mps", action="store_true", help="allow cooperative MPS pools (no tenant isolation)")
@@ -204,6 +214,13 @@ def parser():
     sl_c.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
     sl_c.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100)")
     sl_c.add_argument("--name", default="")
+    sl_c.add_argument(
+        "--owner",
+        default=(os.environ.get("OPEN_VGPU_OWNER") or "").strip() or "cli/local",
+        help="workload owner tag (default: $OPEN_VGPU_OWNER or cli/local)",
+    )
+    sl_c.add_argument("--policy", default="hard_cap", help="VRAM enforcement policy (default: hard_cap)")
+    sl_c.add_argument("--force", action="store_true", help="bypass local Fleet Console node cordon gate")
     sl_c.add_argument("--gpu-total-mb", type=int, default=None)
     sl_l = sl_sub.add_parser("list", help="list software vGPU slices")
     sl_l.add_argument("--active", action="store_true")
@@ -211,6 +228,9 @@ def parser():
     sl_s.add_argument("slice_id")
     sl_r = sl_sub.add_parser("run", help="run any command inside a hard-fenced software vGPU slice")
     _configure_slice_run_parser(sl_r)
+    sl_er = sl_sub.add_parser("exec-reserved", help="execute a command inside an already-reserved software vGPU slice")
+    sl_er.add_argument("--slice-id", required=True, help="existing reserved slice_id")
+    sl_er.add_argument("slice_cmd", nargs=argparse.REMAINDER, help="command to run after --")
     sl_cdi = sl_sub.add_parser("cdi", help="generate a CDI v0.6.0 specification for equal GPU slices")
     sl_cdi.add_argument("-g", "--gpu", type=int, default=0, help="GPU index (default: 0)")
     sl_cdi.add_argument("--slices", type=int, default=4, help="number of equal slices between 1 and 16 (default: 4)")
@@ -275,20 +295,33 @@ def parser():
     tel_sub.add_parser("disable", help="disable anonymous telemetry in <state_dir>/telemetry.json")
 
     link_p = sub.add_parser("link", help="sync local fractional-GPU telemetry to a live shareable fleet dashboard")
-    link_p.add_argument("link_action", nargs="?", choices=["sync", "status", "unlink"], default="sync",
-                        help="link action (default: register if needed and sync)")
+    link_p.add_argument(
+        "link_action",
+        nargs="?",
+        choices=["sync", "status", "unlink", "stop", "install-service"],
+        default="sync",
+        help="link action (default: register if needed and sync)",
+    )
     link_p.add_argument("--hub-url", default=None, help="fleet hub URL (default: $OPEN_VGPU_HUB_URL or https://vgpu.nodus-compute.ai)")
     link_p.add_argument("--token", default=None, help="existing fleet write token (ovgpu_wt_...) to join multiple nodes into one fleet")
     link_p.add_argument("--name", default=None, help="fleet name on initial creation")
     link_p.add_argument("--node-id", default=None, help="optional override for hostname")
     link_p.add_argument("--watch", action="store_true", help="continuous sync loop")
-    link_p.add_argument("--interval", type=float, default=10.0, help="sync interval in seconds for --watch (default: 10)")
+    link_p.add_argument("-d", "--daemon", action="store_true", help="run continuous fleet sync agent in the background")
+    link_p.add_argument("--allow-remote-exec", action="store_true", help="execute console-scheduled workload commands locally")
+    link_p.add_argument("--interval", type=float, default=10.0, help="sync interval in seconds for --watch or --daemon (default: 10)")
     link_p.add_argument("--status", action="store_true", help="print saved link status without network mutation")
     link_p.add_argument("--unlink", action="store_true", help="remove local saved fleet_link.json")
+    link_p.add_argument("--stop", action="store_true", help="stop background fleet sync daemon")
 
     ui_p = sub.add_parser("ui", help="launch standalone local fractional-GPU silicon console or manage fleet link")
-    ui_p.add_argument("ui_action", nargs="?", choices=["console", "link", "status", "unlink"], default="console",
-                      help="UI action: console (default), link, status, or unlink")
+    ui_p.add_argument(
+        "ui_action",
+        nargs="?",
+        choices=["console", "link", "status", "unlink", "stop", "install-service"],
+        default="console",
+        help="UI action: console (default), link, status, unlink, stop, or install-service",
+    )
     ui_p.add_argument("--host", default="127.0.0.1", help="loopback bind address (default: 127.0.0.1)")
     ui_p.add_argument("--port", type=int, default=8484, help="listen port (default: 8484)")
     ui_p.add_argument("--open", action="store_true", dest="open_browser", help="open local console in browser")
@@ -300,7 +333,10 @@ def parser():
     ui_p.add_argument("--token", default=None, help="existing fleet write token (ovgpu_wt_...) for `ui link`")
     ui_p.add_argument("--name", default=None, help="fleet name on initial creation for `ui link`")
     ui_p.add_argument("--watch", action="store_true", help="continuous sync loop for `ui link`")
+    ui_p.add_argument("-d", "--daemon", action="store_true", help="run continuous fleet sync agent in the background for `ui link`")
+    ui_p.add_argument("--allow-remote-exec", action="store_true", help="execute console-scheduled workload commands locally for `ui link`")
     ui_p.add_argument("--interval", type=float, default=10.0, help="sync interval in seconds for `ui link --watch`")
+    ui_p.add_argument("--stop", action="store_true", help="stop background fleet sync daemon")
 
     cry_p = sub.add_parser("crypto", help="RFC 8439 ChaCha20-Poly1305 AEAD secret vault and checkpoint integrity sealer")
     cry_sub = cry_p.add_subparsers(dest="crypto_action", required=True)
@@ -531,8 +567,19 @@ def _handle_fleet_link(
     node_id: str | None,
     watch: bool,
     interval: float,
+    daemon: bool = False,
+    allow_remote_exec: bool = False,
 ) -> int:
-    from .fleet_link import fleet_link_status, fleet_link_sync, fleet_link_unlink
+    from .fleet_link import (
+        fleet_daemon_stop,
+        fleet_install_service,
+        fleet_link_start_daemon,
+        fleet_link_status,
+        fleet_link_sync,
+        fleet_link_unlink,
+        fleet_link_watch_loop,
+    )
+    remote_exec_arg: bool | None = True if allow_remote_exec else None
     if action == "unlink":
         res = fleet_link_unlink(state)
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
@@ -541,18 +588,55 @@ def _handle_fleet_link(
         res = fleet_link_status(state)
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
+    if action == "stop":
+        res = fleet_daemon_stop(state)
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
+        return 0
     if interval <= 0:
         raise Error("invalid_request", "--interval must be positive", 400)
-    res = fleet_link_sync(state, hub_url=hub_url, token=token, name=name, node_id=node_id)
-    print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
+    if action == "install-service":
+        res = fleet_install_service(
+            state,
+            hub_url=hub_url,
+            token=token,
+            name=name,
+            node_id=node_id,
+            interval=interval,
+            allow_remote_exec=remote_exec_arg,
+        )
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
+        return 0
+    if daemon:
+        res = fleet_link_start_daemon(
+            state,
+            hub_url=hub_url,
+            token=token,
+            name=name,
+            node_id=node_id,
+            interval=interval,
+            allow_remote_exec=remote_exec_arg,
+        )
+        print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
+        return 0
     if watch:
-        try:
-            while True:
-                time.sleep(interval)
-                res = fleet_link_sync(state, hub_url=hub_url, token=None, name=name, node_id=node_id)
-                print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
-        except KeyboardInterrupt:
-            pass
+        return fleet_link_watch_loop(
+            state,
+            hub_url=hub_url,
+            token=token,
+            name=name,
+            node_id=node_id,
+            interval=interval,
+            allow_remote_exec=remote_exec_arg,
+        )
+    res = fleet_link_sync(
+        state,
+        hub_url=hub_url,
+        token=token,
+        name=name,
+        node_id=node_id,
+        allow_remote_exec=remote_exec_arg,
+    )
+    print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
     return 0
 
 
@@ -577,6 +661,10 @@ def _telemetry_command_name(args) -> str:
             return "link.unlink"
         if getattr(args, "status", False) or getattr(args, "link_action", None) == "status":
             return "link.status"
+        if getattr(args, "stop", False) or getattr(args, "link_action", None) == "stop":
+            return "link.stop"
+        if getattr(args, "link_action", None) == "install-service":
+            return "link.install-service"
         return "link.sync"
     return str(args.command)
 
@@ -595,9 +683,16 @@ def _run_cli_command(args, state: Path) -> int:
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0
     if effective_cmd == "link":
-        action = "unlink" if (args.unlink or args.link_action == "unlink") else (
-            "status" if (args.status or args.link_action == "status") else "sync"
-        )
+        if args.unlink or args.link_action == "unlink":
+            action = "unlink"
+        elif args.status or args.link_action == "status":
+            action = "status"
+        elif args.stop or args.link_action == "stop":
+            action = "stop"
+        elif args.link_action == "install-service":
+            action = "install-service"
+        else:
+            action = "sync"
         return _handle_fleet_link(
             state,
             action=action,
@@ -607,19 +702,28 @@ def _run_cli_command(args, state: Path) -> int:
             node_id=args.node_id,
             watch=args.watch,
             interval=args.interval,
+            daemon=args.daemon,
+            allow_remote_exec=args.allow_remote_exec,
         )
     if effective_cmd == "ui":
         ui_action = getattr(args, "ui_action", "console")
-        if ui_action in {"link", "status", "unlink"}:
+        if getattr(args, "stop", False):
+            ui_action = "stop"
+        if ui_action in {"link", "status", "unlink", "stop", "install-service"} or (
+            ui_action == "console" and getattr(args, "daemon", False)
+        ):
+            resolved_ui_action = "sync" if ui_action in {"link", "console"} else ui_action
             return _handle_fleet_link(
                 state,
-                action="sync" if ui_action == "link" else ui_action,
+                action=resolved_ui_action,
                 hub_url=args.hub_url,
                 token=args.token,
                 name=args.name,
                 node_id=args.node_id,
                 watch=args.watch,
                 interval=args.interval,
+                daemon=args.daemon,
+                allow_remote_exec=args.allow_remote_exec,
             )
         from .fleet_link import run_local_ui
         return run_local_ui(
@@ -773,6 +877,9 @@ def _run_cli_command(args, state: Path) -> int:
             gpu_total_mb=args.gpu_total_mb,
             sm_limit_pct=sm_pct,
             name=args.name,
+            owner=args.owner,
+            policy=args.policy,
+            force=args.force,
         )
     if effective_cmd == "slice":
         from .vgpu_oss import OpenVGPUManager, parse_mem_mb, parse_sm_pct
@@ -803,11 +910,17 @@ def _run_cli_command(args, state: Path) -> int:
                 name=args.name,
                 gpu_total_mb=args.gpu_total_mb,
                 sm_limit_pct=sm_pct,
+                owner=args.owner,
+                policy=args.policy,
+                force=args.force,
             )
         elif args.slice_action == "list":
             res = {"slices": mgr.list_slices(active_only=args.active)}
         elif args.slice_action == "stop":
             res = mgr.stop(args.slice_id)
+        elif args.slice_action == "exec-reserved":
+            cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
+            return mgr.exec_reserved_slice(slice_id=args.slice_id, command=cmd)
         else:
             mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
             sm_pct = parse_sm_pct(getattr(args, "sm", None))
@@ -819,6 +932,9 @@ def _run_cli_command(args, state: Path) -> int:
                 gpu_total_mb=args.gpu_total_mb,
                 sm_limit_pct=sm_pct,
                 name=getattr(args, "name", ""),
+                owner=getattr(args, "owner", None),
+                policy=getattr(args, "policy", "hard_cap"),
+                force=getattr(args, "force", False),
             )
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))
         return 0

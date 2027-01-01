@@ -344,21 +344,59 @@ def save_manifest(prefix, manifest):
         temporary.unlink(missing_ok=True)
 
 
+def _prefix_allows_bootstrap(prefix):
+    """Allow an absent, empty, or pre-mounted lib-only prefix while rejecting foreign trees."""
+    if prefix.is_symlink():
+        return False
+    if not prefix.exists():
+        return True
+    if not prefix.is_dir():
+        return False
+    entries = list(prefix.iterdir())
+    if not entries:
+        return True
+    if len(entries) != 1 or entries[0].name != "lib":
+        return False
+    lib_dir = entries[0]
+    if lib_dir.is_symlink() or not lib_dir.is_dir():
+        return False
+    for child in lib_dir.iterdir():
+        if child.is_symlink() or not child.is_file():
+            return False
+        if child.name != "libopenvgpu.so":
+            return False
+    return True
+
+
 def initialize_prefix(prefix, state):
     """The first visible nonempty prefix already contains its ownership marker."""
-    if prefix.exists() and any(prefix.iterdir()):
+    if not _prefix_allows_bootstrap(prefix):
         raise RuntimeError("a new install requires an empty dedicated prefix")
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix="."+prefix.name+".bootstrap-", dir=prefix.parent))
     manifest = {"product": "open-vgpu", "installation_id": str(uuid.uuid4()),
                 "state_dir": str(state), "releases": {}, "retired_releases": {},
                 "preserved_directories": [], "pending": None}
+    if prefix.exists() and any(prefix.iterdir()):
+        # Preserve an existing empty or pre-mounted lib directory in place.
+        os.chmod(prefix, 0o755)
+        save_manifest(prefix, manifest)
+        sync_directory(prefix.parent)
+        return manifest
+    stage = Path(tempfile.mkdtemp(prefix="."+prefix.name+".bootstrap-", dir=prefix.parent))
     save_manifest(stage, manifest)
-    # mkdtemp creates 0700; the wrappers under the prefix are meant for every user.
+    # mkdtemp creates 0700, whereas wrappers under the prefix are meant for every user.
     os.chmod(stage, 0o755)
-    # Atomic directory publication prevents a killed first install from leaving
-    # an unowned nonempty prefix. An interrupted unpublished bootstrap is kept.
-    os.replace(stage, prefix)
+    try:
+        # Atomic directory publication prevents a killed first install from leaving
+        # an unowned nonempty prefix. An interrupted unpublished bootstrap is kept.
+        os.replace(stage, prefix)
+    except OSError:
+        if not prefix.exists() or prefix.is_symlink() or any(prefix.iterdir()):
+            raise
+        (stage / "installation.json").unlink(missing_ok=True)
+        stage.rmdir()
+        os.chmod(prefix, 0o755)
+        save_manifest(prefix, manifest)
     sync_directory(prefix.parent)
     return manifest
 

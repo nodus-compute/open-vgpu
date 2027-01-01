@@ -209,9 +209,26 @@ class _MockFleetHub:
 class TestTelemetryAndFleetUpgrade(unittest.TestCase):
     def setUp(self) -> None:
         reset_telemetry_guard()
-        self._clean_env_keys = (*OPT_OUT_ENV_VARS, "OPEN_VGPU_CONFIG_DIR", "OPEN_VGPU_TELEMETRY_URL", "OPEN_VGPU_HUB_URL")
+        self._clean_env_keys = (
+            *OPT_OUT_ENV_VARS,
+            "OPEN_VGPU_CONFIG_DIR",
+            "OPEN_VGPU_TELEMETRY_URL",
+            "OPEN_VGPU_HUB_URL",
+            "OPEN_VGPU_WRITE_TOKEN",
+            "OPEN_VGPU_FLEET_TOKEN",
+            "OPEN_VGPU_STATE_DIR",
+            "OPEN_VGPU_ALLOW_REMOTE_EXEC",
+            "OPEN_VGPU_OWNER",
+        )
         self._saved_env = {k: os.environ.get(k) for k in self._clean_env_keys}
-        for k in OPT_OUT_ENV_VARS:
+        for k in (
+            *OPT_OUT_ENV_VARS,
+            "OPEN_VGPU_WRITE_TOKEN",
+            "OPEN_VGPU_FLEET_TOKEN",
+            "OPEN_VGPU_STATE_DIR",
+            "OPEN_VGPU_ALLOW_REMOTE_EXEC",
+            "OPEN_VGPU_OWNER",
+        ):
             os.environ.pop(k, None)
         self._tmp_cfg = tempfile.TemporaryDirectory()
         os.environ["OPEN_VGPU_CONFIG_DIR"] = self._tmp_cfg.name
@@ -613,6 +630,7 @@ class TestTelemetryAndFleetUpgrade(unittest.TestCase):
                 self.assertEqual(res["gpus_reported"], 1)
                 self.assertEqual(res["active_slices"], 1)
                 self.assertIn("/fleet#key=ovgpu_vk_public_001_", res["dashboard_url"])
+                self.assertIn("/fleet#key=ovgpu_op_operator_001_", res["operator_url"])
 
                 link_file = Path(td) / "fleet_link.json"
                 self.assertTrue(link_file.is_file())
@@ -624,6 +642,7 @@ class TestTelemetryAndFleetUpgrade(unittest.TestCase):
                 assert saved is not None
                 self.assertTrue(saved["write_token"].startswith("ovgpu_wt_"))
                 self.assertTrue(saved["operator_key"].startswith("ovgpu_op_"))
+                self.assertIn("/fleet#key=ovgpu_op_operator_001_", saved["operator_url"])
                 st_info = fleet_link_status(Path(td))
                 self.assertTrue(st_info["has_operator_key"])
                 self.assertNotIn("operator_key", st_info)
