@@ -3273,13 +3273,60 @@ test("47. GET /fleet auto-provisions Live default-fleet, persists across tabs, a
   assert.ok(releaseButtons.length >= 3);
   releaseButtons[0].click();
   await flush();
-  assert.ok(
+    assert.ok(
     tab3.fetchCalls.some(
       (c) =>
         c.method === "DELETE" &&
         c.path.startsWith("/api/v1/fleet/workloads/slc_verify_") &&
         c.path.includes("?node_id=verify-h100-node-01")
     )
+  );
+});
+
+test("Every Google Colab notebook link across web routes and docs resolves to a valid repository .ipynb file", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+  const { env } = createTestEnv();
+
+  const landingHtml = await (await worker.fetch(new Request(`${ORIGIN}/`), env)).text();
+  const guidesHtml = await (await worker.fetch(new Request(`${ORIGIN}/guides`), env)).text();
+
+  const sources = [
+    ["GET /", landingHtml],
+    ["GET /guides", guidesHtml],
+    ["README.md", fs.readFileSync(path.join(repoRoot, "README.md"), "utf8")],
+    ["CONTRIBUTING.md", fs.readFileSync(path.join(repoRoot, "CONTRIBUTING.md"), "utf8")],
+    ["ROADMAP.md", fs.readFileSync(path.join(repoRoot, "ROADMAP.md"), "utf8")],
+  ];
+
+  const colabRe = /https:\/\/colab\.research\.google\.com\/github\/nodus-compute\/open-vgpu\/blob\/main\/([A-Za-z0-9_./-]+\.ipynb)/g;
+  const discovered = new Set();
+
+  for (const [label, content] of sources) {
+    let match;
+    while ((match = colabRe.exec(content)) !== null) {
+      const relPath = match[1];
+      discovered.add(relPath);
+      const absPath = path.join(repoRoot, relPath);
+      assert.equal(
+        fs.existsSync(absPath),
+        true,
+        `${label} links to missing Colab notebook: ${relPath}`
+      );
+      const nb = JSON.parse(fs.readFileSync(absPath, "utf8"));
+      assert.equal(nb.nbformat, 4, `${relPath} must be nbformat 4`);
+      assert.ok(Array.isArray(nb.cells) && nb.cells.length >= 4, `${relPath} must contain cells`);
+    }
+  }
+
+  assert.ok(discovered.has("examples/colab/open_vgpu_quickstart_and_stress.ipynb"));
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "examples/colab_quickstart.ipynb")),
+    true,
+    "examples/colab_quickstart.ipynb compatibility path must also exist"
   );
 });
 
