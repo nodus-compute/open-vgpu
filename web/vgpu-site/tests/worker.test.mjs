@@ -3567,9 +3567,9 @@ test("Fleet Console Auto-Slicing Studio, real-time 60fps GPU preview sliders, an
   assert.ok(fleetHtml.includes('id="policy-vram-bar"'));
   assert.ok(fleetHtml.includes('id="launcher-gpu-preview"'));
 
-  const scriptMatch = fleetHtml.match(/<script\b[^>]*>([\s\S]*)<\/script>/);
-  assert.ok(scriptMatch, "expected inline /fleet script");
-  const fleetScript = scriptMatch[1];
+  const scripts = extractInlineScripts(fleetHtml);
+  assert.ok(scripts.length > 0, "expected inline /fleet script");
+  const fleetScript = scripts[0].code;
 
   const byIdMap = new Map();
   const allElements = [];
