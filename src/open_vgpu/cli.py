@@ -84,7 +84,12 @@ class _RootArgumentParser(argparse.ArgumentParser):
 
 def _configure_slice_run_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument("-g", "--gpu", type=int, default=0, help="GPU index (default: 0)")
-    p.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
+    p.add_argument(
+        "-m",
+        "--mem",
+        default=None,
+        help="VRAM cap, e.g. 12g, 8192m, 50%% (defaults to synced fleet auto-slicing policy when linked)",
+    )
     p.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100, e.g. 50 or 50%%)")
     p.add_argument("--name", default="", help="optional human-readable slice name")
     p.add_argument(
@@ -92,7 +97,7 @@ def _configure_slice_run_parser(p: argparse.ArgumentParser) -> None:
         default=(os.environ.get("OPEN_VGPU_OWNER") or "").strip() or "cli/local",
         help="workload owner tag (default: $OPEN_VGPU_OWNER or cli/local)",
     )
-    p.add_argument("--policy", default="hard_cap", help="VRAM enforcement policy (default: hard_cap)")
+    p.add_argument("--policy", default="", help="VRAM enforcement policy (default: synced fleet policy or hard_cap)")
     p.add_argument("--force", action="store_true", help="bypass local Fleet Console node cordon gate")
     p.add_argument("--gpu-total-mb", type=int, default=None, help="override physical GPU total MiB")
     p.add_argument("slice_cmd", nargs=argparse.REMAINDER, help="command to run after --")
@@ -211,7 +216,12 @@ def parser():
     sl_sub = sl_p.add_subparsers(dest="slice_action", required=True)
     sl_c = sl_sub.add_parser("create", help="reserve a software vGPU memory slice")
     sl_c.add_argument("-g", "--gpu", type=int, default=0)
-    sl_c.add_argument("-m", "--mem", required=True, help="VRAM cap, e.g. 12g, 8192m, 50%%")
+    sl_c.add_argument(
+        "-m",
+        "--mem",
+        default=None,
+        help="VRAM cap, e.g. 12g, 8192m, 50%% (defaults to synced fleet auto-slicing policy when linked)",
+    )
     sl_c.add_argument("--sm", default=None, help="optional SM compute cap percentage (1..100)")
     sl_c.add_argument("--name", default="")
     sl_c.add_argument(
@@ -219,7 +229,7 @@ def parser():
         default=(os.environ.get("OPEN_VGPU_OWNER") or "").strip() or "cli/local",
         help="workload owner tag (default: $OPEN_VGPU_OWNER or cli/local)",
     )
-    sl_c.add_argument("--policy", default="hard_cap", help="VRAM enforcement policy (default: hard_cap)")
+    sl_c.add_argument("--policy", default="", help="VRAM enforcement policy (default: synced fleet policy or hard_cap)")
     sl_c.add_argument("--force", action="store_true", help="bypass local Fleet Console node cordon gate")
     sl_c.add_argument("--gpu-total-mb", type=int, default=None)
     sl_l = sl_sub.add_parser("list", help="list software vGPU slices")
@@ -865,9 +875,21 @@ def _run_cli_command(args, state: Path) -> int:
             return 0 if report["strict_ok"] else 1
         return 0 if report["ok"] else 1
     if effective_cmd in {"run", "exec"}:
-        from .vgpu_oss import OpenVGPUManager, parse_mem_mb, parse_sm_pct
+        from .vgpu_oss import OpenVGPUManager, load_node_control, parse_mem_mb, parse_sm_pct
         mgr = OpenVGPUManager(state)
-        mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+        raw_mem = args.mem
+        if raw_mem is None or str(raw_mem).strip().lower() == "auto":
+            ctrl_mem = load_node_control(state).get("default_mem_mb")
+            if isinstance(ctrl_mem, int) and not isinstance(ctrl_mem, bool) and ctrl_mem >= 256:
+                mem_mb = int(ctrl_mem)
+            else:
+                raise Error(
+                    "invalid_request",
+                    "provide -m/--mem (e.g. -m 16g) or link to a Fleet Console with a synced default VRAM policy",
+                    400,
+                )
+        else:
+            mem_mb = parse_mem_mb(raw_mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
         sm_pct = parse_sm_pct(args.sm)
         cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
         return mgr.run_in_slice(
@@ -882,7 +904,7 @@ def _run_cli_command(args, state: Path) -> int:
             force=args.force,
         )
     if effective_cmd == "slice":
-        from .vgpu_oss import OpenVGPUManager, parse_mem_mb, parse_sm_pct
+        from .vgpu_oss import OpenVGPUManager, load_node_control, parse_mem_mb, parse_sm_pct
         if args.slice_action == "cdi":
             from .cdi import build_cdi_spec, generate_equal_slices, write_cdi_spec
             if args.slices < 1 or args.slices > 16:
@@ -902,7 +924,19 @@ def _run_cli_command(args, state: Path) -> int:
             return 0
         mgr = OpenVGPUManager(state)
         if args.slice_action == "create":
-            mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+            raw_mem = args.mem
+            if raw_mem is None or str(raw_mem).strip().lower() == "auto":
+                ctrl_mem = load_node_control(state).get("default_mem_mb")
+                if isinstance(ctrl_mem, int) and not isinstance(ctrl_mem, bool) and ctrl_mem >= 256:
+                    mem_mb = int(ctrl_mem)
+                else:
+                    raise Error(
+                        "invalid_request",
+                        "provide -m/--mem (e.g. -m 16g) or link to a Fleet Console with a synced default VRAM policy",
+                        400,
+                    )
+            else:
+                mem_mb = parse_mem_mb(raw_mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
             sm_pct = parse_sm_pct(getattr(args, "sm", None))
             res = mgr.create(
                 gpu_index=args.gpu,
@@ -922,7 +956,19 @@ def _run_cli_command(args, state: Path) -> int:
             cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
             return mgr.exec_reserved_slice(slice_id=args.slice_id, command=cmd)
         else:
-            mem_mb = parse_mem_mb(args.mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
+            raw_mem = args.mem
+            if raw_mem is None or str(raw_mem).strip().lower() == "auto":
+                ctrl_mem = load_node_control(state).get("default_mem_mb")
+                if isinstance(ctrl_mem, int) and not isinstance(ctrl_mem, bool) and ctrl_mem >= 256:
+                    mem_mb = int(ctrl_mem)
+                else:
+                    raise Error(
+                        "invalid_request",
+                        "provide -m/--mem (e.g. -m 16g) or link to a Fleet Console with a synced default VRAM policy",
+                        400,
+                    )
+            else:
+                mem_mb = parse_mem_mb(raw_mem, gpu_total_mb=args.gpu_total_mb, gpu_index=args.gpu)
             sm_pct = parse_sm_pct(getattr(args, "sm", None))
             cmd = args.slice_cmd[1:] if args.slice_cmd[:1] == ["--"] else args.slice_cmd
             return mgr.run_in_slice(
@@ -933,7 +979,7 @@ def _run_cli_command(args, state: Path) -> int:
                 sm_limit_pct=sm_pct,
                 name=getattr(args, "name", ""),
                 owner=getattr(args, "owner", None),
-                policy=getattr(args, "policy", "hard_cap"),
+                policy=getattr(args, "policy", ""),
                 force=getattr(args, "force", False),
             )
         print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False))

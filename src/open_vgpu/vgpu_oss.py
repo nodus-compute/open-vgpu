@@ -692,8 +692,12 @@ class OpenVGPUManager:
         command: str = "",
     ) -> dict[str, Any]:
         _validate_slice_bounds(gpu_index, mem_limit_mb)
-        resolved_sm = parse_sm_pct(sm_limit_pct)
         node_ctrl = load_node_control(self.state_dir)
+        resolved_sm = parse_sm_pct(sm_limit_pct)
+        if resolved_sm is None and source != "console":
+            ctrl_sm = node_ctrl.get("default_sm_pct")
+            if isinstance(ctrl_sm, int) and not isinstance(ctrl_sm, bool) and 1 <= ctrl_sm < 100:
+                resolved_sm = ctrl_sm
         schedulable = str(node_ctrl.get("schedulable") or "active").strip().lower()
         if schedulable in {"cordoned", "draining"} and not force and source != "console":
             raise Error(
@@ -713,6 +717,19 @@ class OpenVGPUManager:
         else:
             sid = f"vgpu-{uuid.uuid4().hex[:10]}"
 
+        effective_headroom = self.headroom_mb
+        ctrl_headroom = node_ctrl.get("headroom_mb")
+        if isinstance(ctrl_headroom, int) and not isinstance(ctrl_headroom, bool) and ctrl_headroom >= 0:
+            effective_headroom = max(self.headroom_mb, ctrl_headroom) if ctrl_headroom > 0 else self.headroom_mb
+
+        ctrl_max_slices = node_ctrl.get("max_slices_per_gpu")
+        max_slices_cap = (
+            int(ctrl_max_slices)
+            if isinstance(ctrl_max_slices, int) and not isinstance(ctrl_max_slices, bool) and ctrl_max_slices >= 1
+            else None
+        )
+        enforce_sm_cap = bool(node_ctrl.get("enforce_sm_cap")) if isinstance(node_ctrl.get("enforce_sm_cap"), bool) else False
+
         total = gpu_total_mb if gpu_total_mb is not None else self.query_gpu_mem_mb(gpu_index)
         with self._locked():
             data = self._load()
@@ -721,12 +738,19 @@ class OpenVGPUManager:
                 self._save(data)
             if sid in data and data[sid].get("state") in {"reserved", "running"}:
                 raise Error("slice_exists", f"slice {sid} is already active", 409)
-            committed = sum(
-                int(s.get("mem_limit_mb", 0))
+            active_on_gpu = [
+                s
                 for s in data.values()
                 if s.get("gpu_index") == gpu_index and s.get("state") in {"reserved", "running"}
-            )
-            usable = max(0, total - self.headroom_mb)
+            ]
+            if max_slices_cap is not None and not force and source != "console" and len(active_on_gpu) >= max_slices_cap:
+                raise Error(
+                    "max_slices_exceeded",
+                    f"GPU {gpu_index} already has {len(active_on_gpu)} active slices (fleet policy max_slices_per_gpu={max_slices_cap})",
+                    409,
+                )
+            committed = sum(int(s.get("mem_limit_mb", 0)) for s in active_on_gpu)
+            usable = max(0, total - effective_headroom)
             if committed + mem_limit_mb > usable:
                 raise Error(
                     "insufficient_gpu_memory",
@@ -734,6 +758,20 @@ class OpenVGPUManager:
                     "Tip: need >100% combined peak VRAM across models? Nodus Fabric adds CUDA VMM memory ballooning (open-vgpu share on).",
                     409,
                 )
+            if (
+                enforce_sm_cap
+                and resolved_sm is not None
+                and resolved_policy not in {"green-context", "vmm-balloon"}
+                and not force
+                and source != "console"
+            ):
+                committed_sm = sum(int(s.get("sm_limit_pct") or 0) for s in active_on_gpu)
+                if committed_sm + resolved_sm > 100:
+                    raise Error(
+                        "insufficient_gpu_compute",
+                        f"GPU {gpu_index} cannot admit {resolved_sm}% SM ({committed_sm}% SM already committed under strict 100% fleet SM cap)",
+                        409,
+                    )
             sdir = self.vgpu_dir / sid
             if sdir.is_symlink():
                 raise Error("unsafe_slice_ledger", f"slice directory {sdir} must not be a symlink", 503)

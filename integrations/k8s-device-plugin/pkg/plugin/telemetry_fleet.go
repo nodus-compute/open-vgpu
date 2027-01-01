@@ -121,21 +121,36 @@ type LiveGPUStatsProbe func(ctx context.Context) map[int]LiveGPUStats
 
 // FleetSyncState records the latest control-plane directives returned by POST /api/v1/fleet/sync.
 type FleetSyncState struct {
-	FleetID       string    `json:"fleet_id,omitempty"`
-	Schedulable   string    `json:"schedulable"`
-	Label         string    `json:"label,omitempty"`
-	DefaultPolicy string    `json:"default_policy,omitempty"`
-	NodesActive   int       `json:"nodes_active,omitempty"`
-	LastSyncedAt  time.Time `json:"last_synced_at,omitempty"`
+	FleetID         string    `json:"fleet_id,omitempty"`
+	Schedulable     string    `json:"schedulable"`
+	Label           string    `json:"label,omitempty"`
+	DefaultPolicy   string    `json:"default_policy,omitempty"`
+	DefaultMemMB    int       `json:"default_mem_mb,omitempty"`
+	DefaultSMPct    int       `json:"default_sm_pct,omitempty"`
+	HeadroomMB      int       `json:"headroom_mb,omitempty"`
+	MaxSlicesPerGPU int       `json:"max_slices_per_gpu,omitempty"`
+	EnforceSMCap    bool      `json:"enforce_sm_cap,omitempty"`
+	NodesActive     int       `json:"nodes_active,omitempty"`
+	LastSyncedAt    time.Time `json:"last_synced_at,omitempty"`
+}
+
+type fleetPolicyPayload struct {
+	DefaultPolicy   *string `json:"default_policy"`
+	DefaultMemMB    *int    `json:"default_mem_mb"`
+	DefaultSMPct    *int    `json:"default_sm_pct"`
+	HeadroomMB      *int    `json:"headroom_mb"`
+	MaxSlicesPerGPU *int    `json:"max_slices_per_gpu"`
+	EnforceSMCap    *bool   `json:"enforce_sm_cap"`
 }
 
 type fleetSyncResponsePayload struct {
-	OK            bool    `json:"ok"`
-	FleetID       *string `json:"fleet_id"`
-	NodesActive   *int    `json:"nodes_active"`
-	Schedulable   *string `json:"schedulable"`
-	Label         *string `json:"label"`
-	DefaultPolicy *string `json:"default_policy"`
+	OK            bool                `json:"ok"`
+	FleetID       *string             `json:"fleet_id"`
+	NodesActive   *int                `json:"nodes_active"`
+	Schedulable   *string             `json:"schedulable"`
+	Label         *string             `json:"label"`
+	DefaultPolicy *string             `json:"default_policy"`
+	Policy        *fleetPolicyPayload `json:"policy"`
 }
 
 type serverFleetRuntime struct {
@@ -238,6 +253,28 @@ func (s *Server) applyFleetSyncResponse(payload fleetSyncResponsePayload, synced
 	if payload.DefaultPolicy != nil {
 		if v := strings.TrimSpace(*payload.DefaultPolicy); v != "" {
 			rt.syncState.DefaultPolicy = v
+		}
+	}
+	if payload.Policy != nil {
+		if payload.Policy.DefaultPolicy != nil {
+			if v := strings.TrimSpace(*payload.Policy.DefaultPolicy); v != "" {
+				rt.syncState.DefaultPolicy = v
+			}
+		}
+		if payload.Policy.DefaultMemMB != nil && *payload.Policy.DefaultMemMB >= 256 {
+			rt.syncState.DefaultMemMB = *payload.Policy.DefaultMemMB
+		}
+		if payload.Policy.DefaultSMPct != nil && *payload.Policy.DefaultSMPct >= 1 && *payload.Policy.DefaultSMPct <= 100 {
+			rt.syncState.DefaultSMPct = *payload.Policy.DefaultSMPct
+		}
+		if payload.Policy.HeadroomMB != nil && *payload.Policy.HeadroomMB >= 0 {
+			rt.syncState.HeadroomMB = *payload.Policy.HeadroomMB
+		}
+		if payload.Policy.MaxSlicesPerGPU != nil && *payload.Policy.MaxSlicesPerGPU >= 1 {
+			rt.syncState.MaxSlicesPerGPU = *payload.Policy.MaxSlicesPerGPU
+		}
+		if payload.Policy.EnforceSMCap != nil {
+			rt.syncState.EnforceSMCap = *payload.Policy.EnforceSMCap
 		}
 	}
 	rt.syncState.LastSyncedAt = syncedAt

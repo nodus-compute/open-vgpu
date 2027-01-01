@@ -262,6 +262,7 @@ def collect_local_fleet_node(
     state_dir: Path,
     node_id: str | None = None,
     *,
+    allow_remote_exec: bool | None = None,
     gpu_probe: Any = None,
     compute_apps_probe: Any = None,
 ) -> dict[str, Any]:
@@ -407,7 +408,7 @@ def collect_local_fleet_node(
         "estimated_hourly_savings_usd": total_savings_usd,
         "denials": total_denials,
     }
-    return {
+    payload: dict[str, Any] = {
         "schema": FLEET_NODE_SCHEMA,
         "node_id": resolved_node_id,
         "hostname": host_name,
@@ -424,6 +425,9 @@ def collect_local_fleet_node(
         **summary,
         "summary": summary,
     }
+    if allow_remote_exec is not None:
+        payload["allow_remote_exec"] = bool(allow_remote_exec)
+    return payload
 
 
 def _validate_hub_url(hub_url: str) -> str:
@@ -989,16 +993,34 @@ def _reconcile_fleet_directives(
     raw_sched = str(sync_resp.get("schedulable") or "active").strip().lower()
     if raw_sched not in {"active", "cordoned", "draining"}:
         raw_sched = "active"
-    save_node_control(
-        state_dir,
-        {
-            "schedulable": raw_sched,
-            "label": str(sync_resp.get("label") or ""),
-            "default_policy": str(sync_resp.get("default_policy") or "hard_cap"),
-            "node_id": resolved_node_id,
-            "updated_at": time.time(),
-        },
-    )
+    raw_policy_obj = sync_resp.get("policy")
+    policy_obj = raw_policy_obj if isinstance(raw_policy_obj, dict) else {}
+    resolved_default_policy = str(
+        policy_obj.get("default_policy") or sync_resp.get("default_policy") or "hard_cap"
+    ).strip() or "hard_cap"
+    ctrl_doc: dict[str, Any] = {
+        "schedulable": raw_sched,
+        "label": str(sync_resp.get("label") or ""),
+        "default_policy": resolved_default_policy,
+        "node_id": resolved_node_id,
+        "updated_at": time.time(),
+    }
+    raw_def_mem = policy_obj.get("default_mem_mb")
+    if isinstance(raw_def_mem, int) and not isinstance(raw_def_mem, bool) and raw_def_mem >= 256:
+        ctrl_doc["default_mem_mb"] = int(raw_def_mem)
+    raw_def_sm = policy_obj.get("default_sm_pct")
+    if isinstance(raw_def_sm, int) and not isinstance(raw_def_sm, bool) and 1 <= raw_def_sm <= 100:
+        ctrl_doc["default_sm_pct"] = int(raw_def_sm)
+    raw_headroom = policy_obj.get("headroom_mb")
+    if isinstance(raw_headroom, int) and not isinstance(raw_headroom, bool) and raw_headroom >= 0:
+        ctrl_doc["headroom_mb"] = int(raw_headroom)
+    raw_max_slices = policy_obj.get("max_slices_per_gpu")
+    if isinstance(raw_max_slices, int) and not isinstance(raw_max_slices, bool) and 1 <= raw_max_slices <= 32:
+        ctrl_doc["max_slices_per_gpu"] = int(raw_max_slices)
+    raw_enforce_sm = policy_obj.get("enforce_sm_cap")
+    if isinstance(raw_enforce_sm, bool):
+        ctrl_doc["enforce_sm_cap"] = raw_enforce_sm
+    save_node_control(state_dir, ctrl_doc)
 
     stop_targets: set[str] = set()
     for item in sync_resp.get("desired_stops") or []:
@@ -1119,7 +1141,12 @@ def fleet_link_sync(
     """Register or join a fleet if needed, persist 0600 credentials, sync node state, and reconcile directives."""
     st = Path(state_dir)
     effective_remote_exec = _env_truthy("OPEN_VGPU_ALLOW_REMOTE_EXEC") if allow_remote_exec is None else bool(allow_remote_exec)
-    snapshot = collect_local_fleet_node(st, node_id=node_id, gpu_probe=gpu_probe)
+    snapshot = collect_local_fleet_node(
+        st,
+        node_id=node_id,
+        allow_remote_exec=effective_remote_exec,
+        gpu_probe=gpu_probe,
+    )
     resolved_node_id = snapshot["node_id"]
 
     cred_record, link_path = resolve_or_register_fleet_credentials(
@@ -1173,7 +1200,12 @@ def fleet_link_sync(
         gpu_probe=gpu_probe,
     )
     if mutated:
-        snapshot = collect_local_fleet_node(st, node_id=node_id, gpu_probe=gpu_probe)
+        snapshot = collect_local_fleet_node(
+            st,
+            node_id=node_id,
+            allow_remote_exec=effective_remote_exec,
+            gpu_probe=gpu_probe,
+        )
         _hub_post_json(
             f"{resolved_hub}/api/v1/fleet/sync",
             snapshot,

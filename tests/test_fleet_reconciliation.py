@@ -91,6 +91,7 @@ class _ControlPlaneFleetHub:
         self.schedulable = "active"
         self.label = "rack-01"
         self.default_policy = "hard_cap"
+        self.policy: dict[str, Any] | None = None
         self.desired_workloads: list[dict[str, Any]] = []
         self.desired_stops: list[Any] = []
         self.fail_next_sync_count = 0
@@ -181,20 +182,20 @@ class _ControlPlaneFleetHub:
                             return
                         hub.sync_calls.append({"token": tok, "node": payload})
                         fleet["nodes"][payload["node_id"]] = payload
-                        self._reply(
-                            200,
-                            {
-                                "ok": True,
-                                "fleet_id": fleet["fleet_id"],
-                                "node_id": payload["node_id"],
-                                "nodes_in_fleet": len(fleet["nodes"]),
-                                "schedulable": hub.schedulable,
-                                "label": hub.label,
-                                "default_policy": hub.default_policy,
-                                "desired_workloads": list(hub.desired_workloads),
-                                "desired_stops": list(hub.desired_stops),
-                            },
-                        )
+                        sync_reply: dict[str, Any] = {
+                            "ok": True,
+                            "fleet_id": fleet["fleet_id"],
+                            "node_id": payload["node_id"],
+                            "nodes_in_fleet": len(fleet["nodes"]),
+                            "schedulable": hub.schedulable,
+                            "label": hub.label,
+                            "default_policy": hub.default_policy,
+                            "desired_workloads": list(hub.desired_workloads),
+                            "desired_stops": list(hub.desired_stops),
+                        }
+                        if hub.policy is not None:
+                            sync_reply["policy"] = dict(hub.policy)
+                        self._reply(200, sync_reply)
                         return
 
                 self._reply(404, {"error": "unknown route"})
@@ -979,6 +980,148 @@ class TestFleetReconciliationAndDaemon(unittest.TestCase):
                     self.assertTrue(fb_res["daemon_running"])
                 finally:
                     fleet_daemon_stop(st)
+        finally:
+            hub.close()
+
+    def test_09_synced_auto_slicing_policy_zero_flag_cli_and_guardrails(self) -> None:
+        hub = _ControlPlaneFleetHub()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                st = Path(td)
+                fake_shim = st / "fake_policy_shim.so"
+                fake_shim.write_bytes(b"shim")
+                hub.default_policy = "binpack"
+                hub.policy = {
+                    "default_policy": "binpack",
+                    "default_mem_mb": 16384,
+                    "default_sm_pct": 45,
+                    "headroom_mb": 4096,
+                    "max_slices_per_gpu": 2,
+                    "enforce_sm_cap": True,
+                }
+
+                fleet_link_sync(
+                    st,
+                    hub_url=hub.base_url,
+                    node_id="policy-node-01",
+                    allow_remote_exec=True,
+                    gpu_probe=lambda: "0, GPU-0000, NVIDIA H100 80GB HBM3, 81920, 1024, 5, 42, 120.0\n",
+                )
+                self.assertTrue(hub.sync_calls[-1]["node"]["allow_remote_exec"])
+
+                ctrl = load_node_control(st)
+                self.assertEqual(ctrl["default_policy"], "binpack")
+                self.assertEqual(ctrl["default_mem_mb"], 16384)
+                self.assertEqual(ctrl["default_sm_pct"], 45)
+                self.assertEqual(ctrl["headroom_mb"], 4096)
+                self.assertEqual(ctrl["max_slices_per_gpu"], 2)
+                self.assertTrue(ctrl["enforce_sm_cap"])
+
+                # 1. Zero-flag `open-vgpu run -g 0` (no -m and no --sm) inherits synced 16384 MiB and 45% SM
+                env_out = st / "auto_run_env.json"
+                probe_py = st / "probe_auto_env.py"
+                probe_py.write_text(
+                    "import json, os, pathlib, sys\n"
+                    "keys = ('VGPU_MEM_LIMIT_MB', 'VGPU_SM_LIMIT', 'CUDA_DEVICE_SM_LIMIT')\n"
+                    "pathlib.Path(sys.argv[1]).write_text(json.dumps({k: os.environ.get(k) for k in keys}))\n",
+                    encoding="utf-8",
+                )
+                with mock.patch.dict(os.environ, {"OPEN_VGPU_SHIM_PATH": str(fake_shim)}):
+                    rc = cli_main(
+                        [
+                            "--state-dir",
+                            td,
+                            "run",
+                            "-g",
+                            "0",
+                            "--gpu-total-mb",
+                            "81920",
+                            "--",
+                            sys.executable,
+                            str(probe_py),
+                            str(env_out),
+                        ]
+                    )
+                self.assertEqual(rc, 0)
+                auto_env = json.loads(env_out.read_text(encoding="utf-8"))
+                self.assertEqual(auto_env["VGPU_MEM_LIMIT_MB"], "16384")
+                self.assertEqual(auto_env["VGPU_SM_LIMIT"], "45")
+                self.assertEqual(auto_env["CUDA_DEVICE_SM_LIMIT"], "45")
+
+                # 2. Zero-flag `slice create` inherits 16384 MiB / 45% SM and enforces headroom, 100% SM cap, and max_slices_per_gpu
+                s1 = self._run_cli_json(
+                    ["--state-dir", td, "slice", "create", "-g", "0", "--name", "auto-s1", "--gpu-total-mb", "81920"]
+                )
+                self.assertEqual(s1["mem_limit_mb"], 16384)
+                self.assertEqual(s1["sm_limit_pct"], 45)
+                self.assertEqual(s1["policy"], "binpack")
+
+                # Headroom guardrail: 81920 - 4096 headroom = 77824 usable, 16384 already committed -> 62000 MiB must fail
+                err_headroom = self._run_cli_json(
+                    [
+                        "--state-dir",
+                        td,
+                        "slice",
+                        "create",
+                        "-g",
+                        "0",
+                        "-m",
+                        "62000m",
+                        "--sm",
+                        "20%",
+                        "--gpu-total-mb",
+                        "81920",
+                    ],
+                    expect_rc=1,
+                )
+                self.assertEqual(err_headroom["error"]["code"], "insufficient_gpu_memory")
+
+                # Strict 100% SM cap guardrail: 45% + 60% = 105% > 100% -> must fail with insufficient_gpu_compute
+                err_sm = self._run_cli_json(
+                    [
+                        "--state-dir",
+                        td,
+                        "slice",
+                        "create",
+                        "-g",
+                        "0",
+                        "-m",
+                        "8g",
+                        "--sm",
+                        "60%",
+                        "--gpu-total-mb",
+                        "81920",
+                    ],
+                    expect_rc=1,
+                )
+                self.assertEqual(err_sm["error"]["code"], "insufficient_gpu_compute")
+
+                # Second auto slice fits (45% + 45% = 90% <= 100%, 32768 <= 77824, 2 <= max_slices_per_gpu=2)
+                s2 = self._run_cli_json(
+                    ["--state-dir", td, "slice", "create", "-g", "0", "--name", "auto-s2", "--gpu-total-mb", "81920"]
+                )
+                self.assertEqual(s2["mem_limit_mb"], 16384)
+                self.assertEqual(s2["sm_limit_pct"], 45)
+
+                # Third slice on GPU 0 hits max_slices_per_gpu=2 guardrail
+                err_max = self._run_cli_json(
+                    [
+                        "--state-dir",
+                        td,
+                        "slice",
+                        "create",
+                        "-g",
+                        "0",
+                        "-m",
+                        "4g",
+                        "--sm",
+                        "5%",
+                        "--gpu-total-mb",
+                        "81920",
+                    ],
+                    expect_rc=1,
+                )
+                self.assertEqual(err_max["error"]["code"], "max_slices_exceeded")
         finally:
             hub.close()
 

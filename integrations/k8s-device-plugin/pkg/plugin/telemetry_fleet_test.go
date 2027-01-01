@@ -759,3 +759,94 @@ func TestFleetSyncResponseDirectivesAndThreadSafety(t *testing.T) {
 		t.Fatalf("expected uncordon back to active after sync loop, got %+v", stFinal)
 	}
 }
+
+func TestWebhookEnforcesFleetCordonAndAutoSlicingPolicy(t *testing.T) {
+	gpus := []PhysicalGPU{
+		{Index: 0, UUID: "GPU-P0", Name: "NVIDIA H100 80GB HBM3", TotalMemoryMB: 81920},
+		{Index: 1, UUID: "GPU-P1", Name: "NVIDIA H100 80GB HBM3", TotalMemoryMB: 81920},
+	}
+	alloc, err := NewAllocator(gpus, Config{SlicesPerGPU: 8, ReserveHeadroomMB: 0})
+	if err != nil {
+		t.Fatalf("NewAllocator: %v", err)
+	}
+	srv := NewServer(alloc)
+	srv.SetLiveGPUStatsProbe(nil)
+
+	var schedulable atomic.Value
+	schedulable.Store("cordoned")
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		sched, _ := schedulable.Load().(string)
+		_, _ = w.Write([]byte(`{"ok":true,"fleet_id":"flt_auto_01","nodes_active":1,"schedulable":"` + sched + `","policy":{"default_policy":"spread","default_mem_mb":16384,"default_sm_pct":60,"headroom_mb":2048,"max_slices_per_gpu":4,"enforce_sm_cap":true}}`))
+	}))
+	defer hub.Close()
+
+	if err := srv.PushFleetSyncOnce(context.Background(), hub.URL, "ovgpu_wt_auto", "k8s-auto-node", hub.Client()); err != nil {
+		t.Fatalf("PushFleetSyncOnce cordoned: %v", err)
+	}
+	st := srv.FleetSyncState()
+	if st.Schedulable != "cordoned" || st.DefaultPolicy != "spread" || st.DefaultMemMB != 16384 ||
+		st.DefaultSMPct != 60 || st.HeadroomMB != 2048 || st.MaxSlicesPerGPU != 4 || !st.EnforceSMCap {
+		t.Fatalf("unexpected synced policy state: %+v", st)
+	}
+
+	// 1. Cordoned node rejects normal pods in HandleMutatePod with 409 Conflict.
+	denied := admit(t, srv, "cordon-deny", false, gpuPod(map[string]string{"nvidia.com/vgpu": "1"}, nil))
+	if denied.Allowed || denied.Status == nil || denied.Status.Code != http.StatusConflict || !strings.Contains(denied.Status.Message, "cordoned") {
+		t.Fatalf("expected cordoned node to reject pod with 409, got %+v", denied)
+	}
+
+	// 2. open-vgpu.ai/force-schedule: "true" bypasses cordon gate and applies synced auto-slicing defaults.
+	forcedPod := gpuPod(map[string]string{"nvidia.com/vgpu": "1"}, nil)
+	forcedPod["metadata"].(map[string]any)["annotations"] = map[string]string{"open-vgpu.ai/force-schedule": "true"}
+	forced := admit(t, srv, "cordon-force", false, forcedPod)
+	if !forced.Allowed {
+		t.Fatalf("expected force-schedule pod to bypass cordon, got %+v", forced.Status)
+	}
+	srv.Scheduler().ReleasePod("cordon-force")
+
+	// 3. Uncordon node and verify zero-gpumem pods inherit DefaultMemMB=16384, DefaultSMPct=60, and PolicySpread across 2 GPUs.
+	schedulable.Store("active")
+	if err := srv.PushFleetSyncOnce(context.Background(), hub.URL, "ovgpu_wt_auto", "k8s-auto-node", hub.Client()); err != nil {
+		t.Fatalf("PushFleetSyncOnce active: %v", err)
+	}
+
+	for i := 1; i <= 2; i++ {
+		pod := gpuPod(map[string]string{"nvidia.com/vgpu": "1"}, nil)
+		uid := "auto-pod-" + strconv.Itoa(i)
+		resp := admit(t, srv, uid, false, pod)
+		if !resp.Allowed {
+			t.Fatalf("auto-sliced pod %d refused: %+v", i, resp.Status)
+		}
+		raw, _ := json.Marshal(pod)
+		var doc map[string]any
+		_ = json.Unmarshal(raw, &doc)
+		applyPatch(t, doc, resp.Patch)
+		anns := doc["metadata"].(map[string]any)["annotations"].(map[string]any)
+		if anns["open-vgpu.ai/scheduler-policy"] != "spread" {
+			t.Fatalf("expected synced spread policy annotation, got %v", anns)
+		}
+		envList := doc["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]any)
+		envMap := map[string]any{}
+		for _, item := range envList {
+			m := item.(map[string]any)
+			envMap[m["name"].(string)] = m["value"]
+		}
+		if envMap["VGPU_MEM_LIMIT_MB"] != "16384" || envMap["VGPU_SM_LIMIT"] != "60" || envMap["CUDA_DEVICE_SM_LIMIT"] != "60" {
+			t.Fatalf("expected synced 16384 MiB / 60%% SM env injection, got %v", envMap)
+		}
+	}
+
+	// Spread placed 1 pod (60% SM) on GPU 0 and 1 pod (60% SM) on GPU 1, so a 3rd 60% SM pod cannot fit under EnforceSMCap.
+	gpuSummary, _ := srv.Scheduler().Summary()
+	if gpuSummary[0].ReservedMB != 16384 || gpuSummary[1].ReservedMB != 16384 ||
+		gpuSummary[0].ReservedCores != 60 || gpuSummary[1].ReservedCores != 60 {
+		t.Fatalf("expected spread across both GPUs at 16384 MiB / 60%% SM, got %+v", gpuSummary)
+	}
+	third := admit(t, srv, "auto-pod-3", false, gpuPod(map[string]string{"nvidia.com/vgpu": "1"}, nil))
+	if third.Allowed {
+		t.Fatal("expected 3rd 60% SM pod across 2 GPUs to be rejected by 100% SM cap")
+	}
+}

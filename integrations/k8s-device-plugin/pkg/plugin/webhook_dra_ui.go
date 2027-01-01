@@ -800,6 +800,50 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 
 	localNode := strings.TrimSpace(os.Getenv("NODE_NAME"))
 	foreignBoundNode := strings.TrimSpace(pod.Spec.NodeName) != "" && localNode != "" && strings.TrimSpace(pod.Spec.NodeName) != localNode
+	if !foreignBoundNode && !s.IsNodeSchedulable() && strings.TrimSpace(pod.Metadata.Annotations["open-vgpu.ai/force-schedule"]) != "true" {
+		s.bumpDenials()
+		reply(AdmissionRespV1{
+			Allowed: false,
+			Status: &AdmissionError{
+				Code:    http.StatusConflict,
+				Message: fmt.Sprintf("node is %s in Fleet Console", s.FleetSchedulable()),
+			},
+		})
+		return
+	}
+
+	syncSt := s.FleetSyncState()
+	hasExplicitPolicy := strings.TrimSpace(pod.Metadata.Annotations["open-vgpu.ai/scheduler-policy"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["hami.io/node-scheduler-policy"]) != ""
+	if !hasExplicitPolicy {
+		if strings.EqualFold(syncSt.DefaultPolicy, string(PolicySpread)) {
+			gpuReq.Policy = PolicySpread
+		} else if strings.EqualFold(syncSt.DefaultPolicy, string(PolicyBinpack)) {
+			gpuReq.Policy = PolicyBinpack
+		}
+	}
+	targetLimits := pod.Spec.Containers[targetIdx].Resources.Limits
+	hasExplicitMem := strings.TrimSpace(targetLimits["open-vgpu.ai/gpumem"]) != "" ||
+		strings.TrimSpace(targetLimits["nvidia.com/gpumem"]) != "" ||
+		strings.TrimSpace(targetLimits["open-vgpu.ai/gpumem-percentage"]) != "" ||
+		strings.TrimSpace(targetLimits["nvidia.com/gpumem-percentage"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["open-vgpu.ai/gpumem"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["nvidia.com/gpumem"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["open-vgpu.ai/gpumem-percentage"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["nvidia.com/gpumem-percentage"]) != "" ||
+		gpuReq.RunAIMigrated
+	if !hasExplicitMem && syncSt.DefaultMemMB >= 256 {
+		gpuReq.MemoryMBPerGPU = uint64(syncSt.DefaultMemMB)
+		gpuReq.MemoryPctPerGPU = 0
+	}
+	hasExplicitCores := strings.TrimSpace(targetLimits["open-vgpu.ai/gpucores"]) != "" ||
+		strings.TrimSpace(targetLimits["nvidia.com/gpucores"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["open-vgpu.ai/gpucores"]) != "" ||
+		strings.TrimSpace(pod.Metadata.Annotations["nvidia.com/gpucores"]) != ""
+	if !hasExplicitCores && gpuReq.ComputePctPerGPU == 0 && syncSt.EnforceSMCap && syncSt.DefaultSMPct >= 1 && syncSt.DefaultSMPct < 100 {
+		gpuReq.ComputePctPerGPU = syncSt.DefaultSMPct
+	}
+
 	if review.Request.DryRun || foreignBoundNode {
 		// Nothing is created on this node, so nothing may stay reserved locally.
 		gpuReq.PodUID = "dry-run/" + review.Request.UID
@@ -1262,8 +1306,8 @@ func (s *Server) RenderDashboardHTMLWithNonce(nonce string) string {
 				`<td class="mono">%d%% (w=%d)</td>`+
 				`<td class="mono">%d / %d</td>`+
 				`<td class="mono">%d MiB · %s%s</td>`+
-				`<td class="mono">$%.2f/hr · $%.0f/mo</td>`+
-				`<td class="mono">$%.2f/mo</td>`+
+				`<td class="mono">$%.1f/hr · $%.0f/mo</td>`+
+				`<td class="mono">$%.1f/mo</td>`+
 				`</tr>`,
 			html.EscapeString(t.Team),
 			html.EscapeString(string(t.Priority)),
@@ -1361,18 +1405,18 @@ func (s *Server) RenderDashboardHTMLWithNonce(nonce string) string {
 		"{{KPI_GPUS_SUB}}", html.EscapeString(gpuSub),
 		"{{KPI_SLICES}}", fmt.Sprintf("%d / %d", activeSlices, len(pods)),
 		"{{KPI_DENSITY}}", fmt.Sprintf("%.2f×", packingDensity),
-		"{{KPI_SAVINGS}}", fmt.Sprintf("$%.2f/hr", estSavingsHr),
+		"{{KPI_SAVINGS}}", fmt.Sprintf("$%.1f/hr", estSavingsHr),
 		"{{KPI_VRAM}}", fmt.Sprintf("%d / %d MiB", totalReservedMB, totalAllocMB),
 		"{{KPI_VRAM_PCT}}", fmt.Sprintf("%.1f%% reserved · %d MiB free", clusterVRAMPct, totalFreeMB),
 		"{{KPI_VRAM_BAR}}", fmt.Sprintf("%.1f", clusterVRAMPct),
 		"{{KPI_DENIALS}}", strconv.FormatUint(denials, 10),
 		"{{JAINS_INDEX}}", fmt.Sprintf("%.4f", quotaRep.JainsFairnessIndex),
-		"{{UNALLOC_IDLE_HR}}", fmt.Sprintf("$%.2f/hr", quotaRep.UnallocatedIdleHourlyUSD),
+		"{{UNALLOC_IDLE_HR}}", fmt.Sprintf("$%.1f/hr", quotaRep.UnallocatedIdleHourlyUSD),
 		"{{NODUS_MO_TOTAL}}", fmt.Sprintf("$%.0f/mo", quotaRep.NodeNodusSoftwareMonthlyUSD),
 		"{{AUTOSCALE_BADGE}}", autoBadge,
 		"{{AUTOSCALE_REASON}}", html.EscapeString(autoRep.Reason),
 		"{{AUTOSCALE_DND}}", html.EscapeString(doNotDisrupt),
-		"{{AUTOSCALE_SAVINGS}}", fmt.Sprintf("$%.2f/hr", autoRep.PotentialHourlySavingsUSD),
+		"{{AUTOSCALE_SAVINGS}}", fmt.Sprintf("$%.1f/hr", autoRep.PotentialHourlySavingsUSD),
 		"{{POD_COUNT}}", strconv.Itoa(len(pods)),
 		"{{GPU_CARDS}}", cards.String(),
 		"{{QUOTA_ROWS}}", quotaRows.String(),
