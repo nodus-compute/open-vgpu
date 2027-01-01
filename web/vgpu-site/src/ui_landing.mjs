@@ -355,21 +355,16 @@ details:not([open])::details-content { block-size: 0; }
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 20px;
-}
-.hw-picker label {
-  font: 500 11px/1 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--quiet);
+  padding: 10px 18px;
+  flex-wrap: wrap;
 }
 .hw-select {
   background: var(--wash);
   border: 1px solid #d0c2dc;
-  min-height: 36px;
+  min-height: 34px;
   padding: 4px 12px;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 560;
   color: var(--ink);
 }
 .mode-group {
@@ -380,8 +375,8 @@ details:not([open])::details-content { block-size: 0; }
   background: transparent;
   border: 0;
   border-left: 1px solid var(--line);
-  padding: 14px 20px;
-  font-size: 14px;
+  padding: 12px 18px;
+  font-size: 13.5px;
   font-weight: 550;
   color: var(--quiet);
   transition: background 0.15s, color 0.15s;
@@ -399,23 +394,7 @@ details:not([open])::details-content { block-size: 0; }
   box-shadow: inset 0 -3px var(--purple);
 }
 
-.slicer-stage { padding: clamp(20px, 2.4vw, 30px); }
-.bar-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.gpu-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 20px;
-  font-weight: 550;
-  letter-spacing: -0.035em;
-  color: var(--ink);
-}
+.slicer-stage { padding: clamp(18px, 2.2vw, 26px); }
 .engine-pill {
   font: 500 11.5px/1.2 var(--mono);
   padding: 4px 9px;
@@ -431,7 +410,7 @@ details:not([open])::details-content { block-size: 0; }
 
 .hbm-bar-wrap {
   position: relative;
-  margin: 18px 0 10px;
+  margin: 0 0 16px;
 }
 .hbm-bar {
   min-height: 42px;
@@ -507,13 +486,13 @@ details:not([open])::details-content { block-size: 0; }
   min-width: 0;
 }
 .slice-dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   flex-shrink: 0;
 }
 .slice-name-txt {
   font-weight: 560;
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: -0.02em;
   color: var(--ink);
   white-space: nowrap;
@@ -521,8 +500,10 @@ details:not([open])::details-content { block-size: 0; }
   text-overflow: ellipsis;
 }
 .slice-role-txt {
-  font: 400 12px/1.3 var(--mono);
+  font: 400 11.5px/1 var(--mono);
   color: var(--quiet);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .slice-slider-col input[type="range"] {
   width: 100%;
@@ -674,10 +655,10 @@ table.compare-table {
   border-collapse: separate;
   border-spacing: 0;
   font-size: 14px;
-  --col-2: "VRAM Limit";
+  --col-2: "VRAM";
   --col-3: "cuMemGetInfo";
-  --col-4: "SM Control";
-  --col-5: "Portability";
+  --col-4: "SM";
+  --col-5: "Footprint";
 }
 .compare-table th, .compare-table td {
   padding: 13px 16px;
@@ -797,25 +778,20 @@ footer {
   color: #fff;
 }
 .foot {
-  padding-block: clamp(36px, 4.5vw, 64px);
+  padding-block: clamp(28px, 3.6vw, 44px);
 }
 .interior-foot {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 30px;
+  align-items: center;
+  gap: 24px;
 }
 .interior-foot .brand-sub { color: #d6bfe7; }
-.foot-tagline {
-  margin-top: 10px;
-  color: #c5bccd;
-  font-size: 14px;
-}
 .interior-foot nav {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 22px;
-  font-size: 14.5px;
+  font-size: 14px;
 }
 .interior-foot nav a { color: #fff; }
 .interior-foot nav a:last-child { color: #d6bfe7; }
@@ -901,18 +877,18 @@ footer {
   <section class="hero-band" aria-labelledby="hero-heading">
     <div class="frame hero-grid">
       <div class="hero-copy">
-        <p class="tag">Apache-2.0 · Open-Source GPU Slicing</p>
+        <p class="tag">Apache-2.0 · C11</p>
         <h1 id="hero-heading">Run several AI jobs on one NVIDIA GPU. <em>Zero OOMs.</em></h1>
-        <p class="hero-sub">Hard per-process VRAM and SM limits in 600 lines of zero-header C11.</p>
+        <p class="hero-sub">Per-process VRAM and SM caps. Zero driver patches.</p>
         <div class="hero-actions">
-          <a class="action" href="/fleet">Open Fleet Console</a>
-          <a class="action secondary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab_quickstart.ipynb" target="_blank" rel="noopener">60s Colab Demo</a>
+          <a class="action" href="/fleet">Fleet Console</a>
+          <a class="action secondary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab_quickstart.ipynb" target="_blank" rel="noopener">Colab Demo</a>
         </div>
       </div>
 
       <div class="install-panel" role="region" aria-label="Install open-vgpu">
         <div class="install-panel-head">
-          <span>Quickstart · Linux &amp; CUDA</span>
+          <span>Quickstart</span>
           <span>libopenvgpu.so</span>
         </div>
         <div class="install-cmd-row">
@@ -924,7 +900,7 @@ footer {
           <button type="button" class="copy-btn alt-copy-btn" data-copy-id="quickstart-run-cmd">Copy</button>
         </div>
         <details class="install-more">
-          <summary>SM cap &amp; Kubernetes Helm</summary>
+          <summary>Kubernetes &amp; Helm</summary>
           <div class="alt-installs">
             <div class="alt-row">
               <code class="alt-code" id="alt-cmd-sm">open-vgpu run -g 0 -m 16g --sm 50% -- vllm serve Qwen/Qwen3-8B</code>
@@ -940,55 +916,47 @@ footer {
     </div>
   </section>
 
-  <!-- 01 · INTERACTIVE SLICER -->
+  <!-- 01 · SLICER -->
   <section class="frame chapter" id="slicer" aria-labelledby="slicer-heading">
     <div class="section-head">
-      <span class="section-index">01 · Interactive Slicer</span>
-      <h2 id="slicer-heading">Pack one card. <em>Contain every spike.</em></h2>
+      <span class="section-index">01 · Slicer</span>
+      <h2 id="slicer-heading">Share one GPU. <em>Isolate memory.</em></h2>
     </div>
 
     <div class="slicer-card">
       <div class="slicer-top">
         <div class="hw-picker">
-          <label for="hw-select">GPU</label>
-          <select id="hw-select" class="hw-select">
+          <select id="hw-select" class="hw-select" aria-label="Select GPU model">
             <option value="h100" selected>H100 80 GB</option>
             <option value="a100">A100 80 GB</option>
             <option value="h200">H200 141 GB</option>
             <option value="rtx4090">RTX 4090 24 GB</option>
           </select>
+          <span class="engine-pill" id="slicer-engine-badge">80 GiB cap</span>
+          <span class="vram-summary-txt" id="slicer-vram-kpi">74 / 80 GiB · 6 GiB free</span>
+          <span id="slicer-gpu-title" hidden>H100 80 GB</span>
+          <span id="hbm-caption-left" hidden></span>
+          <span id="slicer-save-kpi" hidden></span>
         </div>
         <div class="mode-group" role="group" aria-label="Memory mode">
-          <button type="button" class="mode-btn active" data-mode="oss" aria-pressed="true">Fixed limits (Apache-2.0)</button>
+          <button type="button" class="mode-btn active" data-mode="oss" aria-pressed="true">Apache-2.0</button>
           <button type="button" class="mode-btn mode-fabric" data-mode="fabric" aria-pressed="false">Nodus Fabric</button>
         </div>
       </div>
 
       <div class="slicer-stage">
-        <div class="bar-summary">
-          <div class="gpu-heading">
-            <span id="slicer-gpu-title">H100 80 GB</span>
-            <span class="engine-pill" id="slicer-engine-badge">Fixed cap · 80 GiB</span>
-          </div>
-          <div class="vram-summary-txt" id="slicer-vram-kpi">74 / 80 GiB assigned · 6 GiB free</div>
-        </div>
-
         <div class="hbm-bar-wrap">
-          <div class="hbm-phys-label" id="hbm-phys-label" hidden>80 GiB physical card</div>
+          <div class="hbm-phys-label" id="hbm-phys-label" hidden>80 GiB physical</div>
           <div class="hbm-phys-marker" id="hbm-phys-marker" hidden></div>
           <div class="hbm-bar" id="hbm-bar" role="img" aria-label="GPU VRAM allocation bar"></div>
-        </div>
-        <div class="bar-caption">
-          <span id="hbm-caption-left">Exact per-slice cuMemGetInfo ceiling.</span>
-          <span class="bar-kpi-mono" id="slicer-save-kpi">4 jobs · 1 GPU</span>
         </div>
 
         <div class="slices-list" id="slices-list"></div>
 
         <div class="slicer-actions">
           <div class="slicer-btn-row">
-            <button type="button" class="btn-oom" id="sim-oom-btn">Simulate out-of-memory error</button>
-            <button type="button" class="btn-subtle" id="add-slice-btn">+ Add job</button>
+            <button type="button" class="btn-oom" id="sim-oom-btn" aria-label="Simulate out-of-memory error">Simulate OOM</button>
+            <button type="button" class="btn-subtle" id="add-slice-btn">+ Slice</button>
           </div>
           <span class="denials-txt" id="denials-counter">Contained OOM denials: 0</span>
         </div>
@@ -996,108 +964,108 @@ footer {
         <div class="oom-receipt" id="oom-receipt" role="status" aria-live="polite" hidden></div>
 
         <details class="disclosure-drawer">
-          <summary>Generated CLI commands &amp; Kubernetes YAML</summary>
+          <summary>CLI &amp; Kubernetes YAML</summary>
           <div class="config-card">
             <div class="config-bar">
               <div class="cfg-tabs" role="tablist" aria-label="Configuration format">
-                <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI commands</button>
-                <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes YAML</button>
+                <button type="button" class="cfg-tab active" data-cfg="cli" role="tab" aria-selected="true">CLI</button>
+                <button type="button" class="cfg-tab" data-cfg="k8s" role="tab" aria-selected="false">Kubernetes</button>
               </div>
               <button type="button" class="copy-btn" id="cfg-copy-btn">Copy</button>
             </div>
-            <pre class="config-pre" role="region" aria-label="Generated configuration" tabindex="0"><code id="cfg-output"></code></pre>
+            <pre class="config-pre" role="region" aria-label="Generated configuration"><code id="cfg-output"></code></pre>
           </div>
         </details>
       </div>
     </div>
   </section>
 
-  <!-- 02 · STACK COMPARISON -->
+  <!-- 02 · STACK -->
   <section class="managed" id="comparison" aria-labelledby="comparison-heading">
     <div class="frame">
       <div class="section-head">
-        <span class="section-index">02 · Stack Comparison</span>
+        <span class="section-index">02 · Stack</span>
         <h2 id="comparison-heading">Built for <em>your stack.</em></h2>
       </div>
 
-      <div class="table-wrap" role="region" aria-labelledby="comparison-heading" tabindex="0">
+      <div class="table-wrap" role="region" aria-labelledby="comparison-heading">
         <table class="compare-table">
           <caption class="visually-hidden">Stack comparison across open-vgpu, Project-HAMi, MPS and Time-Slicing, MIG and K8s DRA, KAI Scheduler, SkyPilot and dstack, and Nodus Fabric</caption>
           <thead>
             <tr>
               <th scope="col">Layer</th>
-              <th scope="col">VRAM Limit</th>
+              <th scope="col">VRAM</th>
               <th scope="col">cuMemGetInfo</th>
-              <th scope="col">SM Control</th>
-              <th scope="col">Portability</th>
+              <th scope="col">SM</th>
+              <th scope="col">Footprint</th>
             </tr>
           </thead>
           <tbody>
             <tr class="row-highlight">
-              <th scope="row">open-vgpu (Apache-2.0)</th>
-              <td>Hard per-slice cap</td>
-              <td>Exact slice size</td>
-              <td>Duty-cycle (<code>--sm</code>)</td>
-              <td>~600 LOC C11 · glibc 2.31+</td>
+              <th scope="row">open-vgpu</th>
+              <td>Hard cap</td>
+              <td>Exact slice</td>
+              <td><code>--sm</code> duty-cycle</td>
+              <td>600 LOC C11 · glibc 2.31+</td>
             </tr>
             <tr>
               <th scope="row">Project-HAMi (HAMi)</th>
-              <td>Hard cap (+9.6% launch)</td>
-              <td>Leaks host VRAM</td>
-              <td>Token-bucket (+9.6%)</td>
-              <td>~22.7k LOC CMake</td>
+              <td>Hard cap</td>
+              <td>Host total</td>
+              <td>Token bucket (+9.6%)</td>
+              <td>22.7k LOC CMake</td>
             </tr>
             <tr>
               <th scope="row">MPS / Time-Slicing</th>
-              <td>Uncapped or shared fault</td>
-              <td>Physical GPU total</td>
-              <td>Static MPS thread %</td>
+              <td>Shared / none</td>
+              <td>Host total</td>
+              <td>Static MPS %</td>
               <td>All NVIDIA GPUs</td>
             </tr>
             <tr>
               <th scope="row">MIG / K8s DRA</th>
-              <td>Fixed hardware slices</td>
-              <td>Hardware slice size</td>
-              <td>Fixed SM slices</td>
-              <td>A100 / H100 / B200 only</td>
+              <td>Hardware slice</td>
+              <td>Slice total</td>
+              <td>Fixed SMs</td>
+              <td>A100 / H100 / B200</td>
             </tr>
             <tr>
               <th scope="row">KAI Scheduler</th>
-              <td>Cluster queue only</td>
-              <td>Pairs with <code>open-vgpu</code></td>
+              <td>Cluster queue</td>
+              <td>With <code>open-vgpu</code></td>
               <td>Cluster quota</td>
               <td>Kubernetes</td>
             </tr>
             <tr>
               <th scope="row">SkyPilot &amp; dstack</th>
               <td>VM orchestrator</td>
-              <td>Pairs via <code>open-vgpu run</code></td>
-              <td>Pairs via <code>--sm</code></td>
-              <td>Multi-cloud &amp; SSH</td>
+              <td>With <code>open-vgpu</code></td>
+              <td>With <code>--sm</code></td>
+              <td>Multi-cloud</td>
             </tr>
             <tr>
               <th scope="row">Nodus Fabric</th>
-              <td>135.6% VMM ballooning</td>
-              <td>Dynamic virtual cap</td>
+              <td>135.6% VMM</td>
+              <td>Virtual cap</td>
               <td>5 ns Green Contexts</td>
-              <td>4-layer microVM</td>
+              <td>MicroVM</td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <div class="stack-actions">
-        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener"><span>Public Roadmap</span><span>→</span></a>
-        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener"><span>Contribute on GitHub</span><span>→</span></a>
-        <a href="/guides"><span>8 Stack Migration Guides</span><span>→</span></a>
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener"><span>Roadmap</span><span>→</span></a>
+        <a href="https://github.com/nodus-compute/open-vgpu/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener"><span>Contribute</span><span>→</span></a>
+        <a href="/guides"><span>8 Guides</span><span>→</span></a>
       </div>
 
       <details class="disclosure-drawer">
-        <summary>Runtime specifications &amp; benchmarks</summary>
+        <summary>Benchmarks &amp; specs</summary>
         <div class="specs-grid">
-          <div class="spec-cell">+0.08% launch · 32x cuGetProcAddress</div>
-          <div class="spec-cell">~600 LOC zero-header C11 · glibc 2.31+</div>
-          <div class="spec-cell">CDI v0.6 · K8s 1.32+ DRA · Helm</div>
+          <div class="spec-cell">+0.08% launch</div>
+          <div class="spec-cell">32x cuGetProcAddress</div>
+          <div class="spec-cell">CDI v0.6 · K8s 1.32+ DRA</div>
           <div class="spec-cell">Ampere · Ada · Hopper · Blackwell</div>
         </div>
       </details>
@@ -1107,15 +1075,12 @@ footer {
 
 <footer>
   <div class="frame foot interior-foot">
-    <div>
-      <a class="brand" href="#top"><i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span></a>
-      <p class="foot-tagline">Apache-2.0 GPU virtualization core by Nodus Compute.</p>
-    </div>
+    <a class="brand" href="#top"><i class="nodus" aria-hidden="true"></i>Nodus Compute<span class="brand-sub">/ open-vgpu</span></a>
     <nav aria-label="Footer">
       <a href="/guides">Migration Guides</a>
       <a href="/fleet">Fleet Console</a>
       <a href="/telemetry">Privacy</a>
-      <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md</a>
+      <a href="https://github.com/nodus-compute/open-vgpu/blob/main/ROADMAP.md" target="_blank" rel="noopener">Roadmap</a>
       <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noopener">GitHub</a>
       <a href="https://nodus-compute.ai" target="_blank" rel="noopener">nodus-compute.ai</a>
     </nav>
@@ -1136,18 +1101,18 @@ footer {
   var PALETTE = ['#654a7d', '#211c29', '#4834bd', '#8976ab', '#2c7a1b', '#9e5a2a'];
 
   var EXTRA_WORKLOADS = [
-    { name: 'SGLang DeepSeek-R1', shortName: 'SGLang', role: '30% SM · serving', cmd: 'python3 -m sglang.launch_server --model deepseek-r1-distill', gib80: 16, gib24: 4 },
-    { name: 'BGE Reranker', shortName: 'Rerank', role: '15% SM · embeddings', cmd: 'python3 reranker_service.py --port 8082', gib80: 8, gib24: 2 },
-    { name: 'ResNet Vision Batch', shortName: 'Vision', role: '20% SM · batch', cmd: 'python3 vision_worker.py --batch 128', gib80: 10, gib24: 3 }
+    { name: 'SGLang DeepSeek-R1', shortName: 'SGLang', role: '30% SM', cmd: 'python3 -m sglang.launch_server --model deepseek-r1-distill', gib80: 16, gib24: 4 },
+    { name: 'BGE Reranker', shortName: 'Rerank', role: '15% SM', cmd: 'python3 reranker_service.py --port 8082', gib80: 8, gib24: 2 },
+    { name: 'ResNet Vision Batch', shortName: 'Vision', role: '20% SM', cmd: 'python3 vision_worker.py --batch 128', gib80: 10, gib24: 3 }
   ];
 
   function defaultSlicesFor(hwId) {
     var small = hwId === 'rtx4090';
     return [
-      { id: 's1', name: 'vLLM Qwen3-32B', shortName: 'vLLM', role: '45% SM · serving', gib: small ? 10 : 36, cmd: 'vllm serve Qwen/Qwen3-32B-AWQ --port 8000' },
-      { id: 's2', name: 'GRPO RL Rollout', shortName: 'RL', role: '25% SM · training', gib: small ? 6 : 20, cmd: 'python3 grpo_rollout.py --steps 5000' },
-      { id: 's3', name: 'Whisper-v3 Voice', shortName: 'Voice', role: '15% SM · speech', gib: small ? 4 : 10, cmd: 'python3 whisper_stream.py --port 8081' },
-      { id: 's4', name: 'PyTorch Dev Sandbox', shortName: 'Dev', role: '15% SM · notebook', gib: small ? 3 : 8, cmd: 'jupyter lab --no-browser --port 8888' }
+      { id: 's1', name: 'vLLM Qwen3-32B', shortName: 'vLLM', role: '45% SM', gib: small ? 10 : 36, cmd: 'vllm serve Qwen/Qwen3-32B-AWQ --port 8000' },
+      { id: 's2', name: 'GRPO RL Rollout', shortName: 'RL', role: '25% SM', gib: small ? 6 : 20, cmd: 'python3 grpo_rollout.py --steps 5000' },
+      { id: 's3', name: 'Whisper-v3 Voice', shortName: 'Voice', role: '15% SM', gib: small ? 4 : 10, cmd: 'python3 whisper_stream.py --port 8081' },
+      { id: 's4', name: 'PyTorch Dev Sandbox', shortName: 'Dev', role: '15% SM', gib: small ? 3 : 8, cmd: 'jupyter lab --no-browser --port 8888' }
     ];
   }
 
@@ -1278,19 +1243,19 @@ footer {
     byId('slicer-gpu-title').textContent = hw.name;
     var badge = byId('slicer-engine-badge');
     if (state.mode === 'fabric') {
-      badge.textContent = 'Nodus Fabric · 135.6% VMM (' + ceiling + ' GiB)';
+      badge.textContent = '135.6% VMM · ' + ceiling + ' GiB';
       badge.style.color = '#654a7d';
       badge.style.borderColor = '#b9a0cf';
       badge.style.background = '#eae4f6';
     } else {
-      badge.textContent = 'Fixed cap · ' + hw.memGib + ' GiB';
+      badge.textContent = hw.memGib + ' GiB cap';
       badge.style.color = '#4c375e';
       badge.style.borderColor = '#d0c2dc';
       badge.style.background = '#eee8f4';
     }
 
-    byId('slicer-vram-kpi').textContent = totalGib + ' / ' + ceiling + ' GiB assigned · ' + freeGib + ' GiB free';
-    byId('slicer-save-kpi').textContent = state.slices.length + ' jobs · 1 GPU';
+    byId('slicer-vram-kpi').textContent = totalGib + ' / ' + ceiling + ' GiB · ' + freeGib + ' GiB free';
+    byId('slicer-save-kpi').textContent = state.slices.length + ' slices';
 
     var physMarker = byId('hbm-phys-marker');
     var physLabel = byId('hbm-phys-label');
@@ -1298,7 +1263,7 @@ footer {
       var pctPhys = ((hw.memGib / ceiling) * 100).toFixed(2) + '%';
       physMarker.style.left = pctPhys;
       physLabel.style.left = pctPhys;
-      physLabel.textContent = hw.memGib + ' GiB physical card';
+      physLabel.textContent = hw.memGib + ' GiB physical';
       physMarker.hidden = false;
       physLabel.hidden = false;
     } else {
@@ -1319,12 +1284,6 @@ footer {
       bar.appendChild(seg);
     }
 
-    if (state.mode === 'fabric') {
-      byId('hbm-caption-left').textContent = '2 MiB CUDA VMM ballooning up to 135.6% virtual VRAM.';
-    } else {
-      byId('hbm-caption-left').textContent = 'Exact per-slice cuMemGetInfo ceiling.';
-    }
-
     var list = byId('slices-list');
     while (list.firstChild) list.removeChild(list.firstChild);
 
@@ -1337,18 +1296,15 @@ footer {
       var dot = document.createElement('span');
       dot.className = 'slice-dot';
       dot.style.background = PALETTE[idx % PALETTE.length];
-      var textWrap = document.createElement('div');
-      textWrap.style.minWidth = '0';
-      var nameEl = document.createElement('div');
+      var nameEl = document.createElement('span');
       nameEl.className = 'slice-name-txt';
       nameEl.textContent = slice.name;
-      var roleEl = document.createElement('div');
+      var roleEl = document.createElement('span');
       roleEl.className = 'slice-role-txt';
       roleEl.textContent = slice.role;
-      textWrap.appendChild(nameEl);
-      textWrap.appendChild(roleEl);
       idCol.appendChild(dot);
-      idCol.appendChild(textWrap);
+      idCol.appendChild(nameEl);
+      idCol.appendChild(roleEl);
 
       var sliderCol = document.createElement('div');
       sliderCol.className = 'slice-slider-col';
