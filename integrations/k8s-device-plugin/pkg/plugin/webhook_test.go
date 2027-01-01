@@ -348,3 +348,82 @@ func TestGPUMemAcceptsTheAPIServersThousands(t *testing.T) {
 		}
 	}
 }
+
+func nodeNameIn(node string) map[string]any {
+	return map[string]any{"key": "metadata.name", "operator": "In", "values": []any{node}}
+}
+
+// The GPU UUIDs written into a pod belong to the node whose plugin answered, so the scheduler
+// must not be left free to put the pod anywhere else.
+func TestWebhookPinsThePodToItsOwnNode(t *testing.T) {
+	t.Setenv("NODE_NAME", "node-a")
+	zone := map[string]any{"key": "zone", "operator": "In", "values": []any{"a"}}
+	for name, affinity := range map[string]map[string]any{
+		"no affinity":       nil,
+		"pod affinity only": {"podAntiAffinity": map[string]any{}},
+		"preferred only":    {"nodeAffinity": map[string]any{"preferredDuringSchedulingIgnoredDuringExecution": []any{}}},
+		"two terms": {"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
+			"nodeSelectorTerms": []any{
+				map[string]any{"matchExpressions": []any{zone}},
+				map[string]any{"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "NotIn", "values": []any{"node-z"}}}},
+			}}}},
+	} {
+		srv := oneGPUServer(t)
+		pod := gpuPod(map[string]string{"nvidia.com/gpumem": "4096"}, nil)
+		if affinity != nil {
+			pod["spec"].(map[string]any)["affinity"] = affinity
+		}
+		resp := admit(t, srv, "pin", false, pod)
+		if !resp.Allowed {
+			t.Fatalf("%s: refused: %+v", name, resp.Status)
+		}
+		raw, _ := json.Marshal(pod)
+		var doc map[string]any
+		_ = json.Unmarshal(raw, &doc)
+		applyPatch(t, doc, resp.Patch)
+		raw, _ = json.Marshal(doc)
+		var got partialPod
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if node := boundNode(&got); node != "node-a" {
+			t.Errorf("%s: pod can still be scheduled away from node-a (bound to %q): %s", name, node, raw)
+		}
+		if name == "two terms" {
+			terms := doc["spec"].(map[string]any)["affinity"].(map[string]any)["nodeAffinity"].(map[string]any)["requiredDuringSchedulingIgnoredDuringExecution"].(map[string]any)["nodeSelectorTerms"].([]any)
+			if terms[0].(map[string]any)["matchExpressions"] == nil || len(terms[1].(map[string]any)["matchFields"].([]any)) != 2 {
+				t.Errorf("the pod's own node rules were not kept: %s", raw)
+			}
+		}
+	}
+}
+
+// A pod that already has a node cannot be given the GPUs of another one.
+func TestWebhookRefusesPodsBoundToAnotherNode(t *testing.T) {
+	t.Setenv("NODE_NAME", "node-a")
+	daemonSetAffinity := func(node string) map[string]any {
+		return map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
+			"nodeSelectorTerms": []any{map[string]any{"matchFields": []any{nodeNameIn(node)}}}}}}
+	}
+	srv := oneGPUServer(t)
+	for _, node := range []string{"node-b", "node-a"} {
+		for _, how := range []string{"nodeName", "affinity"} {
+			pod := gpuPod(map[string]string{"nvidia.com/gpumem": "4096"}, nil)
+			if how == "nodeName" {
+				pod["spec"].(map[string]any)["nodeName"] = node
+			} else {
+				pod["spec"].(map[string]any)["affinity"] = daemonSetAffinity(node)
+			}
+			resp := admit(t, srv, node+how, false, pod)
+			if resp.Allowed != (node == "node-a") {
+				t.Fatalf("pod bound to %s by %s: allowed=%v (%+v)", node, how, resp.Allowed, resp.Status)
+			}
+			if resp.Allowed && bytes.Contains(resp.Patch, []byte("/spec/affinity")) {
+				t.Errorf("pod already bound to this node by %s had its affinity changed: %s", how, resp.Patch)
+			}
+		}
+	}
+	if _, pods := srv.Scheduler().Summary(); len(pods) != 2 {
+		t.Fatalf("%d reservations, want the 2 pods of node-a only", len(pods))
+	}
+}

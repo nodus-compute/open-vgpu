@@ -67,6 +67,8 @@ chargeback:
 # Before enabling, create a kubernetes.io/tls Secret named tlsSecretName in the release namespace,
 # with a certificate valid for <release>-webhook.<namespace>.svc. Set caBundle to its CA (base64)
 # unless a CA injector such as cert-manager fills it in.
+# A gpumem / gpucores pod gets GPUs of the node whose plugin answered the request and is pinned to
+# that node with a node affinity. It is refused when that node is full, even if another has room.
 webhook:
   enabled: false
   servicePort: 443

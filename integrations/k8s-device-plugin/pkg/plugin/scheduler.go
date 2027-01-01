@@ -721,7 +721,12 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 		gpuIdxs[i] = c.idx
 		gpuUUIDs[i] = st.gpu.UUID
 		memPerGPU[i] = c.needMB
-		visParts[i] = strconv.Itoa(c.idx)
+		// The runtime injects only the chosen GPUs and CUDA renumbers them from 0,
+		// so a host index is wrong for any GPU but the first. UUIDs are stable.
+		visParts[i] = st.gpu.UUID
+		if visParts[i] == "" {
+			visParts[i] = strconv.Itoa(c.idx)
+		}
 		devNodes = append(devNodes, DeviceNodeSpec{
 			HostPath:      devicePath(st.gpu),
 			ContainerPath: devicePath(st.gpu),

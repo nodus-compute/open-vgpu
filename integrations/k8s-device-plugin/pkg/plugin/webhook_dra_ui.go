@@ -78,7 +78,16 @@ type partialPod struct {
 		Annotations  map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
-		NodeName            string             `json:"nodeName"`
+		NodeName string `json:"nodeName"`
+		Affinity *struct {
+			NodeAffinity *struct {
+				Required *struct {
+					NodeSelectorTerms []struct {
+						MatchFields []nodeFieldRequirement `json:"matchFields"`
+					} `json:"nodeSelectorTerms"`
+				} `json:"requiredDuringSchedulingIgnoredDuringExecution"`
+			} `json:"nodeAffinity"`
+		} `json:"affinity"`
 		HostPID             bool               `json:"hostPID"`
 		HostNetwork         bool               `json:"hostNetwork"`
 		HostIPC             bool               `json:"hostIPC"`
@@ -88,6 +97,66 @@ type partialPod struct {
 		InitContainers      []partialContainer `json:"initContainers"`
 		EphemeralContainers []partialContainer `json:"ephemeralContainers"`
 	} `json:"spec"`
+}
+
+type nodeFieldRequirement struct {
+	Key      string   `json:"key"`
+	Operator string   `json:"operator"`
+	Values   []string `json:"values"`
+}
+
+// boundNode returns the node a pod is already tied to, by spec.nodeName or by the metadata.name
+// affinity a DaemonSet sets, and "" while the scheduler is still free to choose.
+func boundNode(pod *partialPod) string {
+	if n := strings.TrimSpace(pod.Spec.NodeName); n != "" {
+		return n
+	}
+	aff := pod.Spec.Affinity
+	if aff == nil || aff.NodeAffinity == nil || aff.NodeAffinity.Required == nil {
+		return ""
+	}
+	node := ""
+	for _, term := range aff.NodeAffinity.Required.NodeSelectorTerms {
+		name := ""
+		for _, f := range term.MatchFields {
+			if f.Key == "metadata.name" && f.Operator == "In" && len(f.Values) == 1 {
+				name = f.Values[0]
+			}
+		}
+		if name == "" || (node != "" && name != node) {
+			return ""
+		}
+		node = name
+	}
+	return node
+}
+
+// pinToNodeOps keeps a pod the scheduler has yet to place on `node`. Node selector terms are ORed,
+// so every term gets the requirement.
+func pinToNodeOps(pod *partialPod, node string) []jsonPatchOp {
+	const required = "requiredDuringSchedulingIgnoredDuringExecution"
+	field := map[string]any{"key": "metadata.name", "operator": "In", "values": []string{node}}
+	selector := map[string]any{"nodeSelectorTerms": []any{map[string]any{"matchFields": []any{field}}}}
+	aff := pod.Spec.Affinity
+	switch {
+	case aff == nil:
+		return []jsonPatchOp{{Op: "add", Path: "/spec/affinity",
+			Value: map[string]any{"nodeAffinity": map[string]any{required: selector}}}}
+	case aff.NodeAffinity == nil:
+		return []jsonPatchOp{{Op: "add", Path: "/spec/affinity/nodeAffinity", Value: map[string]any{required: selector}}}
+	case aff.NodeAffinity.Required == nil || len(aff.NodeAffinity.Required.NodeSelectorTerms) == 0:
+		return []jsonPatchOp{{Op: "add", Path: "/spec/affinity/nodeAffinity/" + required, Value: selector}}
+	}
+	var ops []jsonPatchOp
+	for i, term := range aff.NodeAffinity.Required.NodeSelectorTerms {
+		path := fmt.Sprintf("/spec/affinity/nodeAffinity/%s/nodeSelectorTerms/%d/matchFields", required, i)
+		if term.MatchFields == nil {
+			ops = append(ops, jsonPatchOp{Op: "add", Path: path, Value: []any{field}})
+		} else {
+			ops = append(ops, jsonPatchOp{Op: "add", Path: path + "/-", Value: field})
+		}
+	}
+	return ops
 }
 
 var webhookGPUAnnotationKeys = [...]string{
@@ -798,10 +867,20 @@ func (s *Server) HandleMutatePod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The GPUs handed out below are this node's, so the pod has to run here and nowhere else.
 	localNode := strings.TrimSpace(os.Getenv("NODE_NAME"))
-	foreignBoundNode := strings.TrimSpace(pod.Spec.NodeName) != "" && localNode != "" && strings.TrimSpace(pod.Spec.NodeName) != localNode
-	if review.Request.DryRun || foreignBoundNode {
-		// Nothing is created on this node, so nothing may stay reserved locally.
+	if target := boundNode(&pod); localNode != "" && target != localNode {
+		if target != "" {
+			s.bumpDenials()
+			reply(AdmissionRespV1{Allowed: false, Status: &AdmissionError{Code: http.StatusConflict, Message: fmt.Sprintf(
+				"pod is bound to node %q, but this request reached the open-vgpu plugin on node %q, which can only assign its own GPUs; retry the request",
+				target, localNode)}})
+			return
+		}
+		ops = append(ops, pinToNodeOps(&pod, localNode)...)
+	}
+	if review.Request.DryRun {
+		// Nothing is created, so nothing may stay reserved.
 		gpuReq.PodUID = "dry-run/" + review.Request.UID
 		defer s.sched.ReleasePod(gpuReq.PodUID)
 	}

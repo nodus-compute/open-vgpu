@@ -54,6 +54,29 @@ func TestDeviceNodeFollowsTheDriverMinor(t *testing.T) {
 	}
 }
 
+// A pod placed on the second GPU sees only that GPU, numbered 0 by CUDA, so the
+// host index 1 would select nothing.
+func TestSchedulerSelectsGPUsByUUID(t *testing.T) {
+	gpus := []PhysicalGPU{
+		{Index: 0, UUID: "GPU-aaaa", TotalMemoryMB: 24576},
+		{Index: 1, UUID: "GPU-bbbb", TotalMemoryMB: 24576},
+	}
+	sched, err := NewScheduler(gpus, 0, DefaultHostShimPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec, err := sched.SchedulePod(PodGPURequest{PodUID: "p", Count: 1, MemoryMBPerGPU: 1024, ComputePctPerGPU: 100,
+		UseGPUUUIDs: map[string]bool{"GPU-bbbb": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES"} {
+		if dec.Spec.Env[key] != "GPU-bbbb" {
+			t.Fatalf("%s = %q, want GPU-bbbb", key, dec.Spec.Env[key])
+		}
+	}
+}
+
 // Output shape taken from a 2x Tesla T4 host whose device nodes are /dev/nvidia6 and /dev/nvidia7.
 func TestParseSMIMinors(t *testing.T) {
 	out := `
