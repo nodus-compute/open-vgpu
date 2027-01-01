@@ -882,7 +882,7 @@ footer {
         <p class="hero-sub">Per-process VRAM and SM caps. Zero driver patches.</p>
         <div class="hero-actions">
           <a class="action" href="/fleet">Fleet Console</a>
-          <a class="action secondary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab_quickstart.ipynb" target="_blank" rel="noopener">Colab Demo</a>
+          <a class="action secondary" href="https://colab.research.google.com/github/nodus-compute/open-vgpu/blob/main/examples/colab/open_vgpu_quickstart_and_stress.ipynb" target="_blank" rel="noopener">Colab Demo</a>
         </div>
       </div>
 
@@ -907,7 +907,7 @@ footer {
               <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-sm">Copy</button>
             </div>
             <div class="alt-row">
-              <code class="alt-code" id="alt-cmd-helm">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.4.0</code>
+              <code class="alt-code" id="alt-cmd-helm">helm install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --version 0.5.0</code>
               <button type="button" class="copy-btn alt-copy-btn" data-copy-id="alt-cmd-helm">Copy</button>
             </div>
           </div>
