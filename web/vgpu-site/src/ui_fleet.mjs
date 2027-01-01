@@ -1263,6 +1263,205 @@ dialog.cmdk-modal {
 }
 .cmdk-item-hint { font-family: var(--nd-font-mono); font-size: 11px; color: var(--nd-text-muted); }
 
+/* Canonical Nodus Sharp Range Sliders (Modern Web Guidance) */
+input[type="range"].nd-range {
+  --range-pct: 25%;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"].nd-range:focus-visible {
+  outline: 2px solid var(--nd-focus-color);
+  outline-offset: 3px;
+}
+input[type="range"].nd-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--purple) 0%, var(--purple) var(--range-pct), var(--vram-track) var(--range-pct), var(--vram-track) 100%);
+}
+input[type="range"].nd-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 0;
+  background: var(--ink);
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 1px var(--ink);
+  transition: background 100ms ease-out;
+}
+input[type="range"].nd-range:hover::-webkit-slider-thumb {
+  background: var(--purple);
+  box-shadow: 0 0 0 1px var(--purple);
+}
+input[type="range"].nd-range::-moz-range-track {
+  height: 6px;
+  border: 1px solid #c7bcd2;
+  border-radius: 0;
+  background: var(--vram-track);
+}
+input[type="range"].nd-range::-moz-range-progress {
+  height: 6px;
+  background: var(--purple);
+}
+input[type="range"].nd-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--ink);
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+/* Syntax-Colored & Linted Code Containers */
+.nd-code-box {
+  border: 1px solid #d4cbd9;
+  background: #f8fafc;
+  border-radius: 0;
+}
+.nd-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+.nd-code-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.nd-lint-chip {
+  color: var(--nd-success-fg);
+  font-weight: 560;
+}
+.nd-lint-chip[data-valid="false"] {
+  color: var(--nd-danger-fg);
+}
+.nd-code-box .code-well {
+  border: 0;
+  background: #f8fafc;
+  margin: 0;
+}
+.tok-kw { color: #7c3aed; font-weight: 560; }
+.tok-fn { color: #2563eb; }
+.tok-type { color: #0f766e; }
+.tok-str { color: #15803d; }
+.tok-num { color: #c2410c; }
+.tok-key { color: #0369a1; font-weight: 540; }
+.tok-flag { color: #4f46e5; }
+.tok-env { color: #b45309; }
+.tok-cmt { color: #64748b; }
+
+/* Simulated Node Notice Bar */
+.sim-notice-bar {
+  background: var(--nd-warning-bg);
+  border: 1px solid var(--nd-warning-border);
+  box-shadow: inset 3px 0 var(--nd-warning-dot);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--nd-warning-fg);
+}
+
+/* Auto-Slicing Policy Studio & Real-Time GPU Bars */
+.preset-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.policy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+  gap: 16px;
+  align-items: start;
+}
+.live-preview-box {
+  border: 1px solid #d4cbd9;
+  background: var(--wash);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.live-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.live-bar-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.live-gpu-bar {
+  display: flex;
+  height: 12px;
+  width: 100%;
+  background: var(--vram-track);
+  border: 1px solid #c7bcd2;
+  overflow: hidden;
+  gap: 1px;
+}
+.live-gpu-seg {
+  height: 100%;
+  min-width: 2px;
+  transition: width 40ms linear;
+}
+.live-gpu-seg-proposed {
+  background: repeating-linear-gradient(
+    -45deg,
+    #654a7d,
+    #654a7d 5px,
+    #8976ab 5px,
+    #8976ab 10px
+  );
+  box-shadow: inset 0 0 0 1px #211c29;
+}
+.live-gpu-seg-headroom {
+  background: #d4cbd9;
+}
+.live-gpu-seg-over {
+  background: var(--nd-danger-dot);
+}
+.launcher-hint {
+  font-size: 11.5px;
+  color: var(--nd-text-muted);
+  padding: 6px 10px;
+  border: 1px solid var(--nd-border-default);
+  background: var(--nd-bg-subtle);
+}
+.launcher-hint[data-kind="warn"] {
+  background: var(--nd-warning-bg);
+  border-color: var(--nd-warning-border);
+  color: var(--nd-warning-fg);
+}
+.launcher-hint[data-kind="error"] {
+  background: var(--nd-danger-bg);
+  border-color: var(--nd-danger-border);
+  color: var(--nd-danger-fg);
+}
+
 @container (width < 660px) {
   .data-table, .data-table thead, .data-table tbody, .data-table tr, .data-table th, .data-table td {
     display: block;
@@ -1289,7 +1488,7 @@ dialog.cmdk-modal {
 
 @media (max-width: 1040px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .enroll-grid { grid-template-columns: 1fr; }
+  .enroll-grid, .policy-grid { grid-template-columns: 1fr; }
   .console-header { flex-wrap: wrap; }
 }
 
@@ -1355,6 +1554,12 @@ dialog.cmdk-modal {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
                 <span class="nd-rail-label">Workloads</span>
                 <span class="nd-nav-count" id="nav-count-slices">23</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nd-nav-item" id="nav-policy" title="Auto-Slicing">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4m4 0h8M4 17h12m4 0h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+                <span class="nd-rail-label">Auto-Slicing</span>
               </button>
             </li>
             <li>
@@ -1470,17 +1675,32 @@ dialog.cmdk-modal {
           </div>
         </div>
 
+        <!-- Simulated Host Transparency Strip (shown only when simulated test nodes exist in Live mode) -->
+        <div class="sim-notice-bar" id="simulated-fleet-bar" hidden>
+          <span id="simulated-fleet-text">Simulated test host active · No physical GPU daemon connected</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-xs" id="remove-simulated-btn">Remove Simulated</button>
+            <button type="button" class="btn btn-xs btn-primary" id="connect-real-gpu-btn">Connect Real GPU</button>
+          </div>
+        </div>
+
         <!-- Zero-Node Live Fleet Quickstart Card -->
         <section class="panel" id="empty-fleet-quickstart" hidden>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
             <h2>Connect a GPU host</h2>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="btn btn-xs" id="seed-test-node-btn">Test Heartbeat</button>
+              <button type="button" class="btn btn-xs" id="empty-sample-preview-btn">Sample Preview</button>
+              <button type="button" class="btn btn-xs" id="seed-test-node-btn">Simulate Node</button>
               <button type="button" class="btn btn-xs" id="empty-view-all-enroll-btn">All Methods</button>
-              <button type="button" class="btn btn-xs btn-primary" id="copy-empty-install-btn">Copy</button>
             </div>
           </div>
-          <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+          <div class="nd-code-box">
+            <div class="nd-code-head">
+              <span class="nd-code-meta"><span>Shell</span><span class="nd-lint-chip" id="empty-install-lint">✓ Verified</span></span>
+              <button type="button" class="btn btn-xs btn-primary" id="copy-empty-install-btn">Copy</button>
+            </div>
+            <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+          </div>
         </section>
 
         <!-- 4 KPI Cards with 13-Bar Vertical Tick Utilization Meters -->
@@ -1533,6 +1753,9 @@ dialog.cmdk-modal {
               </button>
               <button type="button" role="tab" class="view-tab" id="tab-workloads" aria-selected="false">
                 Workloads <span class="tab-count" id="tab-count-slices">23</span>
+              </button>
+              <button type="button" role="tab" class="view-tab" id="tab-policy" aria-selected="false">
+                Auto-Slicing
               </button>
               <button type="button" role="tab" class="view-tab" id="tab-topology" aria-selected="false">
                 Nodes <span class="tab-count" id="tab-count-nodes">3</span>
@@ -1606,6 +1829,120 @@ dialog.cmdk-modal {
           </div>
         </section>
 
+        <!-- Tab Panel 2b: Automated Slicing Policy & Profiles Studio -->
+        <section role="tabpanel" id="panel-policy" aria-labelledby="tab-policy" hidden>
+          <div class="preset-strip" role="group" aria-label="Workload slicing presets">
+            <button type="button" class="btn btn-xs" id="preset-llm">LLM Serving · 24G / 40%</button>
+            <button type="button" class="btn btn-xs" id="preset-embed">Embeddings · 12G / 20%</button>
+            <button type="button" class="btn btn-xs" id="preset-ray">SkyPilot / Ray · 16G / 25%</button>
+            <button type="button" class="btn btn-xs" id="preset-dev">Dev Sandbox · 8G / 15%</button>
+            <button type="button" class="btn btn-xs" id="preset-fabric">Fabric Burst · 32G / 50%</button>
+          </div>
+
+          <div class="policy-grid">
+            <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <h2>Auto-Slicing Policy</h2>
+                <span class="kpi-pill" id="policy-pack-badge">4.0× / GPU</span>
+              </div>
+
+              <div class="live-preview-box" id="policy-preview-card">
+                <div class="live-bar-row">
+                  <div class="live-bar-meta">
+                    <strong class="mono" id="policy-gpu-title">80 GiB Reference GPU</strong>
+                    <span class="mono" id="policy-vram-caption">6 × 12 GiB · 8 GiB free</span>
+                  </div>
+                  <div class="live-gpu-bar" id="policy-vram-bar" aria-label="Live auto-slicing VRAM density preview"></div>
+                </div>
+                <div class="live-bar-row">
+                  <div class="live-bar-meta">
+                    <span class="cell-muted">SM Compute Budget</span>
+                    <span class="mono" id="policy-sm-caption">2 × 50% = 100% SM</span>
+                  </div>
+                  <div class="live-gpu-bar" id="policy-sm-bar" aria-label="Live auto-slicing SM budget preview"></div>
+                </div>
+              </div>
+
+              <form id="policy-form" style="display:flex;flex-direction:column;gap:11px">
+                <label class="field-stack">
+                  <span>Placement policy</span>
+                  <select class="input input-sm" id="policy-default-select">
+                    <option value="binpack">Binpack (maximize density)</option>
+                    <option value="spread">Spread (balance latency)</option>
+                    <option value="hard_cap">Hard cap (strict VRAM fence)</option>
+                    <option value="green-context">Green Context (Nodus Fabric)</option>
+                    <option value="vmm-balloon">VMM Balloon (135% overcommit)</option>
+                  </select>
+                </label>
+
+                <div class="field-stack">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline">
+                    <label for="policy-mem-slider">Default slice VRAM</label>
+                    <strong class="mono" id="policy-mem-val" style="color:var(--ink)">12 GiB</strong>
+                  </div>
+                  <input type="range" class="nd-range" id="policy-mem-slider" min="2048" max="81920" step="1024" value="12288">
+                </div>
+
+                <div class="field-stack">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline">
+                    <label for="policy-sm-slider">Default SM limit</label>
+                    <strong class="mono" id="policy-sm-val" style="color:var(--ink)">50%</strong>
+                  </div>
+                  <input type="range" class="nd-range" id="policy-sm-slider" min="10" max="100" step="5" value="50">
+                </div>
+
+                <div class="form-two-col">
+                  <div class="field-stack">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                      <label for="policy-headroom-slider">CUDA headroom</label>
+                      <strong class="mono" id="policy-headroom-val" style="color:var(--ink)">0 GiB</strong>
+                    </div>
+                    <input type="range" class="nd-range" id="policy-headroom-slider" min="0" max="16384" step="1024" value="0">
+                  </div>
+
+                  <div class="field-stack">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                      <label for="policy-max-slices-slider">Max slices / GPU</label>
+                      <strong class="mono" id="policy-max-slices-val" style="color:var(--ink)">8</strong>
+                    </div>
+                    <input type="range" class="nd-range" id="policy-max-slices-slider" min="1" max="16" step="1" value="8">
+                  </div>
+                </div>
+
+                <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--nd-text-secondary);cursor:pointer">
+                  <input type="checkbox" id="policy-enforce-sm-checkbox" checked>
+                  <span>Enforce strict 100% SM cap per physical GPU</span>
+                </label>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px">
+                  <span class="cell-muted">Synced to linked daemons &amp; K8s webhooks every 5s</span>
+                  <button type="submit" class="btn btn-sm btn-primary" id="save-policy-btn">Apply Policy</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <h2>Automated Orchestrators</h2>
+                <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Orchestrator target">
+                  <button type="button" class="btn btn-xs btn-primary" id="policy-tab-k8s">Kubernetes</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-skypilot">SkyPilot</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-docker">Docker / vLLM</button>
+                  <button type="button" class="btn btn-xs" id="policy-tab-cli">CLI (Auto)</button>
+                </div>
+              </div>
+
+              <div class="nd-code-box">
+                <div class="nd-code-head">
+                  <span class="nd-code-meta"><span id="policy-code-lang">YAML</span><span class="nd-lint-chip" id="policy-code-lint">✓ Verified</span></span>
+                  <button type="button" class="btn btn-xs" id="copy-policy-code-btn">Copy</button>
+                </div>
+                <pre class="code-well" id="policy-code-well"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- Tab Panel 3: Host Node Lifecycle & Silicon Cards -->
         <section role="tabpanel" id="panel-topology" aria-labelledby="tab-topology" hidden>
           <div class="nodes-stack" id="nodes-container"></div>
@@ -1617,7 +1954,7 @@ dialog.cmdk-modal {
             <div class="panel">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
                 <h2>Enroll Host</h2>
-                <button type="button" class="btn btn-xs" id="enroll-seed-test-btn">Test Heartbeat</button>
+                <button type="button" class="btn btn-xs" id="enroll-seed-test-btn">Simulate Node</button>
               </div>
 
               <div class="snippet-tabs" style="justify-content:space-between;align-items:center" role="group" aria-label="Enrollment environment">
@@ -1627,10 +1964,15 @@ dialog.cmdk-modal {
                   <button type="button" class="btn btn-xs" id="enroll-tab-docker">Docker</button>
                   <button type="button" class="btn btn-xs" id="enroll-tab-k8s">Helm</button>
                 </div>
-                <button type="button" class="btn btn-xs" id="copy-enroll-snippet-btn">Copy</button>
               </div>
 
-              <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+              <div class="nd-code-box">
+                <div class="nd-code-head">
+                  <span class="nd-code-meta"><span id="enroll-code-lang">Shell</span><span class="nd-lint-chip" id="enroll-code-lint">✓ Verified</span></span>
+                  <button type="button" class="btn btn-xs" id="copy-enroll-snippet-btn">Copy</button>
+                </div>
+                <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+              </div>
 
               <label style="display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;color:var(--nd-text-secondary);cursor:pointer">
                 <input type="checkbox" id="enroll-allow-remote-exec">
@@ -1663,7 +2005,8 @@ dialog.cmdk-modal {
                       <option value="vmm-balloon">VMM Balloon</option>
                     </select>
                   </label>
-                  <div style="display:flex;justify-content:flex-end;margin-top:2px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px">
+                    <button type="button" class="btn btn-xs" id="open-policy-studio-btn">Auto-Slicing Guardrails</button>
                     <button type="submit" class="btn btn-sm btn-primary" id="save-settings-btn">Save</button>
                   </div>
                 </form>
@@ -1772,6 +2115,25 @@ dialog.cmdk-modal {
           <select class="input input-sm" id="launcher-target-select"></select>
         </label>
 
+        <div class="live-preview-box" id="launcher-gpu-preview">
+          <div class="live-bar-row">
+            <div class="live-bar-meta">
+              <span class="cell-muted">VRAM Allocation</span>
+              <strong class="mono" id="launcher-vram-summary">12 GiB / 80 GiB</strong>
+            </div>
+            <div class="live-gpu-bar" id="launcher-vram-bar" aria-label="Live target GPU VRAM preview"></div>
+          </div>
+          <div class="live-bar-row">
+            <div class="live-bar-meta">
+              <span class="cell-muted">SM Compute</span>
+              <strong class="mono" id="launcher-sm-summary">50% / 100%</strong>
+            </div>
+            <div class="live-gpu-bar" id="launcher-sm-bar" aria-label="Live target GPU SM preview"></div>
+          </div>
+        </div>
+
+        <div class="launcher-hint" id="launcher-exec-hint" hidden></div>
+
         <div class="form-two-col">
           <label class="field-stack">
             <span>Name</span>
@@ -1788,7 +2150,7 @@ dialog.cmdk-modal {
             <label for="launcher-mem-slider">VRAM</label>
             <strong class="mono" id="launcher-mem-label" style="color:var(--ink)">12 GiB</strong>
           </div>
-          <input type="range" id="launcher-mem-slider" min="1024" max="81920" step="1024" value="12288">
+          <input type="range" class="nd-range" id="launcher-mem-slider" min="1024" max="81920" step="1024" value="12288">
         </div>
 
         <div class="field-stack">
@@ -1796,10 +2158,10 @@ dialog.cmdk-modal {
             <label for="launcher-sm-slider">SM</label>
             <strong class="mono" id="launcher-sm-label" style="color:var(--ink)">50%</strong>
           </div>
-          <input type="range" id="launcher-sm-slider" min="10" max="100" step="5" value="50">
+          <input type="range" class="nd-range" id="launcher-sm-slider" min="10" max="100" step="5" value="50">
         </div>
 
-        <details class="nd-disclosure">
+        <details class="nd-disclosure" id="launcher-yaml-disclosure">
           <summary>Advanced &amp; YAML</summary>
           <div class="disclosure-body" style="display:flex;flex-direction:column;gap:10px">
             <div class="form-two-col">
@@ -1819,17 +2181,21 @@ dialog.cmdk-modal {
               </label>
             </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:560">CLI</span>
-              <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy</button>
+            <div class="nd-code-box">
+              <div class="nd-code-head">
+                <span class="nd-code-meta"><span>CLI</span><span class="nd-lint-chip" id="launcher-cli-lint">✓ Verified</span></span>
+                <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy</button>
+              </div>
+              <pre class="code-well" id="launcher-cli-code"></pre>
             </div>
-            <pre class="code-well" id="launcher-cli-code"></pre>
 
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:560">Kubernetes Pod</span>
-              <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy</button>
+            <div class="nd-code-box">
+              <div class="nd-code-head">
+                <span class="nd-code-meta"><span>Kubernetes Pod</span><span class="nd-lint-chip" id="launcher-k8s-lint">✓ Verified</span></span>
+                <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy</button>
+              </div>
+              <pre class="code-well" id="launcher-k8s-code"></pre>
             </div>
-            <pre class="code-well" id="launcher-k8s-code"></pre>
           </div>
         </details>
 
@@ -1997,6 +2363,14 @@ dialog.cmdk-modal {
       is_demo: true,
       role: 'sample',
       default_policy: 'binpack',
+      policy: {
+        default_policy: 'binpack',
+        default_mem_mb: 12288,
+        default_sm_pct: 50,
+        headroom_mb: 0,
+        max_slices_per_gpu: 8,
+        enforce_sm_cap: true
+      },
       fleet_id: 'flt_sample_preview',
       name: 'Sample GPU Fleet',
       updated_at: nowSec,
@@ -2438,6 +2812,8 @@ dialog.cmdk-modal {
   var activeTab = 'gpus';
   var activePoolModel = 'all';
   var activeEnrollTab = 'linux';
+  var activePolicyCodeTab = 'k8s';
+  var policyDirty = false;
   var expandedGpus = { 'node-hopper-01::0': true };
   var pollingEnabled = true;
   var pollTimer = null;
@@ -2448,6 +2824,150 @@ dialog.cmdk-modal {
   var manualActionSeq = 0;
   var enrollMintInFlight = {};
   var enrollMintFailed = {};
+
+  function getFleetPolicy() {
+    var raw = (fleetData && fleetData.policy) || {};
+    return {
+      default_policy: String(raw.default_policy || (fleetData && fleetData.default_policy) || 'binpack'),
+      default_mem_mb: Number(raw.default_mem_mb || 12288),
+      default_sm_pct: Number(raw.default_sm_pct || 50),
+      headroom_mb: Number(raw.headroom_mb !== undefined ? raw.headroom_mb : 0),
+      max_slices_per_gpu: Number(raw.max_slices_per_gpu || 8),
+      enforce_sm_cap: raw.enforce_sm_cap !== undefined ? Boolean(raw.enforce_sm_cap) : true
+    };
+  }
+
+  function syncRangeProgress(slider) {
+    if (!slider) return;
+    var minV = Number(slider.min || 0);
+    var maxV = Number(slider.max || 100);
+    var curV = Number(slider.value || minV);
+    var pct = maxV > minV ? Math.max(0, Math.min(100, ((curV - minV) / (maxV - minV)) * 100)) : 0;
+    if (slider.style && typeof slider.style.setProperty === 'function') {
+      slider.style.setProperty('--range-pct', pct.toFixed(1) + '%');
+    }
+  }
+
+  function lintCodeSnippet(code, lang) {
+    var str = String(code || '');
+    if (!str.trim()) return { ok: false, reason: 'Empty' };
+    var sq = 0;
+    var dq = 0;
+    var br = 0;
+    var cr = 0;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charAt(i);
+      var prev = i > 0 ? str.charAt(i - 1) : '';
+      if (ch === "'" && prev !== '\\\\' && dq % 2 === 0) sq += 1;
+      else if (ch === '"' && prev !== '\\\\' && sq % 2 === 0) dq += 1;
+      else if (sq % 2 === 0 && dq % 2 === 0) {
+        if (ch === '[') br += 1;
+        else if (ch === ']') br -= 1;
+        else if (ch === '{') cr += 1;
+        else if (ch === '}') cr -= 1;
+      }
+      if (br < 0 || cr < 0) return { ok: false, reason: 'Unbalanced delimiter' };
+    }
+    if (sq % 2 !== 0 || dq % 2 !== 0 || br !== 0 || cr !== 0) {
+      return { ok: false, reason: 'Unbalanced delimiter' };
+    }
+    if (lang === 'yaml' && str.indexOf(':') === -1) {
+      return { ok: false, reason: 'Invalid YAML' };
+    }
+    return { ok: true, reason: 'Verified' };
+  }
+
+  function appendHighlightedLine(parentEl, line, lang) {
+    if (lang === 'yaml') {
+      var cmtIdx = line.indexOf('#');
+      if (line.trim().indexOf('#') === 0) {
+        parentEl.appendChild(el('span', 'tok-cmt', line));
+        return;
+      }
+      var colonIdx = line.indexOf(':');
+      if (colonIdx !== -1 && (cmtIdx === -1 || colonIdx < cmtIdx)) {
+        var left = line.slice(0, colonIdx + 1);
+        var right = line.slice(colonIdx + 1);
+        var leadMatch = left.match(/^(\\s*-\\s+|\\s*)/);
+        var lead = leadMatch ? leadMatch[0] : '';
+        var keyPart = left.slice(lead.length);
+        if (lead) parentEl.appendChild(document.createTextNode(lead));
+        parentEl.appendChild(el('span', 'tok-key', keyPart));
+        var rTrim = right.trim();
+        if (!rTrim) {
+          parentEl.appendChild(document.createTextNode(right));
+        } else if (rTrim.charAt(0) === '"' || rTrim.charAt(0) === "'") {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-str', rTrim));
+        } else if (/^[0-9.]+$/.test(rTrim)) {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-num', rTrim));
+        } else if (rTrim === 'true' || rTrim === 'false') {
+          parentEl.appendChild(document.createTextNode(' '));
+          parentEl.appendChild(el('span', 'tok-kw', rTrim));
+        } else {
+          parentEl.appendChild(el('span', 'tok-type', right));
+        }
+        return;
+      }
+    }
+
+    if (line.trim().indexOf('#') === 0) {
+      parentEl.appendChild(el('span', 'tok-cmt', line));
+      return;
+    }
+
+    var parts = line.split(/(\\s+)/);
+    for (var p = 0; p < parts.length; p++) {
+      var tok = parts[p];
+      if (!tok) continue;
+      if (/^\\s+$/.test(tok)) {
+        parentEl.appendChild(document.createTextNode(tok));
+      } else if (tok === '&&' || tok === '|' || tok === '--' || tok === '\\\\') {
+        parentEl.appendChild(el('span', 'tok-kw', tok));
+      } else if (/^(open-vgpu|curl|sh|python3|docker|helm|kubectl|sky|vllm)$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-fn', tok));
+      } else if (/^(run|link|install|upgrade|launch|serve|share)$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-kw', tok));
+      } else if (tok.indexOf('-') === 0) {
+        parentEl.appendChild(el('span', 'tok-flag', tok));
+      } else if (/^[A-Z0-9_]+=.*/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-env', tok));
+      } else if ((tok.charAt(0) === '"' && tok.charAt(tok.length - 1) === '"') || (tok.charAt(0) === "'" && tok.charAt(tok.length - 1) === "'") || tok.indexOf('https://') === 0 || tok.indexOf('oci://') === 0) {
+        parentEl.appendChild(el('span', 'tok-str', tok));
+      } else if (/^[0-9]+(\\.[0-9]+)?(%|g|m|GiB|MiB)?$/.test(tok)) {
+        parentEl.appendChild(el('span', 'tok-num', tok));
+      } else {
+        parentEl.appendChild(document.createTextNode(tok));
+      }
+    }
+  }
+
+  function renderCodeSnippet(preEl, lintEl, rawCode, lang) {
+    if (!preEl) return;
+    var clean = String(rawCode || '');
+    preEl.setAttribute('data-raw-code', clean);
+    var lint = lintCodeSnippet(clean, lang);
+    if (lintEl) {
+      lintEl.textContent = lint.ok ? '✓ Verified' : ('✗ ' + lint.reason);
+      lintEl.setAttribute('data-valid', lint.ok ? 'true' : 'false');
+    }
+    if (typeof Node !== 'undefined' && typeof document.createTextNode === 'function') {
+      clearChildren(preEl);
+      var lines = clean.split('\\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (i > 0) preEl.appendChild(document.createTextNode('\\n'));
+        appendHighlightedLine(preEl, lines[i], lang);
+      }
+    } else {
+      preEl.textContent = clean;
+    }
+  }
+
+  function getRawCode(preEl) {
+    if (!preEl) return '';
+    return preEl.getAttribute('data-raw-code') || preEl.textContent || '';
+  }
 
   function fmtGib(mb) {
     return (Number(mb || 0) / 1024).toFixed(1) + ' GiB';
@@ -2539,8 +3059,30 @@ dialog.cmdk-modal {
     return fleetData.role === 'operator' || fleetData.role === 'write' || fleetKey.indexOf('ovgpu_op_') === 0;
   }
 
+  function isSimulatedNode(nd) {
+    if (!nd) return false;
+    return Boolean(nd.is_synthetic) || nd.execution_mode === 'simulated' || nd.label === 'test-heartbeat';
+  }
+
+  function getNodeExecMode(nd) {
+    if (!nd) return 'remote_exec';
+    if (isSimulatedNode(nd)) return 'simulated';
+    if (nd.execution_mode) return String(nd.execution_mode);
+    if (nd.surface === 'k8s_plugin') return 'k8s';
+    if (nd.allow_remote_exec === false) return 'telemetry_only';
+    return 'remote_exec';
+  }
+
+  function makeExecModeChip(nd) {
+    var mode = getNodeExecMode(nd);
+    if (mode === 'simulated') return el('span', 'chip chip-warn', 'Simulated');
+    if (mode === 'k8s') return el('span', 'chip', 'Kubernetes');
+    if (mode === 'telemetry_only') return el('span', 'chip', 'Telemetry Only');
+    return el('span', 'chip', 'Remote Exec');
+  }
+
   function setViewTab(tabName) {
-    var tabs = ['gpus', 'workloads', 'topology', 'enroll', 'events'];
+    var tabs = ['gpus', 'workloads', 'policy', 'topology', 'enroll', 'events'];
     if (tabs.indexOf(tabName) === -1) tabName = 'gpus';
     activeTab = tabName;
     for (var i = 0; i < tabs.length; i++) {
@@ -2561,7 +3103,10 @@ dialog.cmdk-modal {
     }
     var filterBar = byId('table-filters-bar');
     if (filterBar) {
-      filterBar.hidden = activeTab === 'enroll' || activeTab === 'events';
+      filterBar.hidden = activeTab === 'enroll' || activeTab === 'events' || activeTab === 'policy';
+    }
+    if (activeTab === 'policy') {
+      updatePolicyPreviewLive();
     }
   }
 
@@ -2647,14 +3192,18 @@ dialog.cmdk-modal {
         btn.className = tabs[i] === activeEnrollTab ? 'btn btn-xs btn-primary' : 'btn btn-xs';
       }
     }
-    byId('enroll-code-well').textContent = buildEnrollCommand(activeEnrollTab);
-    byId('empty-install-snippet').textContent = buildEnrollCommand('linux');
+    if (byId('enroll-code-lang')) {
+      byId('enroll-code-lang').textContent = activeEnrollTab === 'k8s' ? 'Helm' : (activeEnrollTab === 'docker' ? 'Docker' : 'Shell');
+    }
+    renderCodeSnippet(byId('enroll-code-well'), byId('enroll-code-lint'), buildEnrollCommand(activeEnrollTab), 'sh');
+    renderCodeSnippet(byId('empty-install-snippet'), byId('empty-install-lint'), buildEnrollCommand('linux'), 'sh');
 
     var ws = findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id);
     if (byId('link-cli-snippet')) {
-      byId('link-cli-snippet').textContent = (ws && ws.enroll_token && !(fleetData && fleetData.is_demo))
+      var linkCliStr = (ws && ws.enroll_token && !(fleetData && fleetData.is_demo))
         ? buildEnrollCommand('cli')
         : 'python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ~/.open-vgpu/bin/open-vgpu link --daemon';
+      renderCodeSnippet(byId('link-cli-snippet'), null, linkCliStr, 'sh');
     }
     var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : DEFAULT_HUB_ORIGIN;
     var vk = (ws && ws.view_key) ? ws.view_key : (fleetKey.indexOf('ovgpu_vk_') === 0 ? fleetKey : '');
@@ -2787,15 +3336,30 @@ dialog.cmdk-modal {
       return res.json();
     }).then(function (body) {
       if (!body || !body.ok) {
-        showToast((body && body.error) || 'Unable to send verification heartbeat', 'error');
+        showToast((body && body.error) || 'Unable to create simulated node', 'error');
         return;
       }
       expandedGpus['verify-h100-node-01::0'] = true;
-      showToast('Enrolled verification node verify-h100-node-01 (2x H100 80GB).', 'ok');
+      showToast('Added simulated test host verify-h100-node-01 (2x H100 80GB). Connect a physical GPU host anytime in Enroll.', 'ok');
       setViewTab('gpus');
       fetchLiveFleet();
     }).catch(function () {
-      showToast('Network error while sending verification heartbeat', 'error');
+      showToast('Network error while creating simulated node', 'error');
+    });
+  }
+
+  function removeAllSimulatedNodes() {
+    if (!isOperatorCapable()) return;
+    var nodes = (fleetData && fleetData.nodes) || [];
+    var simNodes = nodes.filter(isSimulatedNode);
+    if (simNodes.length === 0) return;
+    Promise.all(simNodes.map(function (nd) {
+      return apiFetch('/api/v1/fleet/nodes/' + encodeURIComponent(nd.node_id), 'DELETE');
+    })).then(function () {
+      showToast('Removed simulated test host.', 'ok');
+      fetchLiveFleet();
+    }).catch(function () {
+      showToast('Network error removing simulated host', 'error');
     });
   }
 
@@ -2877,7 +3441,7 @@ dialog.cmdk-modal {
       });
   }
 
-  function releaseWorkload(sliceId, nodeId, gpuIndex) {
+  function releaseWorkload(sliceId, nodeId, gpuIndex, forceClear) {
     if (!isOperatorCapable()) {
       showToast('Read-only view key cannot release slices.', 'warn');
       return;
@@ -2910,9 +3474,10 @@ dialog.cmdk-modal {
     }
 
     var delPath = '/api/v1/fleet/workloads/' + encodeURIComponent(sliceId);
-    if (nodeId) {
-      delPath += '?node_id=' + encodeURIComponent(nodeId);
-    }
+    var qParts = [];
+    if (nodeId) qParts.push('node_id=' + encodeURIComponent(nodeId));
+    if (forceClear) qParts.push('force=1');
+    if (qParts.length > 0) delPath += '?' + qParts.join('&');
     apiFetch(delPath, 'DELETE')
       .then(function (r) { return r.json(); })
       .then(function (body) {
@@ -2920,11 +3485,254 @@ dialog.cmdk-modal {
           showToast((body && body.error) || 'Could not release workload', 'error');
           return;
         }
-        showToast('Released slice ' + sliceId + '.', 'ok');
+        showToast(body.pruned_immediately ? ('Cleared slice ' + sliceId + '.') : ('Stop signal queued for ' + sliceId + '.'), 'ok');
         fetchLiveFleet();
       }).catch(function () {
         showToast('Network error releasing workload', 'error');
       });
+  }
+
+  function getReferenceGpuSpec() {
+    var nodes = (fleetData && fleetData.nodes) || [];
+    for (var n = 0; n < nodes.length; n++) {
+      var gpus = nodes[n].gpus || [];
+      if (gpus.length > 0) {
+        var g0 = gpus[0];
+        return {
+          total_mb: Math.max(4096, Number(g0.allocatable_mb || g0.total_mb || 81920)),
+          model: shortGpuModel(g0.name)
+        };
+      }
+    }
+    return { total_mb: 81920, model: 'H100 80GB' };
+  }
+
+  function syncPolicyInputsFromFleet() {
+    if (policyDirty) return;
+    var pol = getFleetPolicy();
+    var ref = getReferenceGpuSpec();
+    var memSlider = byId('policy-mem-slider');
+    var smSlider = byId('policy-sm-slider');
+    var headSlider = byId('policy-headroom-slider');
+    var maxSlSlider = byId('policy-max-slices-slider');
+    var sel = byId('policy-default-select');
+    var enfBox = byId('policy-enforce-sm-checkbox');
+
+    if (sel) sel.value = pol.default_policy;
+    if (memSlider) {
+      memSlider.max = String(Math.max(24576, ref.total_mb));
+      memSlider.value = String(Math.min(Number(memSlider.max), Math.max(2048, pol.default_mem_mb)));
+    }
+    if (smSlider) smSlider.value = String(Math.min(100, Math.max(10, pol.default_sm_pct)));
+    if (headSlider) headSlider.value = String(Math.min(16384, Math.max(0, pol.headroom_mb)));
+    if (maxSlSlider) maxSlSlider.value = String(Math.min(16, Math.max(1, pol.max_slices_per_gpu)));
+    if (enfBox) enfBox.checked = pol.enforce_sm_cap;
+    if (byId('save-policy-btn')) byId('save-policy-btn').disabled = !isOperatorCapable();
+    updatePolicyPreviewLive();
+  }
+
+  function buildPolicyOrchestratorCode(kind, cfg) {
+    var memMb = cfg.memMb;
+    var smPct = cfg.smPct;
+    var policy = cfg.policy;
+    var memGib = Math.max(1, Math.round(memMb / 1024));
+    var gpuFrac = Math.max(0.1, Math.min(1, Math.round((1 / Math.max(1, cfg.packCount)) * 100) / 100));
+
+    if (kind === 'skypilot') {
+      return [
+        '# SkyPilot automated fractional packing task',
+        'name: open-vgpu-auto-slice',
+        'resources:',
+        '  accelerators: H100:' + gpuFrac,
+        'run: |',
+        '  open-vgpu run -g 0 -m ' + memGib + 'g --sm ' + smPct + '% -- python3 serve.py'
+      ].join('\\n');
+    }
+    if (kind === 'docker') {
+      return [
+        '# Docker & vLLM (cuMemGetInfo reports exact ' + memGib + ' GiB slice)',
+        'docker run --rm --gpus all \\\\',
+        '  -v /usr/local/lib/libopenvgpu.so:/usr/local/lib/libopenvgpu.so:ro \\\\',
+        '  -e LD_PRELOAD=/usr/local/lib/libopenvgpu.so \\\\',
+        '  -e CUDA_DEVICE_MEMORY_LIMIT_0=' + memGib + 'g \\\\',
+        '  -e CUDA_DEVICE_SM_LIMIT=' + smPct + ' \\\\',
+        '  vllm/vllm-openai:latest --model Qwen/Qwen3-8B'
+      ].join('\\n');
+    }
+    if (kind === 'cli') {
+      return [
+        '# Synced hosts inherit ' + memGib + ' GiB / ' + smPct + '% SM automatically without flags',
+        'open-vgpu run -- python3 serve.py',
+        '',
+        '# Or override explicitly per job',
+        'open-vgpu run -g 0 -m ' + memGib + 'g --sm ' + smPct + '% -- python3 serve.py'
+      ].join('\\n');
+    }
+    var lines = [
+      '# MutatingWebhook injects fleet defaults (' + memGib + ' GiB / ' + smPct + '% SM) when omitted',
+      'apiVersion: v1',
+      'kind: Pod',
+      'metadata:',
+      '  name: inference-worker'
+    ];
+    if (policy === 'binpack' || policy === 'spread') {
+      lines.push('  annotations:');
+      lines.push('    open-vgpu.ai/scheduler-policy: "' + policy + '"');
+    }
+    lines.push(
+      'spec:',
+      '  containers:',
+      '    - name: worker',
+      '      image: vllm/vllm-openai:latest',
+      '      resources:',
+      '        limits:',
+      '          open-vgpu.ai/gpu: "1"',
+      '          open-vgpu.ai/gpumem: "' + memMb + '"',
+      '          open-vgpu.ai/gpucores: "' + smPct + '"'
+    );
+    return lines.join('\\n');
+  }
+
+  function updatePolicyPreviewLive() {
+    var memSlider = byId('policy-mem-slider');
+    var smSlider = byId('policy-sm-slider');
+    var headSlider = byId('policy-headroom-slider');
+    var maxSlSlider = byId('policy-max-slices-slider');
+    var sel = byId('policy-default-select');
+    var enfBox = byId('policy-enforce-sm-checkbox');
+    if (!memSlider || !smSlider) return;
+
+    syncRangeProgress(memSlider);
+    syncRangeProgress(smSlider);
+    syncRangeProgress(headSlider);
+    syncRangeProgress(maxSlSlider);
+
+    var memMb = Number(memSlider.value || 12288);
+    var smPct = Number(smSlider.value || 50);
+    var headMb = Number((headSlider && headSlider.value) || 0);
+    var maxSlices = Number((maxSlSlider && maxSlSlider.value) || 8);
+    var policy = (sel && sel.value) || 'binpack';
+    var enforceSm = enfBox ? Boolean(enfBox.checked) : true;
+
+    if (byId('policy-mem-val')) byId('policy-mem-val').textContent = fmtGibShort(memMb);
+    if (byId('policy-sm-val')) byId('policy-sm-val').textContent = smPct + '%';
+    if (byId('policy-headroom-val')) byId('policy-headroom-val').textContent = fmtGibShort(headMb);
+    if (byId('policy-max-slices-val')) byId('policy-max-slices-val').textContent = String(maxSlices);
+
+    var ref = getReferenceGpuSpec();
+    var effectiveTotalMb = policy === 'vmm-balloon' ? Math.round(ref.total_mb * 1.35) : Math.max(1024, ref.total_mb - headMb);
+    var fitByVram = Math.max(0, Math.floor(effectiveTotalMb / Math.max(1024, memMb)));
+    var fitBySm = (enforceSm && policy !== 'green-context' && policy !== 'vmm-balloon')
+      ? Math.max(0, Math.floor(100 / Math.max(5, smPct)))
+      : maxSlices;
+    var packCount = Math.max(1, Math.min(maxSlices, fitByVram, fitBySm));
+    if (memMb > effectiveTotalMb) packCount = 0;
+
+    if (byId('policy-gpu-title')) {
+      byId('policy-gpu-title').textContent = ref.model + ' · ' + fmtGibShort(ref.total_mb);
+    }
+    if (byId('policy-pack-badge')) {
+      byId('policy-pack-badge').textContent = packCount + '.0× / GPU';
+    }
+
+    var vBar = byId('policy-vram-bar');
+    if (vBar) {
+      clearChildren(vBar);
+      var denomMb = Math.max(ref.total_mb, packCount * memMb + headMb);
+      for (var i = 0; i < packCount; i++) {
+        var seg = el('div', 'live-gpu-seg');
+        seg.style.width = ((memMb / denomMb) * 100).toFixed(2) + '%';
+        seg.style.background = SEG_COLORS[i % SEG_COLORS.length];
+        seg.title = 'Auto-slice ' + (i + 1) + ' · ' + fmtGibShort(memMb);
+        vBar.appendChild(seg);
+      }
+      if (headMb > 0) {
+        var hSeg = el('div', 'live-gpu-seg live-gpu-seg-headroom');
+        hSeg.style.width = ((headMb / denomMb) * 100).toFixed(2) + '%';
+        hSeg.title = 'CUDA headroom · ' + fmtGibShort(headMb);
+        vBar.appendChild(hSeg);
+      }
+    }
+
+    var usedAutoMb = packCount * memMb;
+    var freeAutoMb = Math.max(0, ref.total_mb - headMb - usedAutoMb);
+    if (byId('policy-vram-caption')) {
+      byId('policy-vram-caption').textContent = packCount > 0
+        ? (packCount + ' × ' + fmtGibShort(memMb) + (headMb > 0 ? (' + ' + fmtGibShort(headMb) + ' guard') : '') + ' · ' + fmtGibShort(freeAutoMb) + ' free')
+        : 'Slice exceeds allocatable GPU VRAM';
+    }
+
+    var smBar = byId('policy-sm-bar');
+    var totalAutoSm = packCount * smPct;
+    var smDenom = Math.max(100, totalAutoSm);
+    if (smBar) {
+      clearChildren(smBar);
+      for (var s = 0; s < packCount; s++) {
+        var sSeg = el('div', 'live-gpu-seg');
+        sSeg.style.width = ((smPct / smDenom) * 100).toFixed(2) + '%';
+        sSeg.style.background = SEG_COLORS[s % SEG_COLORS.length];
+        smBar.appendChild(sSeg);
+      }
+    }
+    if (byId('policy-sm-caption')) {
+      byId('policy-sm-caption').textContent = packCount + ' × ' + smPct + '% = ' + totalAutoSm + '% SM' + (enforceSm ? ' (100% cap)' : ' (shared)');
+    }
+
+    var pTabs = ['k8s', 'skypilot', 'docker', 'cli'];
+    for (var t = 0; t < pTabs.length; t++) {
+      var tb = byId('policy-tab-' + pTabs[t]);
+      if (tb) tb.className = pTabs[t] === activePolicyCodeTab ? 'btn btn-xs btn-primary' : 'btn btn-xs';
+    }
+    var langType = (activePolicyCodeTab === 'k8s' || activePolicyCodeTab === 'skypilot') ? 'yaml' : 'sh';
+    if (byId('policy-code-lang')) {
+      byId('policy-code-lang').textContent = langType === 'yaml' ? 'YAML' : 'Shell';
+    }
+    var snippet = buildPolicyOrchestratorCode(activePolicyCodeTab, {
+      memMb: memMb,
+      smPct: smPct,
+      policy: policy,
+      packCount: packCount
+    });
+    renderCodeSnippet(byId('policy-code-well'), byId('policy-code-lint'), snippet, langType);
+  }
+
+  function resolveLauncherTargetContext(targetVal) {
+    var nodes = (fleetData && fleetData.nodes) || [];
+    var pol = getFleetPolicy();
+    var parts = String(targetVal || '::0').split('::');
+    var nodeId = parts[0] || '';
+    var gpuIdx = Number(parts[1] || 0);
+
+    if (nodeId) {
+      for (var n = 0; n < nodes.length; n++) {
+        if (nodes[n].node_id === nodeId) {
+          var gpus = nodes[n].gpus || [];
+          for (var g = 0; g < gpus.length; g++) {
+            if (Number(gpus[g].index) === gpuIdx) {
+              return { node: nodes[n], gpu: gpus[g], isAuto: false, policy: pol };
+            }
+          }
+        }
+      }
+    }
+
+    var best = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      if (nd.schedulable && nd.schedulable !== 'active') continue;
+      if (nd.online === false && !isSimulatedNode(nd)) continue;
+      var mode = getNodeExecMode(nd);
+      if (mode === 'k8s' || mode === 'telemetry_only') continue;
+      var ng = nd.gpus || [];
+      for (var j = 0; j < ng.length; j++) {
+        if (ng[j].healthy === false) continue;
+        var fMb = Number(ng[j].free_mb || 0);
+        if (!best || fMb > best.freeMb) {
+          best = { node: nd, gpu: ng[j], freeMb: fMb, isAuto: true, policy: pol };
+        }
+      }
+    }
+    return best || { node: null, gpu: null, isAuto: true, policy: pol };
   }
 
   function populateLauncherTargets(preselectKey) {
@@ -2932,6 +3740,7 @@ dialog.cmdk-modal {
     if (!sel) return;
     clearChildren(sel);
 
+    var pol = getFleetPolicy();
     var nodes = (fleetData && fleetData.nodes) || [];
     var maxFleetAllocMb = 0;
     var maxFleetFreeMb = 0;
@@ -2941,13 +3750,13 @@ dialog.cmdk-modal {
         var pgAlloc = Number(pGpus[pg].allocatable_mb || pGpus[pg].total_mb || 0);
         var pgFree = Number(pGpus[pg].free_mb || 0);
         if (pgAlloc > maxFleetAllocMb) maxFleetAllocMb = pgAlloc;
-        if ((!nodes[p].schedulable || nodes[p].schedulable === 'active') && nodes[p].online !== false && pgFree > maxFleetFreeMb) {
+        if ((!nodes[p].schedulable || nodes[p].schedulable === 'active') && (nodes[p].online !== false || isSimulatedNode(nodes[p])) && pgFree > maxFleetFreeMb) {
           maxFleetFreeMb = pgFree;
         }
       }
     }
 
-    var queueOpt = el('option', '', 'Next available GPU');
+    var queueOpt = el('option', '', 'Next available GPU (' + pol.default_policy + ')');
     queueOpt.value = '::0';
     queueOpt.setAttribute('data-max-mb', String(maxFleetAllocMb || 81920));
     queueOpt.setAttribute('data-free-mb', String(maxFleetFreeMb || maxFleetAllocMb || 81920));
@@ -2957,12 +3766,14 @@ dialog.cmdk-modal {
     var matchedPreselect = false;
     for (var n = 0; n < nodes.length; n++) {
       var nd = nodes[n];
+      var mode = getNodeExecMode(nd);
+      var modeTag = mode === 'simulated' ? ' · Simulated' : (mode === 'k8s' ? ' · K8s YAML' : (mode === 'telemetry_only' ? ' · Telemetry' : ''));
       var gpus = nd.gpus || [];
       for (var g = 0; g < gpus.length; g++) {
         var gpu = gpus[g];
         var key = nd.node_id + '::' + gpu.index;
         var schedNote = (nd.schedulable && nd.schedulable !== 'active') ? ' [' + nd.schedulable + ']' : '';
-        var label = shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name) + ' · ' + fmtGibShort(gpu.free_mb) + ' free' + schedNote;
+        var label = shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name) + ' · ' + fmtGibShort(gpu.free_mb) + ' free' + modeTag + schedNote;
         var opt = el('option', '', label);
         opt.value = key;
         opt.setAttribute('data-max-mb', String(gpu.allocatable_mb || gpu.total_mb || 81920));
@@ -2976,6 +3787,16 @@ dialog.cmdk-modal {
     }
     sel.value = matchedPreselect ? preselectKey : '::0';
 
+    if (byId('launcher-mem-slider')) {
+      byId('launcher-mem-slider').value = String(pol.default_mem_mb || 12288);
+    }
+    if (byId('launcher-sm-slider')) {
+      byId('launcher-sm-slider').value = String(pol.default_sm_pct || 50);
+    }
+    if (byId('launcher-policy-select') && pol.default_policy) {
+      byId('launcher-policy-select').value = pol.default_policy;
+    }
+
     syncLauncherSliderBounds();
     updateLauncherCode();
   }
@@ -2984,11 +3805,10 @@ dialog.cmdk-modal {
     var sel = byId('launcher-target-select');
     var memSlider = byId('launcher-mem-slider');
     if (!sel || !memSlider) return;
-    var selectedOpt = sel.options && sel.options[sel.selectedIndex];
-    var freeMb = selectedOpt ? Number(selectedOpt.getAttribute('data-free-mb') || 24576) : 24576;
-    var maxMb = selectedOpt ? Number(selectedOpt.getAttribute('data-max-mb') || 81920) : 81920;
+    var ctx = resolveLauncherTargetContext(sel.value);
     var policy = byId('launcher-policy-select').value;
-    var capMb = policy === 'vmm-balloon' ? Math.round(maxMb * 1.35) : Math.max(2048, freeMb || maxMb);
+    var maxMb = (ctx.gpu && Number(ctx.gpu.allocatable_mb || ctx.gpu.total_mb)) || 81920;
+    var capMb = policy === 'vmm-balloon' ? Math.round(maxMb * 1.35) : Math.max(2048, maxMb);
     memSlider.max = String(Math.max(2048, capMb));
     if (Number(memSlider.value) > capMb) {
       memSlider.value = String(Math.max(1024, Math.floor(capMb / 1024) * 1024));
@@ -3000,8 +3820,13 @@ dialog.cmdk-modal {
     var targetVal = (sel && sel.value) || '::0';
     var parts = targetVal.split('::');
     var gpuIdx = Number(parts[1] || 0);
-    var memMb = Number(byId('launcher-mem-slider').value || 12288);
-    var smPct = Number(byId('launcher-sm-slider').value || 50);
+    var memSlider = byId('launcher-mem-slider');
+    var smSlider = byId('launcher-sm-slider');
+    syncRangeProgress(memSlider);
+    syncRangeProgress(smSlider);
+
+    var memMb = Number((memSlider && memSlider.value) || 12288);
+    var smPct = Number((smSlider && smSlider.value) || 50);
     var name = (byId('launcher-name-input').value || 'vllm-worker').trim().replace(/[^A-Za-z0-9._-]/g, '-');
     var policy = byId('launcher-policy-select').value || 'hard_cap';
     var cmd = (byId('launcher-cmd-input').value || 'python3 serve.py').trim();
@@ -3010,8 +3835,8 @@ dialog.cmdk-modal {
     byId('launcher-mem-label').textContent = fmtGibShort(memMb);
     byId('launcher-sm-label').textContent = smPct + '%';
 
-    byId('launcher-cli-code').textContent =
-      'open-vgpu run -g ' + gpuIdx + ' -m ' + memFlag + ' --sm ' + smPct + '% -- ' + cmd;
+    var cliCode = 'open-vgpu run -g ' + gpuIdx + ' -m ' + memFlag + ' --sm ' + smPct + '% -- ' + cmd;
+    renderCodeSnippet(byId('launcher-cli-code'), byId('launcher-cli-lint'), cliCode, 'sh');
 
     var k8sLines = [
       'apiVersion: v1',
@@ -3035,12 +3860,129 @@ dialog.cmdk-modal {
       '          open-vgpu.ai/gpumem: "' + memMb + '"',
       '          open-vgpu.ai/gpucores: "' + smPct + '"'
     );
-    byId('launcher-k8s-code').textContent = k8sLines.join('\\n');
+    renderCodeSnippet(byId('launcher-k8s-code'), byId('launcher-k8s-lint'), k8sLines.join('\\n'), 'yaml');
+
+    // Live 60fps Target-GPU VRAM & SM Bar Preview
+    var ctx = resolveLauncherTargetContext(targetVal);
+    var fleetPol = ctx.policy;
+    var gpu = ctx.gpu;
+    var nd = ctx.node;
+    var totalMb = gpu ? Math.max(1024, Number(gpu.allocatable_mb || gpu.total_mb || 81920)) : 81920;
+    var slices = (gpu && gpu.slices) || [];
+    var existingMb = 0;
+    var existingSm = 0;
+    for (var i = 0; i < slices.length; i++) {
+      existingMb += Number(slices[i].reserved_mb || slices[i].mem_limit_mb || 0);
+      existingSm += Number(slices[i].compute_pct || 0);
+    }
+    if (gpu && Number(gpu.reserved_mb || 0) > existingMb) existingMb = Number(gpu.reserved_mb || 0);
+    if (gpu && Number(gpu.compute_reserved_pct || 0) > existingSm) existingSm = Number(gpu.compute_reserved_pct || 0);
+
+    var headMb = policy === 'vmm-balloon' ? 0 : Number(fleetPol.headroom_mb || 0);
+    var maxAllowedMb = policy === 'vmm-balloon' ? Math.round(totalMb * 1.35) : Math.max(0, totalMb - headMb);
+    var vramOver = gpu ? (existingMb + memMb > maxAllowedMb) : false;
+    var smEnforced = fleetPol.enforce_sm_cap && policy !== 'green-context' && policy !== 'vmm-balloon';
+    var smOver = gpu ? (smEnforced && (existingSm + smPct > 100)) : false;
+    var countOver = gpu ? (slices.length >= Number(fleetPol.max_slices_per_gpu || 8)) : false;
+
+    var vBar = byId('launcher-vram-bar');
+    if (vBar) {
+      clearChildren(vBar);
+      var vDenom = Math.max(totalMb, existingMb + memMb + headMb);
+      for (var s = 0; s < slices.length; s++) {
+        var sMb = Number(slices[s].reserved_mb || slices[s].mem_limit_mb || 0);
+        var seg = el('div', 'live-gpu-seg');
+        seg.style.width = ((sMb / vDenom) * 100).toFixed(2) + '%';
+        seg.style.background = SEG_COLORS[s % SEG_COLORS.length];
+        seg.title = (slices[s].name || slices[s].slice_id) + ' · ' + fmtGibShort(sMb);
+        vBar.appendChild(seg);
+      }
+      var propSeg = el('div', vramOver ? 'live-gpu-seg live-gpu-seg-over' : 'live-gpu-seg live-gpu-seg-proposed');
+      propSeg.style.width = ((memMb / vDenom) * 100).toFixed(2) + '%';
+      propSeg.title = 'Proposed slice · ' + fmtGibShort(memMb);
+      vBar.appendChild(propSeg);
+      if (headMb > 0) {
+        var hSeg = el('div', 'live-gpu-seg live-gpu-seg-headroom');
+        hSeg.style.width = ((headMb / vDenom) * 100).toFixed(2) + '%';
+        hSeg.title = 'CUDA headroom · ' + fmtGibShort(headMb);
+        vBar.appendChild(hSeg);
+      }
+    }
+
+    var remFreeMb = Math.max(0, maxAllowedMb - existingMb - memMb);
+    if (byId('launcher-vram-summary')) {
+      byId('launcher-vram-summary').textContent = existingMb > 0
+        ? (fmtGibShort(existingMb) + ' + ' + fmtGibShort(memMb) + ' / ' + fmtGibShort(totalMb) + ' (' + fmtGibShort(remFreeMb) + ' left)')
+        : (fmtGibShort(memMb) + ' / ' + fmtGibShort(totalMb) + ' (' + fmtGibShort(remFreeMb) + ' left)');
+    }
+
+    var smBar = byId('launcher-sm-bar');
+    if (smBar) {
+      clearChildren(smBar);
+      var smDenom = Math.max(100, existingSm + smPct);
+      if (existingSm > 0) {
+        var exSmSeg = el('div', 'live-gpu-seg');
+        exSmSeg.style.width = ((existingSm / smDenom) * 100).toFixed(2) + '%';
+        exSmSeg.style.background = '#211c29';
+        smBar.appendChild(exSmSeg);
+      }
+      var propSmSeg = el('div', smOver ? 'live-gpu-seg live-gpu-seg-over' : 'live-gpu-seg live-gpu-seg-proposed');
+      propSmSeg.style.width = ((smPct / smDenom) * 100).toFixed(2) + '%';
+      smBar.appendChild(propSmSeg);
+    }
+    if (byId('launcher-sm-summary')) {
+      byId('launcher-sm-summary').textContent = (existingSm > 0 ? (existingSm + '% + ' + smPct + '%') : (smPct + '%')) + ' / 100% SM';
+    }
+
+    var hintEl = byId('launcher-exec-hint');
+    var yamlDetails = byId('launcher-yaml-disclosure');
+    var blockReason = '';
+    var warnKind = 'info';
+
+    if (nd && !ctx.isAuto && !(fleetData && fleetData.is_demo)) {
+      var execMode = getNodeExecMode(nd);
+      if (execMode === 'k8s') {
+        blockReason = 'Kubernetes node · Apply the Pod YAML below instead of remote shell launch';
+        warnKind = 'warn';
+        if (yamlDetails) yamlDetails.open = true;
+      } else if (execMode === 'telemetry_only') {
+        blockReason = 'Host linked telemetry-only · Copy CLI below or re-link host with --allow-remote-exec';
+        warnKind = 'warn';
+        if (yamlDetails) yamlDetails.open = true;
+      } else if (nd.online === false && !isSimulatedNode(nd)) {
+        blockReason = 'Host is offline (last heartbeat > 180s ago)';
+        warnKind = 'error';
+      }
+    }
+    if (!blockReason && countOver) {
+      blockReason = 'GPU reached policy cap (' + fleetPol.max_slices_per_gpu + ' slices / GPU)';
+      warnKind = 'error';
+    } else if (!blockReason && vramOver) {
+      blockReason = 'Exceeds available VRAM (' + fmtGibShort(Math.max(0, maxAllowedMb - existingMb)) + ' free)';
+      warnKind = 'error';
+    } else if (!blockReason && smOver) {
+      blockReason = 'Exceeds 100% SM cap (' + Math.max(0, 100 - existingSm) + '% SM free)';
+      warnKind = 'error';
+    }
+
+    if (hintEl) {
+      if (blockReason) {
+        hintEl.textContent = blockReason;
+        hintEl.setAttribute('data-kind', warnKind);
+        hintEl.hidden = false;
+      } else if (nd && isSimulatedNode(nd)) {
+        hintEl.textContent = 'Simulated test host · Slice updates control-plane state without running a physical process';
+        hintEl.setAttribute('data-kind', 'warn');
+        hintEl.hidden = false;
+      } else {
+        hintEl.hidden = true;
+      }
+    }
 
     var submitBtn = byId('submit-slice-btn');
     if (submitBtn) {
-      submitBtn.disabled = !isOperatorCapable();
-      submitBtn.textContent = 'Schedule';
+      submitBtn.disabled = !isOperatorCapable() || Boolean(blockReason);
+      submitBtn.textContent = (nd && isSimulatedNode(nd)) ? 'Simulate Slice' : 'Schedule';
     }
   }
 
@@ -3072,11 +4014,12 @@ dialog.cmdk-modal {
     return wrap;
   }
 
-  function makeStatusChip(online, schedulable, healthy) {
+  function makeStatusChip(online, schedulable, healthy, isSim) {
     if (healthy === false) return el('span', 'chip chip-crit', 'Fault');
-    if (!online) return el('span', 'chip chip-crit', 'Offline');
     if (schedulable === 'cordoned') return el('span', 'chip chip-warn', 'Cordoned');
     if (schedulable === 'draining') return el('span', 'chip chip-warn', 'Draining');
+    if (isSim) return el('span', 'chip chip-warn', 'Simulated');
+    if (!online) return el('span', 'chip chip-crit', 'Offline');
     return el('span', 'chip chip-ok', 'Online');
   }
 
@@ -3102,6 +4045,16 @@ dialog.cmdk-modal {
     }
 
     byId('sample-onboarding-bar').hidden = !isDemo;
+    var simCount = nodes.filter(isSimulatedNode).length;
+    var realCount = nodes.length - simCount;
+    if (byId('simulated-fleet-bar')) {
+      byId('simulated-fleet-bar').hidden = isDemo || simCount === 0;
+      if (simCount > 0 && byId('simulated-fleet-text')) {
+        byId('simulated-fleet-text').textContent = realCount === 0
+          ? 'Simulated verification host active · No physical GPU daemon connected yet'
+          : (simCount + ' simulated host active alongside ' + realCount + ' real GPU ' + (realCount === 1 ? 'host' : 'hosts'));
+      }
+    }
     byId('empty-fleet-quickstart').hidden = isDemo || nodes.length > 0;
     byId('disconnect-key-btn').hidden = isDemo;
     if (byId('connect-modal-footer')) byId('connect-modal-footer').hidden = isDemo;
@@ -3278,7 +4231,7 @@ dialog.cmdk-modal {
 
         var tdStatus = el('td');
         tdStatus.setAttribute('data-label', 'Status');
-        tdStatus.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', gpu.healthy));
+        tdStatus.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', gpu.healthy, isSimulatedNode(nd)));
         tr.appendChild(tdStatus);
 
         var tdAct = el('td', 'action-col');
@@ -3360,12 +4313,13 @@ dialog.cmdk-modal {
               sActRow.appendChild(copySliceBtn);
 
               if (isOperatorCapable()) {
-                var relBtn = el('button', 'btn btn-xs text-danger', 'Release');
+                var canForceClear = sl.state === 'stopping' && (nd.online === false || isSimulatedNode(nd));
+                var relBtn = el('button', 'btn btn-xs text-danger', canForceClear ? 'Force Clear' : 'Release');
                 relBtn.type = 'button';
-                relBtn.disabled = sl.state === 'stopping';
+                relBtn.disabled = sl.state === 'stopping' && !canForceClear;
                 relBtn.addEventListener('click', function (ev) {
                   ev.stopPropagation();
-                  releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index);
+                  releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index, canForceClear);
                 });
                 sActRow.appendChild(relBtn);
               }
@@ -3470,12 +4424,13 @@ dialog.cmdk-modal {
       tdSAct.appendChild(copyCmdBtn);
 
       if (isOperatorCapable()) {
-        var stopBtn = el('button', 'btn btn-xs text-danger', 'Release');
+        var canForceStop = sl.state === 'stopping' && (nd.online === false || isSimulatedNode(nd));
+        var stopBtn = el('button', 'btn btn-xs text-danger', canForceStop ? 'Force Clear' : 'Release');
         stopBtn.type = 'button';
-        stopBtn.disabled = sl.state === 'stopping';
+        stopBtn.disabled = sl.state === 'stopping' && !canForceStop;
         stopBtn.style.marginLeft = '6px';
         stopBtn.addEventListener('click', function () {
-          releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index);
+          releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index, canForceStop);
         });
         tdSAct.appendChild(stopBtn);
       }
@@ -3506,7 +4461,10 @@ dialog.cmdk-modal {
 
         var meta = el('div', 'node-head-meta');
         meta.appendChild(el('strong', 'mono-title', nd.hostname));
-        meta.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', true));
+        meta.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', true, isSimulatedNode(nd)));
+        if (!isSimulatedNode(nd)) {
+          meta.appendChild(makeExecModeChip(nd));
+        }
         var gpuCount = (nd.gpus || []).length;
         meta.appendChild(el('span', 'cell-muted', gpuCount + (gpuCount === 1 ? ' GPU' : ' GPUs')));
         head.appendChild(meta);
@@ -3582,8 +4540,9 @@ dialog.cmdk-modal {
       });
     }
 
-    // 4. Enrollment & Keys
+    // 4. Enrollment, Keys & Auto-Slicing Policy Studio
     renderEnrollmentPanel();
+    syncPolicyInputsFromFleet();
 
     // 5. Audit & Events Timeline
     var eventsTbody = byId('events-tbody');
@@ -3695,6 +4654,7 @@ dialog.cmdk-modal {
 
     var items = [
       { label: 'New Slice', hint: 'Action', run: function () { openSliceLauncher(); } },
+      { label: 'Auto-Slicing Policy', hint: 'View', run: function () { setViewTab('policy'); } },
       { label: 'Connect Fleet', hint: 'Action', run: function () { openModal(byId('connect-modal')); } },
       { label: 'GPUs', hint: 'View', run: function () { setViewTab('gpus'); } },
       { label: 'Workloads', hint: 'View', run: function () { setViewTab('workloads'); } },
@@ -3769,13 +4729,15 @@ dialog.cmdk-modal {
     if (shell && shell.classList) shell.classList.remove('mobile-nav-open');
   });
 
-  ['gpus', 'workloads', 'topology', 'enroll', 'events'].forEach(function (t) {
-    byId('tab-' + t).addEventListener('click', function () { setViewTab(t); });
-    byId('nav-' + t).addEventListener('click', function () {
-      setViewTab(t);
-      var shell = byId('nd-app-shell');
-      if (shell && shell.classList) shell.classList.remove('mobile-nav-open');
-    });
+  ['gpus', 'workloads', 'policy', 'topology', 'enroll', 'events'].forEach(function (t) {
+    if (byId('tab-' + t)) byId('tab-' + t).addEventListener('click', function () { setViewTab(t); });
+    if (byId('nav-' + t)) {
+      byId('nav-' + t).addEventListener('click', function () {
+        setViewTab(t);
+        var shell = byId('nd-app-shell');
+        if (shell && shell.classList) shell.classList.remove('mobile-nav-open');
+      });
+    }
   });
 
   byId('fleet-workspace-select').addEventListener('change', function () {
@@ -3786,6 +4748,7 @@ dialog.cmdk-modal {
       return;
     }
     manualActionSeq += 1;
+    policyDirty = false;
     if (val === '__sample__') {
       setExplicitSampleMode(true);
       writeStoredKey('');
@@ -3811,9 +4774,29 @@ dialog.cmdk-modal {
   byId('seed-test-node-btn').addEventListener('click', seedVerificationNode);
   byId('enroll-seed-test-btn').addEventListener('click', seedVerificationNode);
   byId('empty-view-all-enroll-btn').addEventListener('click', function () { setViewTab('enroll'); });
+  if (byId('empty-sample-preview-btn')) {
+    byId('empty-sample-preview-btn').addEventListener('click', function () {
+      manualActionSeq += 1;
+      policyDirty = false;
+      setExplicitSampleMode(true);
+      writeStoredKey('');
+      fleetKey = '';
+      scrubLocationHash();
+      startOrResetMode('');
+    });
+  }
+  if (byId('remove-simulated-btn')) {
+    byId('remove-simulated-btn').addEventListener('click', removeAllSimulatedNodes);
+  }
+  if (byId('connect-real-gpu-btn')) {
+    byId('connect-real-gpu-btn').addEventListener('click', function () { setViewTab('enroll'); });
+  }
+  if (byId('open-policy-studio-btn')) {
+    byId('open-policy-studio-btn').addEventListener('click', function () { setViewTab('policy'); });
+  }
 
   byId('copy-empty-install-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('empty-install-snippet').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('empty-install-snippet')), this, 'Copy');
   });
 
   ['linux', 'cli', 'docker', 'k8s'].forEach(function (kind) {
@@ -3824,8 +4807,112 @@ dialog.cmdk-modal {
   });
 
   byId('copy-enroll-snippet-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('enroll-code-well').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('enroll-code-well')), this, 'Copy');
   });
+
+  [
+    { id: 'preset-llm', policy: 'binpack', mem: 24576, sm: 40, head: 2048, maxSl: 4, enf: true },
+    { id: 'preset-embed', policy: 'binpack', mem: 12288, sm: 20, head: 0, maxSl: 8, enf: true },
+    { id: 'preset-ray', policy: 'spread', mem: 16384, sm: 25, head: 0, maxSl: 6, enf: true },
+    { id: 'preset-dev', policy: 'binpack', mem: 8192, sm: 15, head: 0, maxSl: 10, enf: true },
+    { id: 'preset-fabric', policy: 'green-context', mem: 32768, sm: 50, head: 0, maxSl: 6, enf: false }
+  ].forEach(function (pr) {
+    var b = byId(pr.id);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      policyDirty = true;
+      if (byId('policy-default-select')) byId('policy-default-select').value = pr.policy;
+      if (byId('policy-mem-slider')) byId('policy-mem-slider').value = String(pr.mem);
+      if (byId('policy-sm-slider')) byId('policy-sm-slider').value = String(pr.sm);
+      if (byId('policy-headroom-slider')) byId('policy-headroom-slider').value = String(pr.head);
+      if (byId('policy-max-slices-slider')) byId('policy-max-slices-slider').value = String(pr.maxSl);
+      if (byId('policy-enforce-sm-checkbox')) byId('policy-enforce-sm-checkbox').checked = pr.enf;
+      updatePolicyPreviewLive();
+    });
+  });
+
+  ['policy-mem-slider', 'policy-sm-slider', 'policy-headroom-slider', 'policy-max-slices-slider'].forEach(function (sid) {
+    var s = byId(sid);
+    if (!s) return;
+    s.addEventListener('input', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  });
+  if (byId('policy-default-select')) {
+    byId('policy-default-select').addEventListener('change', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  }
+  if (byId('policy-enforce-sm-checkbox')) {
+    byId('policy-enforce-sm-checkbox').addEventListener('change', function () {
+      policyDirty = true;
+      updatePolicyPreviewLive();
+    });
+  }
+  ['k8s', 'skypilot', 'docker', 'cli'].forEach(function (pk) {
+    var pb = byId('policy-tab-' + pk);
+    if (!pb) return;
+    pb.addEventListener('click', function () {
+      activePolicyCodeTab = pk;
+      updatePolicyPreviewLive();
+    });
+  });
+  if (byId('copy-policy-code-btn')) {
+    byId('copy-policy-code-btn').addEventListener('click', function () {
+      copyWithFeedback(getRawCode(byId('policy-code-well')), this, 'Copy');
+    });
+  }
+  if (byId('policy-form')) {
+    byId('policy-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!isOperatorCapable()) {
+        showToast('Read-only view key cannot modify auto-slicing policy.', 'warn');
+        return;
+      }
+      var nextPayload = {
+        default_policy: byId('policy-default-select').value || 'binpack',
+        default_mem_mb: Number(byId('policy-mem-slider').value || 12288),
+        default_sm_pct: Number(byId('policy-sm-slider').value || 50),
+        headroom_mb: Number(byId('policy-headroom-slider').value || 0),
+        max_slices_per_gpu: Number(byId('policy-max-slices-slider').value || 8),
+        enforce_sm_cap: Boolean(byId('policy-enforce-sm-checkbox').checked)
+      };
+
+      if (fleetData && fleetData.is_demo) {
+        policyDirty = false;
+        fleetData.default_policy = nextPayload.default_policy;
+        fleetData.policy = nextPayload;
+        fleetData.events.unshift({
+          event_id: fleetData.events.length + 1,
+          kind: 'fleet.settings_updated',
+          severity: 'info',
+          actor: 'sample',
+          subject: fleetData.name,
+          detail: 'Auto-slicing policy: ' + fmtGibShort(nextPayload.default_mem_mb) + ' · ' + nextPayload.default_sm_pct + '% SM (' + nextPayload.default_policy + ')',
+          created_at: Math.floor(Date.now() / 1000)
+        });
+        renderFleet();
+        showToast('Applied auto-slicing policy in sample preview.', 'ok');
+        return;
+      }
+
+      apiFetch('/api/v1/fleet/settings', 'PATCH', nextPayload)
+        .then(function (r) { return r.json(); })
+        .then(function (body) {
+          if (!body || !body.ok) {
+            showToast((body && body.error) || 'Failed to update auto-slicing policy', 'error');
+            return;
+          }
+          policyDirty = false;
+          showToast('Saved auto-slicing policy. Syncing to linked hosts and K8s webhooks.', 'ok');
+          fetchLiveFleet();
+        }).catch(function () {
+          showToast('Network error saving auto-slicing policy', 'error');
+        });
+    });
+  }
 
   byId('copy-view-url-btn').addEventListener('click', function () {
     copyWithFeedback(byId('share-view-url-input').value, this, 'Copy');
@@ -3866,6 +4953,8 @@ dialog.cmdk-modal {
     if (fleetData && fleetData.is_demo) {
       fleetData.name = nextName;
       fleetData.default_policy = nextPolicy;
+      if (fleetData.policy) fleetData.policy.default_policy = nextPolicy;
+      policyDirty = false;
       renderFleet();
       showToast('Updated sample fleet settings.', 'ok');
       return;
@@ -3878,6 +4967,7 @@ dialog.cmdk-modal {
           showToast((body && body.error) || 'Failed to update settings', 'error');
           return;
         }
+        policyDirty = false;
         upsertWorkspace({ fleet_id: body.fleet_id, name: body.name, auth_key: fleetKey });
         showToast('Saved fleet settings.', 'ok');
         fetchLiveFleet();
@@ -3938,7 +5028,7 @@ dialog.cmdk-modal {
   });
 
   byId('copy-link-cmd-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('link-cli-snippet').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('link-cli-snippet')), this, 'Copy');
   });
 
   byId('connect-key-form').addEventListener('submit', function (ev) {
@@ -3981,10 +5071,10 @@ dialog.cmdk-modal {
   byId('launcher-cmd-input').addEventListener('input', updateLauncherCode);
 
   byId('copy-launcher-cli').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-cli-code').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('launcher-cli-code')), this, 'Copy');
   });
   byId('copy-launcher-k8s').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-k8s-code').textContent, this, 'Copy');
+    copyWithFeedback(getRawCode(byId('launcher-k8s-code')), this, 'Copy');
   });
 
   byId('schedule-slice-form').addEventListener('submit', function (ev) {

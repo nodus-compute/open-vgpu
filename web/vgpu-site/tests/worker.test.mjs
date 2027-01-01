@@ -3330,6 +3330,516 @@ test("Every Google Colab notebook link across web routes and docs resolves to a 
   );
 });
 
+test("Auto-slicing policy guardrails, execution modes, and simulated node self-healing work end-to-end", async () => {
+  const { env, db } = createTestEnv();
+
+  const regRes = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: ORIGIN },
+    body: JSON.stringify({ name: "policy-e2e-fleet" }),
+  });
+  assert.equal(regRes.status, 201);
+  const reg = await regRes.json();
+  const opHeaders = { Authorization: `Bearer ${reg.operator_key}`, "Content-Type": "application/json", Origin: ORIGIN };
+  const wtHeaders = { Authorization: `Bearer ${reg.write_token}`, "Content-Type": "application/json", Origin: ORIGIN };
+
+  // 1) Simulated test-node is badged honestly, prunes slices immediately on DELETE, and self-heals stuck stopping rows
+  const simRes = await callWorker(env, "/api/v1/fleet/test-node", { method: "POST", headers: opHeaders });
+  assert.equal(simRes.status, 201);
+  const simBody = await simRes.json();
+  assert.equal(simBody.simulated, true);
+
+  let state = await (await callWorker(env, "/api/v1/fleet/state", { headers: opHeaders })).json();
+  assert.equal(state.summary.nodes_simulated, 1);
+  assert.equal(state.nodes[0].is_synthetic, true);
+  assert.equal(state.nodes[0].execution_mode, "simulated");
+
+  // Schedule a slice onto the simulated node: it must hydrate as running (simulated: true), never hang in Scheduled
+  const simCreate = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      name: "sim-embedder",
+      node_id: "verify-h100-node-01",
+      gpu_index: 1,
+      mem_limit_mb: 16384,
+      compute_pct: 25,
+    }),
+  });
+  assert.equal(simCreate.status, 201);
+  const simWl = (await simCreate.json()).workload;
+
+  state = await (await callWorker(env, "/api/v1/fleet/state", { headers: opHeaders })).json();
+  const gpu1Slices = state.nodes[0].gpus[1].slices;
+  const createdSimSlice = gpu1Slices.find((s) => s.id === simWl.workload_id);
+  assert.ok(createdSimSlice);
+  assert.equal(createdSimSlice.state, "running");
+  assert.equal(createdSimSlice.simulated, true);
+
+  // Release on simulated node prunes immediately (zero stuck Stopping state)
+  const simDel = await callWorker(
+    env,
+    `/api/v1/fleet/workloads/${simWl.workload_id}?node_id=verify-h100-node-01`,
+    { method: "DELETE", headers: opHeaders }
+  );
+  assert.equal(simDel.status, 200);
+  const simDelBody = await simDel.json();
+  assert.equal(simDelBody.deleted, true);
+  assert.equal(simDelBody.stop_requested, false);
+
+  // Pre-existing stuck fleet_stop_requests entry on verify-h100-node-01 (slc_verify_qwen) is self-healed on GET /api/v1/fleet/state
+  db.prepare(
+    `INSERT INTO fleet_stop_requests (fleet_id, slice_id, node_id, created_at)
+     VALUES (?, 'slc_verify_qwen', 'verify-h100-node-01', ?)`
+  ).run(reg.fleet_id, Math.floor(Date.now() / 1000) - 30);
+
+  state = await (await callWorker(env, "/api/v1/fleet/state", { headers: opHeaders })).json();
+  const allGpu0Ids = state.nodes[0].gpus[0].slices.map((s) => s.id);
+  assert.equal(allGpu0Ids.includes("slc_verify_qwen"), false);
+  const leftoverStops = db
+    .prepare("SELECT COUNT(*) AS cnt FROM fleet_stop_requests WHERE fleet_id = ? AND slice_id = 'slc_verify_qwen'")
+    .all(reg.fleet_id)[0].cnt;
+  assert.equal(leftoverStops, 0);
+
+  // 2) Update Fleet Auto-Slicing Policy and verify propagation + admission guardrails on real nodes
+  const patchRes = await callWorker(env, "/api/v1/fleet/settings", {
+    method: "PATCH",
+    headers: opHeaders,
+    body: JSON.stringify({
+      default_policy: "binpack",
+      default_mem_mb: 16384,
+      default_sm_pct: 60,
+      headroom_mb: 4096,
+      max_slices_per_gpu: 2,
+      enforce_sm_cap: true,
+    }),
+  });
+  assert.equal(patchRes.status, 200);
+  const patchedPolicy = (await patchRes.json()).policy;
+  assert.deepEqual(patchedPolicy, {
+    default_policy: "binpack",
+    default_mem_mb: 16384,
+    default_sm_pct: 60,
+    headroom_mb: 4096,
+    max_slices_per_gpu: 2,
+    enforce_sm_cap: true,
+  });
+
+  // Sync a telemetry-only CLI node, a Kubernetes node, and a remote-exec host daemon
+  const makeNodePayload = (nodeId, surface, allowRemoteExec) => ({
+    schema: "open_vgpu.fleet.node.v1",
+    node_id: nodeId,
+    hostname: nodeId,
+    surface,
+    allow_remote_exec: allowRemoteExec,
+    gpus: [{ index: 0, model: "NVIDIA H100 80GB HBM3", total_mb: 81920, used_mb: 0, slices: [] }],
+  });
+
+  const syncTelem = await (
+    await callWorker(env, "/api/v1/fleet/sync", {
+      method: "POST",
+      headers: wtHeaders,
+      body: JSON.stringify(makeNodePayload("telem-host-01", "cli_link", false)),
+    })
+  ).json();
+  assert.deepEqual(syncTelem.policy, patchedPolicy);
+
+  await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: wtHeaders,
+    body: JSON.stringify(makeNodePayload("k8s-worker-01", "k8s_plugin", false)),
+  });
+
+  await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: wtHeaders,
+    body: JSON.stringify(makeNodePayload("exec-host-01", "cli_link", true)),
+  });
+
+  // Console slice launch onto k8s_plugin or telemetry-only host must fail fast with 409 instead of hanging in Scheduled
+  const rejectK8s = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({ name: "bad-k8s-launch", node_id: "k8s-worker-01", gpu_index: 0 }),
+  });
+  assert.equal(rejectK8s.status, 409);
+  assert.match((await rejectK8s.json()).error, /managed by Kubernetes/i);
+
+  const rejectTelem = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({ name: "bad-telem-launch", node_id: "telem-host-01", gpu_index: 0 }),
+  });
+  assert.equal(rejectTelem.status, 409);
+  assert.match((await rejectTelem.json()).error, /allow-remote-exec/i);
+
+  // Omitting mem_limit_mb and compute_pct on exec-host-01 inherits policy defaults (16384 MiB, 60% SM, binpack)
+  const autoWl1Res = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({ name: "auto-vllm-1", node_id: "exec-host-01", gpu_index: 0 }),
+  });
+  assert.equal(autoWl1Res.status, 201);
+  const autoWl1 = (await autoWl1Res.json()).workload;
+  assert.equal(autoWl1.mem_limit_mb, 16384);
+  assert.equal(autoWl1.compute_pct, 60);
+  assert.equal(autoWl1.policy, "binpack");
+
+  // Strict 100% SM cap blocks 60% + 50% = 110% > 100% with 409
+  const smOverflow = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      name: "sm-overflow-8b",
+      node_id: "exec-host-01",
+      gpu_index: 0,
+      mem_limit_mb: 12288,
+      compute_pct: 50,
+    }),
+  });
+  assert.equal(smOverflow.status, 409);
+  assert.match((await smOverflow.json()).error, /Insufficient SM compute budget/i);
+
+  // Headroom guardrail blocks 16384 + 62464 = 78848 > (81920 - 4096 = 77824) with 409
+  const headroomOverflow = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      name: "vram-headroom-overflow",
+      node_id: "exec-host-01",
+      gpu_index: 0,
+      mem_limit_mb: 62464,
+      compute_pct: 20,
+    }),
+  });
+  assert.equal(headroomOverflow.status, 409);
+  assert.match((await headroomOverflow.json()).error, /61440 MiB available/i);
+
+  // Valid 2nd slice (12288 MiB, 40% SM) fits cleanly (60% + 40% = 100% SM, 2 slices == max_slices_per_gpu)
+  const validWl2Res = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      name: "auto-embed-2",
+      node_id: "exec-host-01",
+      gpu_index: 0,
+      mem_limit_mb: 12288,
+      compute_pct: 40,
+    }),
+  });
+  assert.equal(validWl2Res.status, 201);
+
+  // 3rd slice hits max_slices_per_gpu=2 with 409
+  const maxSlicesOverflow = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: opHeaders,
+    body: JSON.stringify({
+      name: "third-slice-blocked",
+      node_id: "exec-host-01",
+      gpu_index: 0,
+      mem_limit_mb: 4096,
+      compute_pct: 0,
+    }),
+  });
+  assert.equal(maxSlicesOverflow.status, 409);
+  assert.match((await maxSlicesOverflow.json()).error, /max_slices_per_gpu is 2/i);
+
+  // Force Clear (?force=1) prunes a slice immediately without leaving a pending stop_requested queue entry
+  const forceDel = await callWorker(
+    env,
+    `/api/v1/fleet/workloads/${autoWl1.workload_id}?node_id=exec-host-01&force=1`,
+    { method: "DELETE", headers: opHeaders }
+  );
+  assert.equal(forceDel.status, 200);
+  const forceDelBody = await forceDel.json();
+  assert.equal(forceDelBody.deleted, true);
+  assert.equal(forceDelBody.stop_requested, false);
+});
+
+test("Fleet Console Auto-Slicing Studio, real-time 60fps GPU preview sliders, and simulated host banner work live", async () => {
+  const vm = await import("node:vm");
+  const { env } = createTestEnv();
+
+  const fleetPageRes = await worker.fetch(new Request(`${ORIGIN}/fleet`), env);
+  assert.equal(fleetPageRes.status, 200);
+  const fleetHtml = await fleetPageRes.text();
+  assert.ok(fleetHtml.includes('id="nav-policy"'));
+  assert.ok(fleetHtml.includes('id="policy-vram-bar"'));
+  assert.ok(fleetHtml.includes('id="launcher-gpu-preview"'));
+
+  const scriptMatch = fleetHtml.match(/<script\b[^>]*>([\s\S]*)<\/script>/);
+  assert.ok(scriptMatch, "expected inline /fleet script");
+  const fleetScript = scriptMatch[1];
+
+  const byIdMap = new Map();
+  const allElements = [];
+  function makeNode(tagName, attrs = {}) {
+    const listeners = {};
+    const classSet = new Set(String(attrs.class || "").split(/\s+/).filter(Boolean));
+    const attrMap = { ...attrs };
+    const node = {
+      tagName: String(tagName || "DIV").toUpperCase(),
+      id: attrs.id || "",
+      hidden: Object.prototype.hasOwnProperty.call(attrs, "hidden"),
+      disabled: Object.prototype.hasOwnProperty.call(attrs, "disabled"),
+      open: Object.prototype.hasOwnProperty.call(attrs, "open"),
+      checked: Object.prototype.hasOwnProperty.call(attrs, "checked"),
+      value: attrs.value ?? "",
+      type: attrs.type || "",
+      style: { setProperty(k, v) { this[k] = v; } },
+      dataset: {},
+      children: [],
+      firstChild: null,
+      textContent: "",
+      className: attrs.class || "",
+      get options() { return this.children; },
+      classList: {
+        add(c) { classSet.add(c); },
+        remove(c) { classSet.delete(c); },
+        toggle(c) { if (classSet.has(c)) { classSet.delete(c); return false; } classSet.add(c); return true; },
+        contains(c) { return classSet.has(c); },
+      },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrMap, k) ? attrMap[k] : null; },
+      setAttribute(k, v) { attrMap[k] = String(v); },
+      showModal() { this.open = true; this.hidden = false; },
+      close() { this.open = false; },
+      focus() {},
+      appendChild(child) {
+        this.children.push(child);
+        this.firstChild = this.children[0] || null;
+        return child;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx !== -1) this.children.splice(idx, 1);
+        this.firstChild = this.children[0] || null;
+        return child;
+      },
+      addEventListener(type, fn) {
+        listeners[type] = listeners[type] || [];
+        listeners[type].push(fn);
+      },
+      click() {
+        if (this.tagName === "INPUT" && attrMap.type === "checkbox") {
+          this.checked = !this.checked;
+        }
+        (listeners.click || []).forEach((fn) =>
+          fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+        );
+      },
+      change() {
+        (listeners.change || []).forEach((fn) =>
+          fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+        );
+      },
+      input() {
+        (listeners.input || []).forEach((fn) =>
+          fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+        );
+      },
+      submit() {
+        (listeners.submit || []).forEach((fn) =>
+          fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+        );
+      },
+    };
+    allElements.push(node);
+    if (node.id) byIdMap.set(node.id, node);
+    return node;
+  }
+
+  const tagRe = /<([a-zA-Z0-9]+)\b([^>]*)>/g;
+  let m;
+  while ((m = tagRe.exec(fleetHtml)) !== null) {
+    const tag = m[1];
+    const attrStr = m[2] || "";
+    const attrs = {};
+    const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+    let am;
+    while ((am = attrRe.exec(attrStr)) !== null) {
+      attrs[am[1]] = am[2] ?? "";
+    }
+    if (attrs.id || attrs.class) makeNode(tag, attrs);
+  }
+
+  const localMap = new Map();
+  const sessionMap = new Map();
+  const windowObj = {
+    location: { origin: ORIGIN, pathname: "/fleet", search: "", hash: "" },
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+  };
+  const fetchCalls = [];
+  vm.runInNewContext(fleetScript, {
+    window: windowObj,
+    document: {
+      documentElement: makeNode("html"),
+      getElementById(id) {
+        if (!byIdMap.has(id)) byIdMap.set(id, makeNode("div", { id }));
+        return byIdMap.get(id);
+      },
+      querySelectorAll() { return []; },
+      createElement(t) { return makeNode(t); },
+      addEventListener() {},
+    },
+    sessionStorage: {
+      getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+      setItem(k, v) { sessionMap.set(k, String(v)); },
+      removeItem(k) { sessionMap.delete(k); },
+    },
+    localStorage: {
+      getItem(k) { return localMap.has(k) ? localMap.get(k) : null; },
+      setItem(k, v) { localMap.set(k, String(v)); },
+      removeItem(k) { localMap.delete(k); },
+    },
+    history: { replaceState() { windowObj.location.hash = ""; } },
+    navigator: { clipboard: { writeText: async () => {} } },
+    URLSearchParams,
+    fetch: async (path, opts = {}) => {
+      fetchCalls.push({ path, method: opts.method || "GET", body: opts.body || null });
+      const headers = { Origin: ORIGIN, ...(opts.headers || {}) };
+      return callWorker(env, path, { method: opts.method || "GET", headers, body: opts.body });
+    },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    parseInt,
+    encodeURIComponent,
+    decodeURIComponent,
+  });
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 35));
+  await flush();
+
+  // 1) Simulated node shows honest Simulated banner + Simulated chip and Remove Simulated cleans it up
+  byIdMap.get("seed-test-node-btn").click();
+  await flush();
+  await flush();
+  assert.equal(byIdMap.get("simulated-fleet-bar").hidden, false);
+  const simChips = allElements.filter((el) => el.textContent === "Simulated");
+  assert.ok(simChips.length >= 2, "expected Simulated status badges on verify-h100-node-01");
+
+  byIdMap.get("remove-simulated-btn").click();
+  await flush();
+  await flush();
+  assert.equal(byIdMap.get("simulated-fleet-bar").hidden, true);
+  assert.equal(byIdMap.get("empty-fleet-quickstart").hidden, false);
+
+  // 2) Auto-Slicing Studio updates 60fps reference GPU bars & all 4 orchestrator snippets live on preset/slider input
+  byIdMap.get("nav-policy").click();
+  byIdMap.get("preset-ray").click();
+  assert.equal(byIdMap.get("policy-mem-val").textContent, "16 GiB");
+  assert.equal(byIdMap.get("policy-sm-val").textContent, "25%");
+  assert.equal(byIdMap.get("policy-pack-badge").textContent, "4.0× / GPU");
+  assert.ok(byIdMap.get("policy-vram-bar").children.length >= 4);
+  assert.ok(byIdMap.get("policy-code-well").textContent.includes('open-vgpu.ai/gpumem: "16384"'));
+  assert.equal(byIdMap.get("policy-code-lint").textContent, "✓ Verified");
+
+  // Move policy slider live to 20 GiB / 20% SM and inspect SkyPilot, Docker, and CLI (Auto) live outputs
+  const polMem = byIdMap.get("policy-mem-slider");
+  polMem.value = "20480";
+  polMem.input();
+  const polSm = byIdMap.get("policy-sm-slider");
+  polSm.value = "20";
+  polSm.input();
+  assert.equal(byIdMap.get("policy-mem-val").textContent, "20 GiB");
+  assert.equal(byIdMap.get("policy-sm-val").textContent, "20%");
+  assert.equal(byIdMap.get("policy-pack-badge").textContent, "4.0× / GPU");
+
+  byIdMap.get("policy-tab-skypilot").click();
+  assert.ok(byIdMap.get("policy-code-well").textContent.includes("open-vgpu run -g 0 -m 20g --sm 20%"));
+  assert.equal(byIdMap.get("policy-code-lint").textContent, "✓ Verified");
+
+  byIdMap.get("policy-tab-docker").click();
+  assert.ok(byIdMap.get("policy-code-well").textContent.includes("CUDA_DEVICE_MEMORY_LIMIT_0=20g"));
+  assert.ok(byIdMap.get("policy-code-well").textContent.includes("CUDA_DEVICE_SM_LIMIT=20"));
+  assert.equal(byIdMap.get("policy-code-lint").textContent, "✓ Verified");
+
+  byIdMap.get("policy-tab-cli").click();
+  assert.ok(byIdMap.get("policy-code-well").textContent.includes("open-vgpu run -- python3 serve.py"));
+  assert.equal(byIdMap.get("policy-code-lint").textContent, "✓ Verified");
+
+  // Save fleet policy and verify PATCH /api/v1/fleet/settings persisted 20480 MiB / 20% SM
+  byIdMap.get("policy-form").submit();
+  await flush();
+  assert.ok(fetchCalls.some((c) => c.method === "PATCH" && c.path === "/api/v1/fleet/settings"));
+
+  // 3) Connect a real remote-exec GPU host with an active 60% SM slice and verify + New Slice real-time slider & guardrails
+  const wt = byIdMap.get("enroll-token-display").value;
+  await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${wt}`, "Content-Type": "application/json", Origin: ORIGIN },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "lambda-gh200-01",
+      hostname: "lambda-gh200-01",
+      surface: "cli_link",
+      allow_remote_exec: true,
+      gpus: [
+        {
+          index: 0,
+          model: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          used_mb: 24576,
+          slices: [
+            {
+              id: "slc_live_1",
+              name: "vllm-primary",
+              owner: "serving/prod",
+              mem_limit_mb: 24576,
+              mem_used_mb: 22000,
+              compute_pct: 60,
+              state: "running",
+            },
+          ],
+        },
+      ],
+    }),
+  });
+
+  // Trigger a refresh via workspace selector change back to live key
+  const activeOpKey = localMap.get("ovgpu_active_fleet_key_v2");
+  const wsSelect = byIdMap.get("fleet-workspace-select");
+  wsSelect.value = activeOpKey;
+  wsSelect.change();
+  await flush();
+  await flush();
+
+  byIdMap.get("open-new-slice-btn").click();
+  // Launcher inherits the newly saved 20 GiB / 20% SM fleet policy defaults!
+  assert.equal(byIdMap.get("launcher-mem-label").textContent, "20 GiB");
+  assert.equal(byIdMap.get("launcher-sm-label").textContent, "20%");
+  assert.equal(byIdMap.get("launcher-vram-summary").textContent, "24 GiB + 20 GiB / 80 GiB (36 GiB left)");
+  assert.equal(byIdMap.get("launcher-sm-summary").textContent, "60% + 20% / 100% SM");
+  assert.equal(byIdMap.get("submit-slice-btn").disabled, false);
+
+  // Dragging SM slider to 50% (60% + 50% = 110% > 100%) updates bar live and disables Schedule immediately!
+  const launchSm = byIdMap.get("launcher-sm-slider");
+  launchSm.value = "50";
+  launchSm.input();
+  assert.equal(byIdMap.get("launcher-sm-label").textContent, "50%");
+  assert.equal(byIdMap.get("launcher-sm-summary").textContent, "60% + 50% / 100% SM");
+  assert.equal(byIdMap.get("submit-slice-btn").disabled, true);
+  assert.equal(byIdMap.get("launcher-exec-hint").hidden, false);
+
+  // Dragging SM slider back to 35% re-enables Schedule and updates CLI/K8s code blocks instantaneously
+  launchSm.value = "35";
+  launchSm.input();
+  assert.equal(byIdMap.get("submit-slice-btn").disabled, false);
+  assert.ok(byIdMap.get("launcher-cli-code").textContent.includes("--sm 35%"));
+  assert.ok(byIdMap.get("launcher-k8s-code").textContent.includes('open-vgpu.ai/gpucores: "35"'));
+});
+
+
 
 
 
