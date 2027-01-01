@@ -170,12 +170,12 @@ test("3. GET /fleet renders pure-light fleet console with Sample Fleet, 4 airy K
   assert.match(res.headers.get("content-security-policy") || "", /default-src 'self'/);
 
   const html = await res.text();
-  assert.match(html, /Sample Preview · 3 Nodes · 8 GPUs/);
+  assert.match(html, /Sample Fleet/);
   assert.match(html, /Create Live Fleet/);
-  assert.match(html, /VRAM Packed/);
-  assert.match(html, /Physical GPUs/);
-  assert.match(html, /Active Slices/);
-  assert.match(html, /Nodes/);
+  assert.match(html, />VRAM</);
+  assert.match(html, />GPUs</);
+  assert.match(html, />Slices</);
+  assert.match(html, />Nodes</);
   assert.match(html, /\+ New Slice on GPU/);
   assert.match(html, /open-vgpu link/);
   assert.doesNotMatch(html, /data-theme="dark"/);

@@ -233,9 +233,22 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 @media (min-width: 768px) {
   .nd-app-shell.rail-collapsed .nd-sidebar { width: var(--nd-sidebar-collapsed-width); }
   .rail-collapsed .nd-sidebar .nd-rail-label,
-  .rail-collapsed .nd-sidebar .nd-rail-search-wrap,
-  .rail-collapsed .nd-sidebar .nd-rail-domain { display: none; }
+  .rail-collapsed .nd-sidebar .nd-nav-count,
+  .rail-collapsed .nd-sidebar .nd-rail-search-wrap { display: none; }
   .rail-collapsed .nd-rail-top, .rail-collapsed .nd-nav-item { justify-content: center; padding-inline: 0; }
+  .instance-toolbar { display: none; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .nd-rail {
@@ -368,13 +381,20 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 }
 .nd-nav-item[aria-current="page"] svg { color: var(--purple); }
 .nd-nav-item-sm { height: 32px; color: var(--nd-text-muted); font-size: 12.5px; }
+.nd-nav-count {
+  margin-left: auto;
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--nd-text-muted);
+}
+.nd-nav-item[aria-current="page"] .nd-nav-count { color: var(--purple); font-weight: 600; }
 
 .nd-rail-footer {
   border-top: 1px solid var(--nd-border-shell);
-  padding: 14px 8px 0;
+  padding: 12px 8px 0;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
 }
 
 .nd-conn-line {
@@ -424,14 +444,14 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 }
 
 .console-header {
-  min-height: 60px;
-  padding: 10px 32px;
+  min-height: 54px;
+  padding: 8px 28px;
   background: var(--nd-bg-canvas);
   border-bottom: 1px solid var(--nd-border-default);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: nowrap;
 }
 
@@ -496,25 +516,18 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   border: 1px solid #d4cbd9;
   border-radius: 0;
   box-shadow: inset 3px 0 var(--purple);
-  padding: 10px 16px;
+  padding: 8px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.sample-bar-copy {
-  display: inline-flex;
-  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  min-width: 0;
 }
 .sample-bar-tag {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 9px;
   background: var(--tint);
   border: 1px solid #d4cbd9;
   color: var(--ink);
@@ -522,11 +535,6 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   font-size: 11.5px;
   font-weight: 580;
   white-space: nowrap;
-}
-.sample-bar-label {
-  font-size: 13px;
-  font-weight: 520;
-  color: var(--ink);
 }
 .inline-onboard-form {
   display: inline-flex;
@@ -542,10 +550,10 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .nd-page {
   width: 100%;
   max-width: 1248px;
-  padding: 24px 32px 64px;
+  padding: 22px 28px 56px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   min-width: 0;
 }
 
@@ -707,23 +715,23 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
   align-items: stretch;
 }
 .kpi-card {
   background: var(--nd-surface-card);
   border: 1px solid var(--nd-border-default);
   border-radius: 0;
-  padding: 18px 20px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 .kpi-top {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 .kpi-label {
   font-size: var(--nd-size-caption);
@@ -844,7 +852,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
 .pool-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 28px;
   padding: 0 10px;
   border-radius: 0;
@@ -860,26 +868,27 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   border-color: var(--ink);
   color: #ffffff;
 }
+.pool-count {
+  font-family: var(--nd-font-mono);
+  font-size: 11px;
+  color: var(--nd-text-muted);
+}
+.pool-pill[data-active="true"] .pool-count { color: #d6bfe7; }
 .filter-inputs {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-#fleet-search { width: 224px; }
+#fleet-search { width: 196px; }
 
 /* Panels & Expandable Data Table */
 .panel {
   background: var(--nd-surface-card);
   border: 1px solid var(--nd-border-default);
   border-radius: 0;
-  padding: 20px 22px;
+  padding: 18px 20px;
   min-width: 0;
-}
-.fleet-sub {
-  margin-top: 4px;
-  color: var(--nd-text-muted);
-  font-size: var(--nd-size-body);
 }
 .panel-tight {
   padding: 0;
@@ -890,6 +899,7 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--nd-control-acc
   border: 1px solid var(--nd-border-default);
   background: var(--nd-surface-card);
 }
+.panel-tight:focus { outline: none; }
 
 table.data-table {
   width: 100%;
@@ -897,34 +907,41 @@ table.data-table {
   font-size: var(--nd-size-body);
 }
 .data-table th {
-  height: var(--nd-table-header-height);
-  padding: 0 var(--nd-cell-padding-x);
+  height: 36px;
+  padding: 0 16px;
   text-align: left;
   vertical-align: middle;
-  font-size: var(--nd-size-caption);
+  font-size: 11.5px;
   font-weight: 560;
-  color: var(--nd-text-secondary);
+  color: var(--nd-text-muted);
   background: var(--nd-bg-muted);
   border-bottom: 1px solid var(--nd-border-default);
   white-space: nowrap;
 }
 .data-table td {
-  padding: 13px var(--nd-cell-padding-x);
+  padding: 11px 16px;
   border-bottom: 1px solid var(--nd-border-subtle);
   vertical-align: middle;
   color: var(--nd-text-secondary);
+  white-space: nowrap;
+}
+.data-table td.detail-cell {
+  white-space: normal;
+  max-width: 420px;
 }
 .data-table td strong { color: var(--ink); font-weight: 560; }
 .data-table tr:last-child td { border-bottom: 0; }
 .gpu-parent-row { background: var(--nd-bg-canvas); cursor: pointer; transition: background 100ms ease-out; }
 .gpu-parent-row:hover { background: var(--nd-bg-hover); }
+.gpu-parent-row:focus-visible { outline: none; box-shadow: inset 3px 0 var(--purple); background: var(--nd-bg-hover); }
 .gpu-parent-row[aria-expanded="true"] { background: var(--wash); }
 .gpu-parent-row[aria-expanded="true"] .row-chevron { color: var(--purple); }
 
 .gpu-row-primary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 .row-chevron {
   width: 14px;
@@ -932,7 +949,7 @@ table.data-table {
   align-items: center;
   justify-content: center;
   color: var(--nd-text-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   flex-shrink: 0;
 }
 .mono-title {
@@ -941,12 +958,24 @@ table.data-table {
   font-weight: 550;
   color: var(--ink);
 }
-.gpu-row-sub {
-  margin-top: 2px;
-  padding-left: 22px;
+.cell-muted {
   font-family: var(--nd-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--nd-text-muted);
+}
+.row-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--nd-bg-subtle);
+  border: 1px solid var(--nd-border-default);
+  font-family: var(--nd-font-mono);
+  font-size: 10.5px;
+  font-weight: 560;
+  color: var(--purple);
 }
 
 /* Nested Child Slice Rows with Left Plum Hierarchy Guide */
@@ -955,15 +984,16 @@ tr.slice-child-row {
   box-shadow: inset 3px 0 #cbbdd7;
 }
 tr.slice-child-row td {
-  padding-top: 9px;
-  padding-bottom: 9px;
+  padding-top: 8px;
+  padding-bottom: 8px;
   font-size: 12px;
 }
 .slice-child-indent {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding-left: 24px;
+  padding-left: 22px;
+  white-space: nowrap;
 }
 .slice-color-dot {
   width: 7px;
@@ -972,25 +1002,15 @@ tr.slice-child-row td {
   flex-shrink: 0;
 }
 .slice-owner-muted {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   color: var(--nd-text-muted);
   font-family: var(--nd-font-mono);
   font-size: 11.5px;
-}
-.slice-inline-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.slice-inline-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 0;
-  background: var(--nd-bg-subtle);
-  border: 1px solid var(--nd-border-default);
-  font-family: var(--nd-font-mono);
-  font-size: 11.5px;
-  color: var(--ink);
 }
 .row-actions {
   display: inline-flex;
@@ -1002,18 +1022,25 @@ tr.slice-child-row td {
 .num-col { text-align: right !important; }
 .num-cell { text-align: right; white-space: nowrap; color: var(--nd-text-body); }
 .action-col { text-align: right !important; white-space: nowrap; width: 1%; }
-.empty-cell { text-align: center; padding: 34px 20px !important; color: var(--nd-text-muted); }
+.empty-cell { text-align: center; padding: 28px 20px !important; color: var(--nd-text-muted); }
 
-/* Segmented Nodus VRAM Bar */
-.vram-cell-wrap { min-width: 210px; max-width: 280px; }
-.vram-bar-meta {
+/* Inline Horizontal Segmented Nodus VRAM Bar (SkyPilot/Nodus density meter) */
+.vram-inline {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+  min-width: 210px;
+}
+.vram-inline .vram-track {
+  width: 128px;
+  flex-shrink: 0;
+}
+.vram-ratio {
   font-family: var(--nd-font-mono);
   font-size: 12px;
-  margin-bottom: 5px;
+  font-weight: 540;
+  color: var(--ink);
+  white-space: nowrap;
 }
 .vram-track, .silicon-bar {
   display: flex;
@@ -1249,8 +1276,14 @@ dialog.cmdk-modal {
     padding: 4px 0;
     border-bottom: 0;
     text-align: left !important;
+    white-space: normal;
   }
-  .vram-cell-wrap { max-width: none; }
+  .data-table tbody tr td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 560;
+    color: var(--nd-text-muted);
+  }
+  .vram-inline { min-width: 0; }
   .slice-child-indent { padding-left: 8px; }
 }
 
@@ -1302,7 +1335,7 @@ dialog.cmdk-modal {
           <button type="button" class="nd-rail-search" id="open-cmdk-btn" aria-label="Search fleet or run action">
             <span class="nd-rail-search-left">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <span>Search…</span>
+              <span>Search</span>
             </span>
             <kbd class="nd-kbd">⌘K</kbd>
           </button>
@@ -1311,33 +1344,37 @@ dialog.cmdk-modal {
         <div class="nd-rail-scroll">
           <ul class="nd-nav-list" aria-label="Fleet views">
             <li>
-              <button type="button" class="nd-nav-item" id="nav-gpus" aria-current="page" title="GPUs &amp; Slices">
+              <button type="button" class="nd-nav-item" id="nav-gpus" aria-current="page" title="GPUs">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="18" height="6"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/></svg>
-                <span class="nd-rail-label">GPUs &amp; Slices</span>
+                <span class="nd-rail-label">GPUs</span>
+                <span class="nd-nav-count" id="nav-count-gpus">8</span>
               </button>
             </li>
             <li>
               <button type="button" class="nd-nav-item" id="nav-workloads" title="Workloads">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
                 <span class="nd-rail-label">Workloads</span>
+                <span class="nd-nav-count" id="nav-count-slices">23</span>
               </button>
             </li>
             <li>
               <button type="button" class="nd-nav-item" id="nav-topology" title="Nodes">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4"/></svg>
                 <span class="nd-rail-label">Nodes</span>
+                <span class="nd-nav-count" id="nav-count-nodes">3</span>
               </button>
             </li>
             <li>
-              <button type="button" class="nd-nav-item" id="nav-enroll" title="Enrollment">
+              <button type="button" class="nd-nav-item" id="nav-enroll" title="Enroll">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M15 7a4 4 0 1 0-4 4l-6 6v3h3l2-2v-2h2l2.1-2.1A4 4 0 0 0 15 7Z"/></svg>
-                <span class="nd-rail-label">Enrollment</span>
+                <span class="nd-rail-label">Enroll</span>
               </button>
             </li>
             <li>
               <button type="button" class="nd-nav-item" id="nav-events" title="Events">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
                 <span class="nd-rail-label">Events</span>
+                <span class="nd-nav-count" id="nav-count-events">0</span>
               </button>
             </li>
           </ul>
@@ -1345,25 +1382,25 @@ dialog.cmdk-modal {
           <div class="nd-nav-secondary">
             <ul class="nd-nav-list" aria-label="Resources">
               <li>
-                <a class="nd-nav-item nd-nav-item-sm" href="/#slicer" title="Interactive Memory Slicer">
+                <a class="nd-nav-item nd-nav-item-sm" href="/#slicer" title="Slicer">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20H15.5v-6h-7v6H3z"/></svg>
-                  <span class="nd-rail-label">Memory Slicer</span>
+                  <span class="nd-rail-label">Slicer</span>
                 </a>
               </li>
               <li>
-                <a class="nd-nav-item nd-nav-item-sm" href="/guides" title="Migration Guides">
+                <a class="nd-nav-item nd-nav-item-sm" href="/guides" title="Guides">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 3h16v18H4z"/><path d="M8 7h8M8 11h8"/></svg>
-                  <span class="nd-rail-label">Migration Guides</span>
+                  <span class="nd-rail-label">Guides</span>
                 </a>
               </li>
               <li>
-                <a class="nd-nav-item nd-nav-item-sm" href="/telemetry" title="Privacy &amp; Zero-IP">
+                <a class="nd-nav-item nd-nav-item-sm" href="/telemetry" title="Privacy">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7z"/></svg>
                   <span class="nd-rail-label">Privacy</span>
                 </a>
               </li>
               <li>
-                <a class="nd-nav-item nd-nav-item-sm" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer" title="GitHub Repository">
+                <a class="nd-nav-item nd-nav-item-sm" href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer" title="GitHub">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="m8 9-4 3 4 3m8-6 4 3-4 3M14 4l-4 16"/></svg>
                   <span class="nd-rail-label">GitHub</span>
                 </a>
@@ -1375,9 +1412,8 @@ dialog.cmdk-modal {
         <div class="nd-rail-footer">
           <span class="nd-conn-line" id="rail-conn-line" data-live="false">
             <span class="nd-dot" aria-hidden="true"></span>
-            <span class="nd-rail-label" id="rail-conn-label">Sample preview</span>
+            <span class="nd-rail-label" id="rail-conn-label">Preview</span>
           </span>
-          <span class="nd-rail-domain">vgpu.nodus-compute.ai</span>
         </div>
       </nav>
     </aside>
@@ -1392,21 +1428,19 @@ dialog.cmdk-modal {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18"/><path d="M9 3v18"/></svg>
           </button>
           <a class="mobile-brand" href="/" aria-label="Nodus home"><span class="nodus-mark" aria-hidden="true"></span><span>Nodus</span></a>
-          <h1 id="fleet-title">Sample GPU Fleet</h1>
-          <span class="header-sep" aria-hidden="true"></span>
+          <h1 id="fleet-title" class="visually-hidden">Sample GPU Fleet</h1>
           <select id="fleet-workspace-select" class="nd-project-select" aria-label="Switch fleet workspace">
-            <option value="__sample__">Sample Fleet (Preview)</option>
+            <option value="__sample__">Sample Fleet</option>
           </select>
-          <span class="chip" id="cluster-mode-badge">Sample Preview · 3 Nodes · 8 GPUs</span>
+          <span class="chip" id="cluster-mode-badge">Preview</span>
         </div>
 
         <div class="nd-context-right">
-          <span class="freshness-txt" id="freshness-indicator" hidden>Interactive preview</span>
-          <button type="button" class="btn btn-sm" id="toggle-poll-btn" hidden>Pause (5s)</button>
-          <button type="button" class="btn btn-sm" id="copy-share-link-btn" hidden>Share Link</button>
-          <button type="button" class="btn btn-sm" id="disconnect-key-btn" hidden>Sample Mode</button>
+          <span class="freshness-txt" id="freshness-indicator" hidden>Preview</span>
+          <button type="button" class="btn btn-sm" id="toggle-poll-btn" hidden>Pause</button>
           <button type="button" class="btn btn-sm" id="refresh-now-btn" hidden>Refresh</button>
-          <button type="button" class="btn btn-sm" id="open-link-modal-btn">Connect Key</button>
+          <button type="button" class="btn btn-sm" id="copy-share-link-btn" hidden>Share</button>
+          <button type="button" class="btn btn-sm" id="open-link-modal-btn">Connect</button>
           <button type="button" class="btn btn-sm btn-primary" id="open-new-slice-btn" aria-label="+ New Slice on GPU">+ New Slice</button>
         </div>
       </header>
@@ -1414,10 +1448,7 @@ dialog.cmdk-modal {
       <main id="main" class="nd-page">
         <!-- Sample Preview Callout Strip -->
         <div class="sample-bar" id="sample-onboarding-bar" aria-label="Create your live GPU fleet">
-          <div class="sample-bar-copy">
-            <span class="sample-bar-tag" id="sample-bar-badge">Sample Preview · 3 Nodes · 8 GPUs</span>
-            <span class="sample-bar-label">Provision a live workspace in one click</span>
-          </div>
+          <span class="sample-bar-tag" id="sample-bar-badge">Sample Fleet</span>
           <form class="inline-onboard-form" id="quick-create-fleet-form">
             <input type="text" class="input input-sm" id="quick-fleet-name" placeholder="prod-gpu-fleet" maxlength="80" aria-label="New fleet name">
             <button type="submit" class="btn btn-sm btn-purple" id="quick-create-fleet-btn">Create Live Fleet</button>
@@ -1434,26 +1465,20 @@ dialog.cmdk-modal {
         <div class="toast-banner" data-kind="error" id="error-banner" role="alert" hidden>
           <span id="error-banner-text"></span>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-xs" id="retry-key-btn">Connect Fleet Key</button>
-            <button type="button" class="btn btn-xs" id="fallback-demo-btn">Use Sample Fleet</button>
+            <button type="button" class="btn btn-xs" id="retry-key-btn">Connect</button>
+            <button type="button" class="btn btn-xs" id="fallback-demo-btn">Sample Fleet</button>
           </div>
         </div>
 
         <!-- Zero-Node Live Fleet Quickstart Card -->
         <section class="panel" id="empty-fleet-quickstart" hidden>
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap">
-            <div>
-              <h2>Enroll your first GPU host</h2>
-              <p class="fleet-sub">Run this command on any Linux GPU server or send a verification heartbeat to test scheduling.</p>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+            <h2>Connect a GPU host</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-xs" id="seed-test-node-btn">Test Heartbeat</button>
+              <button type="button" class="btn btn-xs" id="empty-view-all-enroll-btn">All Methods</button>
+              <button type="button" class="btn btn-xs btn-primary" id="copy-empty-install-btn">Copy</button>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-sm" id="seed-test-node-btn">Send Verification Heartbeat</button>
-              <button type="button" class="btn btn-sm btn-primary" id="empty-view-all-enroll-btn">All Enrollment Methods</button>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;margin-bottom:6px">
-            <span style="font-size:12px;font-weight:560;color:var(--nd-text-secondary)">1-Line Linux Install &amp; Fleet Link</span>
-            <button type="button" class="btn btn-xs" id="copy-empty-install-btn">Copy Command</button>
           </div>
           <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link</pre>
         </section>
@@ -1462,30 +1487,27 @@ dialog.cmdk-modal {
         <section class="kpi-grid" aria-label="Fleet capacity summary">
           <article class="kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label">VRAM Packed</span>
+              <span class="kpi-label">VRAM</span>
               <strong class="kpi-value" id="m-vram">—</strong>
-              <span class="kpi-sub"><span id="m-stranded">—</span> free on active GPUs</span>
             </div>
             <div class="kpi-ticks" id="ticks-vram" aria-hidden="true"></div>
           </article>
 
           <article class="kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label">Physical GPUs</span>
+              <span class="kpi-label">GPUs</span>
               <strong class="kpi-value" id="m-gpus">—</strong>
-              <span class="kpi-sub" id="m-gpus-sub">—</span>
             </div>
             <div class="kpi-ticks" id="ticks-gpus" aria-hidden="true"></div>
           </article>
 
           <article class="kpi-card">
             <div class="kpi-top">
-              <span class="kpi-label">Active Slices</span>
+              <span class="kpi-label">Slices</span>
               <div class="kpi-val-row">
                 <strong class="kpi-value" id="m-slices">—</strong>
-                <span class="kpi-pill"><span id="m-density">—</span> density</span>
+                <span class="kpi-pill" id="m-density">—</span>
               </div>
-              <span class="kpi-sub" id="m-slices-sub">—</span>
             </div>
             <div class="kpi-ticks" id="ticks-slices" aria-hidden="true"></div>
           </article>
@@ -1497,18 +1519,17 @@ dialog.cmdk-modal {
                 <span class="kpi-live-dot" id="m-nodes-dot" aria-hidden="true"></span>
                 <strong class="kpi-value" id="m-nodes">—</strong>
               </div>
-              <span class="kpi-sub" id="m-nodes-sub">—</span>
             </div>
             <div class="kpi-ticks" id="ticks-nodes" aria-hidden="true"></div>
           </article>
         </section>
 
-        <!-- View Tabs, Accelerator Pool Filter Pills, and Search -->
+        <!-- Mobile View Tabs & Accelerator Pool Filter Bar -->
         <div class="controls-stack">
           <div class="instance-toolbar">
             <div class="instance-segments" role="tablist" aria-label="Fleet views">
               <button type="button" role="tab" class="view-tab" id="tab-gpus" aria-selected="true">
-                GPUs &amp; Slices <span class="tab-count" id="tab-count-gpus">8</span>
+                GPUs <span class="tab-count" id="tab-count-gpus">8</span>
               </button>
               <button type="button" role="tab" class="view-tab" id="tab-workloads" aria-selected="false">
                 Workloads <span class="tab-count" id="tab-count-slices">23</span>
@@ -1517,7 +1538,7 @@ dialog.cmdk-modal {
                 Nodes <span class="tab-count" id="tab-count-nodes">3</span>
               </button>
               <button type="button" role="tab" class="view-tab" id="tab-enroll" aria-selected="false">
-                Enrollment
+                Enroll
               </button>
               <button type="button" role="tab" class="view-tab" id="tab-events" aria-selected="false">
                 Events <span class="tab-count" id="tab-count-events">0</span>
@@ -1528,16 +1549,16 @@ dialog.cmdk-modal {
           <div class="filter-row" id="table-filters-bar">
             <div class="pool-pills" aria-label="Accelerator pools by GPU model">
               <div class="pool-pills" id="gpu-pool-strip"></div>
-              <button type="button" class="btn btn-xs" id="reset-pool-filter-btn" hidden>All Models</button>
+              <button type="button" class="btn btn-xs" id="reset-pool-filter-btn" hidden>All</button>
             </div>
 
             <div class="filter-inputs">
-              <input type="search" class="input input-sm" id="fleet-search" placeholder="Filter GPU, node, or slice…" autocomplete="off" aria-label="Filter GPUs, nodes, or slices">
+              <input type="search" class="input input-sm" id="fleet-search" placeholder="Filter…" autocomplete="off" aria-label="Filter GPUs, nodes, or slices">
               <select class="input input-sm" id="node-filter" aria-label="Filter GPU availability">
                 <option value="all">All GPUs</option>
-                <option value="online">Online Only</option>
-                <option value="free">Free VRAM (≥4 GiB)</option>
-                <option value="pressure">High Load (≥80%)</option>
+                <option value="online">Online</option>
+                <option value="free">Free ≥4 GiB</option>
+                <option value="pressure">≥80% VRAM</option>
               </select>
               <select class="input input-sm" id="table-node-filter" aria-label="Filter by host node">
                 <option value="all">All Hosts</option>
@@ -1548,15 +1569,16 @@ dialog.cmdk-modal {
 
         <!-- Tab Panel 1: Expandable GPU-to-Slice Inventory Table -->
         <section role="tabpanel" id="panel-gpus" aria-labelledby="tab-gpus">
-          <div class="panel-tight" tabindex="0" role="region" aria-label="Physical GPUs and expandable fractional slices">
+          <div class="panel-tight" role="region" aria-label="Physical GPUs and expandable fractional slices">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Physical GPU / Slice</th>
-                  <th scope="col">VRAM Allocation</th>
-                  <th scope="col">SM Quota &amp; Slices</th>
+                  <th scope="col">GPU</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">VRAM</th>
+                  <th scope="col" class="num-col">SM</th>
                   <th scope="col">Status</th>
-                  <th scope="col" class="action-col">Actions</th>
+                  <th scope="col" class="action-col"></th>
                 </tr>
               </thead>
               <tbody id="gpus-tbody"></tbody>
@@ -1566,17 +1588,17 @@ dialog.cmdk-modal {
 
         <!-- Tab Panel 2: Active & Scheduled Workloads / Slices -->
         <section role="tabpanel" id="panel-workloads" aria-labelledby="tab-workloads" hidden>
-          <div class="panel-tight" tabindex="0" role="region" aria-label="Active and scheduled fractional slices">
+          <div class="panel-tight" role="region" aria-label="Active and scheduled fractional slices">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Workload / Slice</th>
-                  <th scope="col">Owner</th>
-                  <th scope="col">Host &amp; GPU</th>
-                  <th scope="col">VRAM Fence</th>
-                  <th scope="col" class="num-col">SM Quota</th>
-                  <th scope="col">Policy &amp; State</th>
-                  <th scope="col" class="action-col">Actions</th>
+                  <th scope="col">Workload</th>
+                  <th scope="col">Namespace</th>
+                  <th scope="col">GPU</th>
+                  <th scope="col">VRAM</th>
+                  <th scope="col" class="num-col">SM</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="action-col"></th>
                 </tr>
               </thead>
               <tbody id="slices-tbody"></tbody>
@@ -1594,74 +1616,65 @@ dialog.cmdk-modal {
           <div class="enroll-grid">
             <div class="panel">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-                <div>
-                  <h2>Enroll Linux Hosts, Containers &amp; Kubernetes</h2>
-                  <p class="fleet-sub">Stream hardware and slice state from <code class="mono">open-vgpu</code> hosts every 15 seconds.</p>
+                <h2>Enroll Host</h2>
+                <button type="button" class="btn btn-xs" id="enroll-seed-test-btn">Test Heartbeat</button>
+              </div>
+
+              <div class="snippet-tabs" style="justify-content:space-between;align-items:center" role="group" aria-label="Enrollment environment">
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-xs btn-primary" id="enroll-tab-linux">Linux</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-cli">Python</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-docker">Docker</button>
+                  <button type="button" class="btn btn-xs" id="enroll-tab-k8s">Helm</button>
                 </div>
-                <button type="button" class="btn btn-sm" id="enroll-seed-test-btn">Send Verification Heartbeat</button>
-              </div>
-
-              <div class="snippet-tabs" role="group" aria-label="Enrollment environment">
-                <button type="button" class="btn btn-xs btn-primary" id="enroll-tab-linux">1-Line Linux Install</button>
-                <button type="button" class="btn btn-xs" id="enroll-tab-cli">Existing CLI Host</button>
-                <button type="button" class="btn btn-xs" id="enroll-tab-docker">Docker Run</button>
-                <button type="button" class="btn btn-xs" id="enroll-tab-k8s">Kubernetes Helm</button>
-              </div>
-
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-                <span style="font-size:12px;color:var(--nd-text-muted)" id="enroll-snippet-caption">Installs libopenvgpu.so + open-vgpu CLI and links this node</span>
                 <button type="button" class="btn btn-xs" id="copy-enroll-snippet-btn">Copy</button>
               </div>
+
               <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --name prod-cluster</pre>
 
-              <details class="nd-disclosure" style="margin-top:14px">
-                <summary>Dynamic SM switching and &gt;100% VRAM ballooning (Nodus Fabric)</summary>
+              <details class="nd-disclosure" style="margin-top:12px">
+                <summary>Nodus Fabric</summary>
                 <div class="disclosure-body">
-                  <p style="font-size:12px;color:var(--nd-text-secondary);margin-bottom:8px">
-                    Upgrade linked hosts to CUDA 12.8 Dual-Green-Context SM switching and CUDA VMM ballooning in place:
-                  </p>
                   <pre class="code-well">open-vgpu share on --token nodus_et_YOUR_TOKEN</pre>
                 </div>
               </details>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:16px">
+            <div style="display:flex;flex-direction:column;gap:14px">
               <div class="panel">
-                <h2>Fleet Settings</h2>
-                <p class="fleet-sub" style="margin-bottom:12px">Synced automatically to enrolled hosts.</p>
+                <h2 style="margin-bottom:10px">Settings</h2>
                 <form id="fleet-settings-form" style="display:flex;flex-direction:column;gap:10px">
                   <label class="field-stack">
-                    <span>Fleet Display Name</span>
+                    <span>Name</span>
                     <input type="text" class="input input-sm" id="settings-fleet-name" maxlength="80" required>
                   </label>
                   <label class="field-stack">
-                    <span>Default Slice Placement Policy</span>
+                    <span>Default policy</span>
                     <select class="input input-sm" id="settings-default-policy">
-                      <option value="binpack">binpack (Consolidate onto active GPUs)</option>
-                      <option value="spread">spread (Balance across free GPUs)</option>
-                      <option value="hard_cap">hard_cap (Strict C11 VRAM + SM fence)</option>
-                      <option value="green-context">green-context (Nodus Fabric dynamic SM)</option>
-                      <option value="vmm-balloon">vmm-balloon (CUDA VMM overcommit)</option>
+                      <option value="binpack">Binpack</option>
+                      <option value="spread">Spread</option>
+                      <option value="hard_cap">Hard cap</option>
+                      <option value="green-context">Green Context</option>
+                      <option value="vmm-balloon">VMM Balloon</option>
                     </select>
                   </label>
-                  <div style="display:flex;justify-content:flex-end;margin-top:4px">
-                    <button type="submit" class="btn btn-sm btn-primary" id="save-settings-btn">Save Settings</button>
+                  <div style="display:flex;justify-content:flex-end;margin-top:2px">
+                    <button type="submit" class="btn btn-sm btn-primary" id="save-settings-btn">Save</button>
                   </div>
                 </form>
               </div>
 
               <div class="panel">
-                <h2>Workspace Keys &amp; Sharing</h2>
-                <p class="fleet-sub" style="margin-bottom:10px">View keys grant read-only visibility and cannot mutate nodes or slices.</p>
+                <h2 style="margin-bottom:10px">Keys</h2>
                 <div class="field-stack">
-                  <span>Read-Only Share URL (<code class="mono">ovgpu_vk_...</code>)</span>
+                  <span>Read-only URL</span>
                   <div class="key-row">
                     <input type="text" class="input input-sm mono" id="share-view-url-input" readonly>
                     <button type="button" class="btn btn-xs" id="copy-view-url-btn">Copy</button>
                   </div>
                 </div>
                 <div class="field-stack" style="margin-top:10px">
-                  <span>Console Operator Key (<code class="mono">ovgpu_op_...</code>)</span>
+                  <span>Operator key</span>
                   <div class="key-row">
                     <input type="password" class="input input-sm mono" id="operator-key-display" readonly>
                     <button type="button" class="btn btn-xs" id="copy-operator-key-btn">Copy</button>
@@ -1674,15 +1687,14 @@ dialog.cmdk-modal {
 
         <!-- Tab Panel 5: Real-Time Control Plane Audit & Events -->
         <section role="tabpanel" id="panel-events" aria-labelledby="tab-events" hidden>
-          <div class="panel-tight" tabindex="0" role="region" aria-label="Fleet control plane audit events">
+          <div class="panel-tight" role="region" aria-label="Fleet control plane audit events">
             <table class="data-table">
               <thead>
                 <tr>
                   <th scope="col">Time</th>
                   <th scope="col">Event</th>
-                  <th scope="col">Subject</th>
-                  <th scope="col">Details</th>
-                  <th scope="col">Actor</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">Detail</th>
                 </tr>
               </thead>
               <tbody id="events-tbody"></tbody>
@@ -1697,42 +1709,39 @@ dialog.cmdk-modal {
   <dialog class="nd-dialog" id="connect-modal" closedby="any" aria-labelledby="connect-modal-title">
     <div class="dialog-inner">
       <div class="modal-head">
-        <h2 id="connect-modal-title">Create or Connect a GPU Fleet</h2>
+        <h2 id="connect-modal-title">Connect Fleet</h2>
         <button type="button" class="nd-icon-btn" id="close-connect-modal" aria-label="Close modal">×</button>
       </div>
 
-      <div class="panel" style="padding:14px 16px;background:var(--nd-surface-sunken)">
-        <h3 style="margin-bottom:4px">1. Create a New Fleet Workspace</h3>
-        <p style="font-size:12px;color:var(--nd-text-muted);margin-bottom:10px">
-          Provisions an operator key, read-only share link, and pre-filled host enrollment command.
-        </p>
+      <div class="field-stack">
+        <span>New workspace</span>
         <form id="modal-create-fleet-form" style="display:flex;gap:8px;flex-wrap:wrap">
           <input type="text" class="input input-sm" id="modal-new-fleet-name" style="flex:1;min-width:180px" placeholder="prod-hopper-west" maxlength="80">
-          <button type="submit" class="btn btn-sm btn-purple" id="modal-create-fleet-btn">Create Fleet</button>
+          <button type="submit" class="btn btn-sm btn-purple" id="modal-create-fleet-btn">Create</button>
         </form>
       </div>
 
-      <div>
-        <h3 style="margin-bottom:4px">2. Connect an Existing Fleet Key</h3>
-        <p style="font-size:12px;color:var(--nd-text-muted);margin-bottom:8px">
-          Paste an operator key (<code class="mono">ovgpu_op_...</code>) or view key (<code class="mono">ovgpu_vk_...</code>). Keys stay in <code class="mono">sessionStorage</code>.
-        </p>
+      <div class="field-stack">
+        <span>Operator or view key</span>
         <form id="connect-key-form" style="display:flex;gap:8px;flex-wrap:wrap">
           <input type="password" class="input input-sm mono" id="fleet-key-input" style="flex:1;min-width:180px" placeholder="ovgpu_op_... or ovgpu_vk_..." autocomplete="off" required>
-          <button type="submit" class="btn btn-sm btn-primary">Connect Key</button>
+          <button type="submit" class="btn btn-sm btn-primary">Connect</button>
         </form>
       </div>
 
       <details class="nd-disclosure">
-        <summary>Link directly from a GPU server via open-vgpu CLI</summary>
-        <div class="disclosure-body">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <span style="font-size:12px;color:var(--nd-text-muted)">Registers a fleet and prints your console URL</span>
+        <summary>Link from CLI</summary>
+        <div class="disclosure-body" style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:flex-end">
             <button type="button" class="btn btn-xs" id="copy-link-cmd-btn">Copy</button>
           </div>
           <pre class="code-well" id="link-cli-snippet">pip install -U open-vgpu &amp;&amp; open-vgpu link --name prod-cluster</pre>
         </div>
       </details>
+
+      <div class="dialog-footer" id="connect-modal-footer" hidden>
+        <button type="button" class="btn btn-xs" id="disconnect-key-btn">Switch to Sample</button>
+      </div>
     </div>
   </dialog>
 
@@ -1740,73 +1749,72 @@ dialog.cmdk-modal {
   <dialog class="nd-dialog" id="launcher-modal" closedby="any" aria-labelledby="launcher-title">
     <div class="dialog-inner">
       <div class="modal-head">
-        <h2 id="launcher-title">Schedule Fractional GPU Slice</h2>
+        <h2 id="launcher-title">New Slice</h2>
         <button type="button" class="nd-icon-btn" id="close-launcher-modal" aria-label="Close slice scheduler">×</button>
       </div>
-      <p style="font-size:12px;color:var(--nd-text-muted)" id="launcher-gpu-context">Configure per-slice VRAM and SM compute limits.</p>
 
       <form id="schedule-slice-form" style="display:flex;flex-direction:column;gap:12px">
         <label class="field-stack">
-          <span>Target Host &amp; Accelerator</span>
+          <span>GPU</span>
           <select class="input input-sm" id="launcher-target-select"></select>
         </label>
 
         <div class="form-two-col">
           <label class="field-stack">
-            <span>Workload / Slice Name</span>
+            <span>Name</span>
             <input type="text" class="input input-sm" id="launcher-name-input" value="vllm-qwen3-8b" maxlength="80" required>
           </label>
           <label class="field-stack">
-            <span>Owner / Namespace</span>
-            <input type="text" class="input input-sm" id="launcher-owner-input" value="serving/inference" maxlength="80">
+            <span>Command</span>
+            <input type="text" class="input input-sm mono" id="launcher-cmd-input" value="python3 serve.py" maxlength="256">
           </label>
         </div>
 
         <div class="field-stack">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
-            <label for="launcher-mem-slider">VRAM Memory Fence</label>
-            <strong class="mono" id="launcher-mem-label" style="color:var(--ink)">12288 MiB (12.0 GiB)</strong>
+            <label for="launcher-mem-slider">VRAM</label>
+            <strong class="mono" id="launcher-mem-label" style="color:var(--ink)">12 GiB</strong>
           </div>
           <input type="range" id="launcher-mem-slider" min="1024" max="81920" step="1024" value="12288">
         </div>
 
         <div class="field-stack">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
-            <label for="launcher-sm-slider">SM Compute Duty-Cycle Cap</label>
-            <strong class="mono" id="launcher-sm-label" style="color:var(--ink)">50% SM</strong>
+            <label for="launcher-sm-slider">SM</label>
+            <strong class="mono" id="launcher-sm-label" style="color:var(--ink)">50%</strong>
           </div>
           <input type="range" id="launcher-sm-slider" min="10" max="100" step="5" value="50">
         </div>
 
-        <div class="form-two-col">
-          <label class="field-stack">
-            <span>Placement &amp; Isolation Policy</span>
-            <select class="input input-sm" id="launcher-policy-select">
-              <option value="hard_cap">hard_cap (Strict C11 fence)</option>
-              <option value="binpack">binpack (Consolidate)</option>
-              <option value="spread">spread (Balance across GPUs)</option>
-              <option value="green-context">green-context (Dynamic SM)</option>
-              <option value="vmm-balloon">vmm-balloon (VMM overcommit)</option>
-            </select>
-          </label>
-          <label class="field-stack">
-            <span>Entrypoint Command</span>
-            <input type="text" class="input input-sm mono" id="launcher-cmd-input" value="python3 serve.py" maxlength="256">
-          </label>
-        </div>
-
         <details class="nd-disclosure">
-          <summary>CLI Command &amp; Kubernetes Pod YAML (open-vgpu v0.4.0)</summary>
-          <div class="disclosure-body" style="display:flex;flex-direction:column;gap:8px">
+          <summary>Advanced &amp; YAML</summary>
+          <div class="disclosure-body" style="display:flex;flex-direction:column;gap:10px">
+            <div class="form-two-col">
+              <label class="field-stack">
+                <span>Namespace</span>
+                <input type="text" class="input input-sm" id="launcher-owner-input" value="serving/inference" maxlength="80">
+              </label>
+              <label class="field-stack">
+                <span>Policy</span>
+                <select class="input input-sm" id="launcher-policy-select">
+                  <option value="hard_cap">Hard cap</option>
+                  <option value="binpack">Binpack</option>
+                  <option value="spread">Spread</option>
+                  <option value="green-context">Green Context</option>
+                  <option value="vmm-balloon">VMM Balloon</option>
+                </select>
+              </label>
+            </div>
+
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:560">8-Command CLI</span>
-              <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy CLI</button>
+              <span style="font-size:12px;font-weight:560">CLI</span>
+              <button type="button" class="btn btn-xs" id="copy-launcher-cli">Copy</button>
             </div>
             <pre class="code-well" id="launcher-cli-code"></pre>
 
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span style="font-size:12px;font-weight:560">Kubernetes Pod Manifest</span>
-              <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy YAML</button>
+              <span style="font-size:12px;font-weight:560">Kubernetes Pod</span>
+              <button type="button" class="btn btn-xs" id="copy-launcher-k8s">Copy</button>
             </div>
             <pre class="code-well" id="launcher-k8s-code"></pre>
           </div>
@@ -1814,7 +1822,7 @@ dialog.cmdk-modal {
 
         <div class="dialog-footer">
           <button type="button" class="btn btn-sm" id="cancel-launcher-btn">Cancel</button>
-          <button type="submit" class="btn btn-sm btn-primary" id="submit-slice-btn">Schedule Slice</button>
+          <button type="submit" class="btn btn-sm btn-primary" id="submit-slice-btn">Schedule</button>
         </div>
       </form>
     </div>
@@ -1824,7 +1832,7 @@ dialog.cmdk-modal {
   <dialog class="nd-dialog cmdk-modal" id="cmdk-modal" closedby="any" aria-label="Command palette">
     <div class="cmdk-search-row">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" class="cmdk-input" id="cmdk-input" placeholder="Jump to GPU, workload, node, or run an action…" autocomplete="off">
+      <input type="search" class="cmdk-input" id="cmdk-input" placeholder="Search GPUs, workloads, or actions…" autocomplete="off">
       <kbd class="nd-kbd">Esc</kbd>
     </div>
     <div class="cmdk-list" id="cmdk-list"></div>
@@ -1886,6 +1894,7 @@ dialog.cmdk-modal {
 
   function wireDialogBackdropDismiss(dlg) {
     if (!dlg) return;
+    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) return;
     dlg.addEventListener('click', function (ev) {
       if (ev.target !== dlg) return;
       if (typeof dlg.getBoundingClientRect === 'function') {
@@ -1993,10 +2002,10 @@ dialog.cmdk-modal {
         estimated_hourly_savings_usd: 28.05
       },
       events: [
-        { event_id: 4, kind: 'oom.contained', severity: 'warn', actor: 'shim', subject: 'hopper-prod-01.us-west', detail: 'Contained over-limit cuMemAlloc_v2 without affecting 4 co-tenant slices on GPU 0', created_at: nowSec - 42 },
-        { event_id: 3, kind: 'workload.scheduled', severity: 'info', actor: 'operator', subject: 'vllm-qwen3-32b', detail: 'Scheduled 28.0 GiB VRAM · 35% SM (green-context) on node-hopper-01 GPU 0', created_at: nowSec - 180 },
-        { event_id: 2, kind: 'node.joined', severity: 'info', actor: 'node', subject: 'k8s-ampere-worker-04', detail: 'Enrolled 2 GPUs via k8s_plugin (v0.4.0)', created_at: nowSec - 540 },
-        { event_id: 1, kind: 'fleet.created', severity: 'info', actor: 'operator', subject: 'Sample GPU Fleet', detail: 'Initialized sample workspace (binpack default scheduling policy)', created_at: nowSec - 900 }
+        { event_id: 4, kind: 'oom.contained', severity: 'warn', actor: 'shim', subject: 'hopper-prod-01', detail: 'cuMemAlloc_v2 fenced on GPU 0', created_at: nowSec - 42 },
+        { event_id: 3, kind: 'workload.scheduled', severity: 'info', actor: 'operator', subject: 'vllm-qwen3-32b', detail: '28 GiB · 35% SM on hopper-prod-01 / GPU 0', created_at: nowSec - 180 },
+        { event_id: 2, kind: 'node.joined', severity: 'info', actor: 'node', subject: 'k8s-ampere-worker-04', detail: '2× A100 80GB', created_at: nowSec - 540 },
+        { event_id: 1, kind: 'fleet.created', severity: 'info', actor: 'operator', subject: 'Sample GPU Fleet', detail: 'Workspace ready', created_at: nowSec - 900 }
       ],
       nodes: [
         {
@@ -2379,14 +2388,36 @@ dialog.cmdk-modal {
     return s.length > 26 ? s.slice(0, 26) : s;
   }
 
+  function shortHost(hostname) {
+    var raw = String(hostname || 'host');
+    var first = raw.split('.')[0];
+    return first || raw;
+  }
+
+  function fmtEventKind(kind) {
+    var map = {
+      'oom.contained': 'OOM fenced',
+      'workload.scheduled': 'Slice scheduled',
+      'workload.terminated': 'Slice released',
+      'node.joined': 'Node enrolled',
+      'node.cordoned': 'Node cordoned',
+      'node.draining': 'Node draining',
+      'node.active': 'Node active',
+      'node.removed': 'Node removed',
+      'fleet.created': 'Fleet created',
+      'fleet.updated': 'Settings saved'
+    };
+    return map[kind] || String(kind || 'Event').replace(/[._]/g, ' ');
+  }
+
   function fmtRelativeAge(epochSec) {
     var nowSec = Math.floor(Date.now() / 1000);
     var diff = Math.max(0, nowSec - Number(epochSec || nowSec));
-    if (diff < 5) return 'just now';
-    if (diff < 60) return diff + 's ago';
-    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
-    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
-    return Math.floor(diff / 86400) + 'd ago';
+    if (diff < 5) return 'now';
+    if (diff < 60) return diff + 's';
+    if (diff < 3600) return Math.floor(diff / 60) + 'm';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h';
+    return Math.floor(diff / 86400) + 'd';
   }
 
   function showToast(msg, kind) {
@@ -2456,26 +2487,14 @@ dialog.cmdk-modal {
     var ind = byId('freshness-indicator');
     var railConn = byId('rail-conn-line');
     var railLabel = byId('rail-conn-label');
+    if (ind) ind.hidden = true;
     if (!fleetKey) {
-      if (ind) {
-        ind.textContent = 'Interactive preview';
-        ind.hidden = true;
-      }
       if (railConn) railConn.setAttribute('data-live', 'false');
-      if (railLabel) railLabel.textContent = 'Sample preview';
+      if (railLabel) railLabel.textContent = 'Preview';
       return;
     }
-    if (ind) ind.hidden = false;
     if (railConn) railConn.setAttribute('data-live', 'true');
-    if (railLabel) railLabel.textContent = isOperatorCapable() ? 'Live · Operator' : 'Live · Read-only';
-    if (!lastFetchedMs) {
-      if (ind) ind.textContent = 'Syncing…';
-      return;
-    }
-    var sec = Math.max(0, Math.floor((Date.now() - lastFetchedMs) / 1000));
-    if (ind) {
-      ind.textContent = (pollingEnabled ? 'Live · ' : 'Paused · ') + (sec <= 1 ? 'just now' : sec + 's ago');
-    }
+    if (railLabel) railLabel.textContent = isOperatorCapable() ? 'Live' : 'Read-only';
   }
 
   function renderWorkspaceSelect() {
@@ -2486,7 +2505,7 @@ dialog.cmdk-modal {
     var list = loadWorkspaces();
     for (var i = 0; i < list.length; i++) {
       var w = list[i];
-      var opt = el('option', '', w.name + (w.role === 'operator' ? ' (Operator)' : ' (Read-only)'));
+      var opt = el('option', '', w.name + (w.role === 'operator' ? '' : ' · Read-only'));
       opt.value = w.auth_key;
       if (fleetKey && w.auth_key === fleetKey) opt.selected = true;
       sel.appendChild(opt);
@@ -2499,12 +2518,12 @@ dialog.cmdk-modal {
       sel.appendChild(customOpt);
     }
 
-    var sampleOpt = el('option', '', 'Sample Fleet (Preview)');
+    var sampleOpt = el('option', '', 'Sample Fleet');
     sampleOpt.value = '__sample__';
     if (!fleetKey) sampleOpt.selected = true;
     sel.appendChild(sampleOpt);
 
-    var createOpt = el('option', '', '+ Create New Fleet…');
+    var createOpt = el('option', '', '+ New Fleet…');
     createOpt.value = '__create__';
     sel.appendChild(createOpt);
   }
@@ -2541,19 +2560,12 @@ dialog.cmdk-modal {
 
   function renderEnrollmentPanel() {
     var tabs = ['linux', 'cli', 'docker', 'k8s'];
-    var captions = {
-      linux: 'Installs libopenvgpu.so + open-vgpu CLI on Linux and links this host',
-      cli: 'Links an existing Python 3.10+ host running open-vgpu',
-      docker: 'Streams GPU telemetry from a Docker container with NVIDIA Container Toolkit',
-      k8s: 'Enrolls every GPU worker node in Kubernetes via the official Helm chart'
-    };
     for (var i = 0; i < tabs.length; i++) {
       var btn = byId('enroll-tab-' + tabs[i]);
       if (btn) {
         btn.className = tabs[i] === activeEnrollTab ? 'btn btn-xs btn-primary' : 'btn btn-xs';
       }
     }
-    byId('enroll-snippet-caption').textContent = captions[activeEnrollTab] || captions.linux;
     byId('enroll-code-well').textContent = buildEnrollCommand(activeEnrollTab);
     byId('empty-install-snippet').textContent = buildEnrollCommand('linux');
 
@@ -2562,7 +2574,7 @@ dialog.cmdk-modal {
     var vk = (ws && ws.view_key) ? ws.view_key : (fleetKey.indexOf('ovgpu_vk_') === 0 ? fleetKey : '');
     var op = (ws && ws.operator_key) ? ws.operator_key : (fleetKey.indexOf('ovgpu_op_') === 0 ? fleetKey : '');
 
-    byId('share-view-url-input').value = vk ? (origin + '/fleet#key=' + vk) : 'Sample mode (create a live fleet to get a shareable URL)';
+    byId('share-view-url-input').value = vk ? (origin + '/fleet#key=' + vk) : 'Create a live fleet for share link';
     byId('operator-key-display').value = op || (fleetData.is_demo ? 'ovgpu_op_sample_preview_mode' : '');
     byId('settings-fleet-name').value = (fleetData && fleetData.name) ? fleetData.name : '';
     byId('settings-default-policy').value = (fleetData && fleetData.default_policy) ? fleetData.default_policy : 'binpack';
@@ -2772,7 +2784,7 @@ dialog.cmdk-modal {
         var gpu = gpus[g];
         var key = nd.node_id + '::' + gpu.index;
         var schedNote = (nd.schedulable && nd.schedulable !== 'active') ? ' [' + nd.schedulable + ']' : '';
-        var label = nd.hostname + ' · GPU ' + gpu.index + ' (' + shortGpuModel(gpu.name) + ' · ' + fmtGib(gpu.free_mb) + ' free)' + schedNote;
+        var label = shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name) + ' · ' + fmtGibShort(gpu.free_mb) + ' free' + schedNote;
         var opt = el('option', '', label);
         opt.value = key;
         opt.setAttribute('data-max-mb', String(gpu.allocatable_mb || gpu.total_mb || 81920));
@@ -2784,7 +2796,7 @@ dialog.cmdk-modal {
     }
 
     if (count === 0) {
-      var queueOpt = el('option', '', 'Queue for next enrolled GPU node (GPU 0)');
+      var queueOpt = el('option', '', 'Next available GPU');
       queueOpt.value = '::0';
       queueOpt.setAttribute('data-max-mb', '81920');
       queueOpt.setAttribute('data-free-mb', '81920');
@@ -2814,7 +2826,6 @@ dialog.cmdk-modal {
     var sel = byId('launcher-target-select');
     var targetVal = (sel && sel.value) || '::0';
     var parts = targetVal.split('::');
-    var nodeId = parts[0] || '';
     var gpuIdx = Number(parts[1] || 0);
     var memMb = Number(byId('launcher-mem-slider').value || 12288);
     var smPct = Number(byId('launcher-sm-slider').value || 50);
@@ -2822,13 +2833,9 @@ dialog.cmdk-modal {
     var policy = byId('launcher-policy-select').value || 'hard_cap';
     var cmd = (byId('launcher-cmd-input').value || 'python3 serve.py').trim();
 
-    var gibExact = (memMb / 1024).toFixed(1);
     var memFlag = (memMb % 1024 === 0) ? (memMb / 1024) + 'g' : memMb + 'm';
-    byId('launcher-mem-label').textContent = memMb + ' MiB (' + gibExact + ' GiB)';
-    byId('launcher-sm-label').textContent = smPct + '% SM';
-    byId('launcher-gpu-context').textContent = nodeId
-      ? ('Target: ' + nodeId + ' · GPU ' + gpuIdx + ' · Policy: ' + policy)
-      : ('Target: First available GPU node · Policy: ' + policy);
+    byId('launcher-mem-label').textContent = fmtGibShort(memMb);
+    byId('launcher-sm-label').textContent = smPct + '%';
 
     byId('launcher-cli-code').textContent =
       'open-vgpu run -g ' + gpuIdx + ' -m ' + memFlag + ' --sm ' + smPct + '% -- ' + cmd;
@@ -2855,7 +2862,7 @@ dialog.cmdk-modal {
     var submitBtn = byId('submit-slice-btn');
     if (submitBtn) {
       submitBtn.disabled = !isOperatorCapable();
-      submitBtn.textContent = fleetData && fleetData.is_demo ? 'Schedule in Sample Fleet' : 'Schedule Slice';
+      submitBtn.textContent = 'Schedule';
     }
   }
 
@@ -2866,16 +2873,10 @@ dialog.cmdk-modal {
   }
 
   function buildSiliconBar(gpu) {
-    var wrap = el('div', 'vram-cell-wrap');
+    var wrap = el('div', 'vram-inline');
     var totalMb = Math.max(1, Number(gpu.allocatable_mb || gpu.total_mb || 1));
     var reservedMb = Number(gpu.reserved_mb || 0);
     var slices = gpu.slices || [];
-    var pct = Math.min(100, Math.round((reservedMb / totalMb) * 100));
-
-    var meta = el('div', 'vram-bar-meta');
-    meta.appendChild(el('strong', '', fmtGibShort(reservedMb) + ' / ' + fmtGibShort(totalMb)));
-    meta.appendChild(el('span', '', pct + '%'));
-    wrap.appendChild(meta);
 
     var bar = el('div', 'vram-track silicon-bar');
     for (var i = 0; i < slices.length; i++) {
@@ -2885,10 +2886,11 @@ dialog.cmdk-modal {
       var seg = el('div', 'vram-seg silicon-seg');
       seg.style.width = wPct.toFixed(2) + '%';
       seg.style.background = SEG_COLORS[i % SEG_COLORS.length];
-      seg.setAttribute('title', (sl.name || sl.slice_id) + ' · ' + fmtGib(sMb));
+      seg.setAttribute('title', (sl.name || sl.slice_id) + ' · ' + fmtGibShort(sMb));
       bar.appendChild(seg);
     }
     wrap.appendChild(bar);
+    wrap.appendChild(el('span', 'vram-ratio', fmtGibShort(reservedMb) + ' / ' + fmtGibShort(totalMb)));
     return wrap;
   }
 
@@ -2911,36 +2913,32 @@ dialog.cmdk-modal {
 
     byId('fleet-title').textContent = fleetData.name || 'GPU Fleet';
     var badge = byId('cluster-mode-badge');
-    var sampleBadgeText = 'Sample Preview · ' + (sum.nodes_total || 0) + ' Nodes · ' + (sum.physical_gpus || 0) + ' GPUs';
     if (isDemo) {
       badge.className = 'chip';
-      badge.textContent = sampleBadgeText;
-      if (byId('sample-bar-badge')) byId('sample-bar-badge').textContent = sampleBadgeText;
+      badge.textContent = 'Preview';
+      if (byId('sample-bar-badge')) byId('sample-bar-badge').textContent = 'Sample Fleet';
     } else {
       var opMode = isOperatorCapable();
       badge.className = opMode ? 'chip chip-ok' : 'chip';
-      badge.textContent = (opMode ? 'Live · Operator' : 'Live · Read-Only') + ' · ' + (sum.nodes_online || 0) + '/' + (sum.nodes_total || 0) + ' Nodes';
+      badge.textContent = opMode ? 'Live' : 'Read-only';
     }
 
     byId('sample-onboarding-bar').hidden = !isDemo;
     byId('empty-fleet-quickstart').hidden = isDemo || nodes.length > 0;
     byId('disconnect-key-btn').hidden = isDemo;
+    if (byId('connect-modal-footer')) byId('connect-modal-footer').hidden = isDemo;
     byId('copy-share-link-btn').hidden = isDemo;
-    byId('toggle-poll-btn').hidden = isDemo;
-    byId('refresh-now-btn').hidden = isDemo;
 
     // 4 KPI Cards + 13-Bar Canonical Nodus Vertical Tick Utilization Meters
     var totalVramMb = Number(sum.total_vram_mb || 0);
     var reservedVramMb = Number(sum.reserved_vram_mb || 0);
     byId('m-vram').textContent = fmtGibShort(reservedVramMb) + ' / ' + fmtGibShort(totalVramMb);
-    byId('m-stranded').textContent = fmtGibShort(sum.stranded_vram_mb || 0);
     var vramTicks = totalVramMb > 0 ? Math.round((reservedVramMb / totalVramMb) * 13) : 0;
     renderKpiTicks('ticks-vram', vramTicks, '#654a7d');
 
     var physGpus = Number(sum.physical_gpus || 0);
     var healthyGpus = Number(sum.healthy_gpus !== undefined ? sum.healthy_gpus : physGpus);
     byId('m-gpus').textContent = String(physGpus);
-    byId('m-gpus-sub').textContent = fmtGibShort(totalVramMb) + ' total HBM';
     var gpuTicks = physGpus > 0 ? Math.round((healthyGpus / physGpus) * 13) : 0;
     renderKpiTicks('ticks-gpus', gpuTicks, '#211c29');
 
@@ -2948,17 +2946,13 @@ dialog.cmdk-modal {
     var densityVal = Number(sum.packing_ratio || 0);
     byId('m-slices').textContent = String(actSlices);
     byId('m-density').textContent = densityVal.toFixed(2) + '×';
-    byId('m-slices-sub').textContent = (sum.contained_denials || 0) + ' OOMs fenced';
     var sliceTicks = actSlices > 0 ? Math.min(13, Math.max(2, Math.round((densityVal / 4.5) * 13))) : 0;
     renderKpiTicks('ticks-slices', sliceTicks, '#654a7d');
 
     var nodesTotal = Number(sum.nodes_total || 0);
     var nodesOnline = Number(sum.nodes_online || 0);
     var nodesCordoned = Number(sum.nodes_cordoned || 0);
-    byId('m-nodes').textContent = nodesOnline + ' online';
-    byId('m-nodes-sub').textContent = nodesCordoned
-      ? (nodesCordoned + ' cordoned · ' + nodesTotal + ' total')
-      : (nodesTotal + (nodesTotal === 1 ? ' host reporting' : ' hosts reporting'));
+    byId('m-nodes').textContent = nodesOnline + ' / ' + nodesTotal;
     var nodesHealthy = nodesOnline > 0 && nodesCordoned === 0 && nodesOnline >= nodesTotal;
     var nodesTickColor = (nodesCordoned > 0 || (nodesTotal > 0 && nodesOnline < nodesTotal)) ? '#b45309' : '#1f6f43';
     var nodesDot = byId('m-nodes-dot');
@@ -2972,9 +2966,12 @@ dialog.cmdk-modal {
     byId('tab-count-slices').textContent = String(actSlices);
     byId('tab-count-nodes').textContent = String(nodes.length);
     byId('tab-count-events').textContent = String(events.length);
+    if (byId('nav-count-gpus')) byId('nav-count-gpus').textContent = String(physGpus);
+    if (byId('nav-count-slices')) byId('nav-count-slices').textContent = String(actSlices);
+    if (byId('nav-count-nodes')) byId('nav-count-nodes').textContent = String(nodes.length);
+    if (byId('nav-count-events')) byId('nav-count-events').textContent = String(events.length);
 
     var poolCounts = {};
-    var poolFreeMb = {};
     var poolOrder = [];
     for (var n = 0; n < nodes.length; n++) {
       var ng = nodes[n].gpus || [];
@@ -2982,11 +2979,9 @@ dialog.cmdk-modal {
         var model = shortGpuModel(ng[g].name);
         if (!poolCounts[model]) {
           poolCounts[model] = 0;
-          poolFreeMb[model] = 0;
           poolOrder.push(model);
         }
         poolCounts[model] += 1;
-        poolFreeMb[model] += Number(ng[g].free_mb || 0);
       }
     }
     var poolStrip = byId('gpu-pool-strip');
@@ -2996,7 +2991,7 @@ dialog.cmdk-modal {
       pill.type = 'button';
       pill.setAttribute('data-active', activePoolModel === modelName ? 'true' : 'false');
       pill.appendChild(el('strong', '', modelName));
-      pill.appendChild(el('span', 'mono', ' · ' + poolCounts[modelName] + '× · ' + fmtGibShort(poolFreeMb[modelName]) + ' free'));
+      pill.appendChild(el('span', 'pool-count', String(poolCounts[modelName])));
       pill.addEventListener('click', function () {
         activePoolModel = activePoolModel === modelName ? 'all' : modelName;
         renderFleet();
@@ -3015,7 +3010,7 @@ dialog.cmdk-modal {
       optAll.value = 'all';
       hostSel.appendChild(optAll);
       for (var h = 0; h < nodes.length; h++) {
-        var ho = el('option', '', nodes[h].hostname);
+        var ho = el('option', '', shortHost(nodes[h].hostname));
         ho.value = nodes[h].node_id;
         if (nodes[h].node_id === prevHost) ho.selected = true;
         hostSel.appendChild(ho);
@@ -3026,7 +3021,7 @@ dialog.cmdk-modal {
     var availFilter = (byId('node-filter') && byId('node-filter').value) || 'all';
     var hostFilter = (hostSel && hostSel.value) || 'all';
 
-    // 1. Expandable GPUs & Nested Per-Slice Rows
+    // 1. Expandable GPUs & Nested Per-Slice Rows (6 single-line columns)
     var gpusTbody = byId('gpus-tbody');
     clearChildren(gpusTbody);
     var renderedGpuRows = 0;
@@ -3058,62 +3053,58 @@ dialog.cmdk-modal {
         var isExpanded = Boolean(expandedGpus[rowKey]);
 
         var tr = el('tr', 'gpu-parent-row');
+        tr.tabIndex = 0;
         tr.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
         tr.addEventListener('click', function () {
           expandedGpus[rowKey] = !expandedGpus[rowKey];
           renderFleet();
         });
+        tr.addEventListener('keydown', function (ev) {
+          if (ev.target !== tr) return;
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            expandedGpus[rowKey] = !expandedGpus[rowKey];
+            renderFleet();
+          }
+        });
 
         var tdGpu = el('td');
+        tdGpu.setAttribute('data-label', 'GPU');
         var primaryLine = el('div', 'gpu-row-primary');
         var chev = el('span', 'row-chevron', isExpanded ? '▾' : '▸');
         chev.setAttribute('aria-hidden', 'true');
         primaryLine.appendChild(chev);
-        primaryLine.appendChild(el('strong', 'mono-title', nd.hostname + ' · GPU ' + gpu.index + ' (' + modelShort + ')'));
+        var hostGpuTitle = el('strong', 'mono-title', shortHost(nd.hostname) + ' / GPU ' + gpu.index);
+        hostGpuTitle.setAttribute('title', nd.hostname);
+        primaryLine.appendChild(hostGpuTitle);
+        if (slices.length > 0) {
+          primaryLine.appendChild(el('span', 'row-count-pill', String(slices.length)));
+        }
         tdGpu.appendChild(primaryLine);
-        var metaText = String(gpu.uuid || '').slice(0, 20) + ' · ' + nd.surface + (gpu.temperature_c ? ' · ' + Math.round(gpu.temperature_c) + '°C' : '');
-        tdGpu.appendChild(el('div', 'gpu-row-sub', metaText));
         tr.appendChild(tdGpu);
 
+        var tdModel = el('td');
+        tdModel.setAttribute('data-label', 'Model');
+        tdModel.appendChild(el('span', 'cell-muted', modelShort));
+        tr.appendChild(tdModel);
+
         var tdVram = el('td');
+        tdVram.setAttribute('data-label', 'VRAM');
         tdVram.appendChild(buildSiliconBar(gpu));
         tr.appendChild(tdVram);
 
-        var tdSm = el('td');
         var smAlloc = Math.round(Number(gpu.compute_reserved_pct || gpu.utilization_pct || 0));
-        if (isExpanded || slices.length === 0) {
-          tdSm.appendChild(el('span', 'mono', smAlloc + '% SM allocated (' + slices.length + (slices.length === 1 ? ' slice)' : ' slices)')));
-        } else {
-          var pillWrap = el('div', 'slice-inline-list');
-          var previewLimit = Math.min(3, slices.length);
-          for (var p = 0; p < previewLimit; p++) {
-            var pSl = slices[p];
-            var pMb = Number(pSl.reserved_mb || pSl.mem_limit_mb || 0);
-            pillWrap.appendChild(el('span', 'slice-inline-pill', (pSl.name || pSl.slice_id) + ' · ' + fmtGibShort(pMb)));
-          }
-          if (slices.length > previewLimit) {
-            pillWrap.appendChild(el('span', 'slice-inline-pill', '+' + (slices.length - previewLimit) + ' more'));
-          }
-          tdSm.appendChild(pillWrap);
-        }
+        var tdSm = el('td', 'num-cell mono', smAlloc + '%');
+        tdSm.setAttribute('data-label', 'SM');
         tr.appendChild(tdSm);
 
         var tdStatus = el('td');
+        tdStatus.setAttribute('data-label', 'Status');
         tdStatus.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', gpu.healthy));
         tr.appendChild(tdStatus);
 
         var tdAct = el('td', 'action-col');
         var actWrap = el('div', 'row-actions');
-        var isCordoned = nd.schedulable === 'cordoned';
-        var cordonBtn = el('button', 'btn btn-xs', isCordoned ? 'Uncordon' : 'Cordon');
-        cordonBtn.type = 'button';
-        cordonBtn.disabled = !isOperatorCapable();
-        cordonBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          updateNodeSchedulable(nd.node_id, isCordoned ? 'active' : 'cordoned');
-        });
-        actWrap.appendChild(cordonBtn);
-
         var addBtn = el('button', 'btn btn-xs', '+ Slice');
         addBtn.type = 'button';
         addBtn.disabled = !isOperatorCapable() || Boolean(nd.schedulable && nd.schedulable !== 'active');
@@ -3131,10 +3122,10 @@ dialog.cmdk-modal {
           if (slices.length === 0) {
             var emptyChildTr = el('tr', 'slice-child-row');
             var emptyChildTd = el('td');
-            emptyChildTd.colSpan = 5;
+            emptyChildTd.colSpan = 6;
             var emptyInner = el('div', 'slice-child-indent');
-            emptyInner.appendChild(el('span', 'mono', 'No active slices on this GPU (' + fmtGibShort(gpu.free_mb) + ' free HBM)'));
-            var inlineSchedBtn = el('button', 'btn btn-xs', '+ Schedule Slice');
+            emptyInner.appendChild(el('span', 'cell-muted', 'Idle · ' + fmtGibShort(gpu.free_mb) + ' free'));
+            var inlineSchedBtn = el('button', 'btn btn-xs', '+ Slice');
             inlineSchedBtn.type = 'button';
             inlineSchedBtn.disabled = !isOperatorCapable() || Boolean(nd.schedulable && nd.schedulable !== 'active');
             inlineSchedBtn.addEventListener('click', function (ev) {
@@ -3151,40 +3142,41 @@ dialog.cmdk-modal {
               var sMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
 
               var sTdName = el('td');
+              sTdName.setAttribute('data-label', 'Slice');
               var indent = el('div', 'slice-child-indent');
               var sw = el('span', 'slice-color-dot');
               sw.style.background = SEG_COLORS[idx % SEG_COLORS.length];
               indent.appendChild(sw);
               indent.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
-              if (sl.owner) {
-                indent.appendChild(el('span', 'slice-owner-muted', '· ' + sl.owner));
-              }
               sTdName.appendChild(indent);
               sTr.appendChild(sTdName);
 
+              var sTdOwner = el('td');
+              sTdOwner.setAttribute('data-label', 'Namespace');
+              sTdOwner.appendChild(el('span', 'slice-owner-muted', sl.owner || '—'));
+              sTr.appendChild(sTdOwner);
+
               var sTdVram = el('td', 'mono', fmtGibShort(sMb));
+              sTdVram.setAttribute('data-label', 'VRAM');
               sTr.appendChild(sTdVram);
 
-              var sTdSm = el('td', 'mono', (sl.compute_pct || 0) + '% SM · ' + (sl.policy || 'hard_cap'));
+              var sTdSm = el('td', 'num-cell mono', (sl.compute_pct || 0) + '%');
+              sTdSm.setAttribute('data-label', 'SM');
               sTr.appendChild(sTdSm);
 
-              var stLabel = (sl.slice_id || sl.id || 'slice') + ' · ' + (sl.state === 'scheduled' ? 'Scheduled' : 'Running');
-              var sTdState = el('td', 'mono', stLabel);
+              var sTdState = el('td', 'cell-muted', sl.state === 'scheduled' ? 'Scheduled' : 'Running');
+              sTdState.setAttribute('data-label', 'Status');
               sTr.appendChild(sTdState);
 
               var sTdAct = el('td', 'action-col');
               var sActRow = el('div', 'row-actions');
-              var cuInfo = el('span', 'mono', 'cuMemGetInfo: ' + fmtGibShort(sMb));
-              cuInfo.style.color = 'var(--nd-text-muted)';
-              sActRow.appendChild(cuInfo);
-
-              var copySliceBtn = el('button', 'btn btn-xs', 'Copy CLI');
+              var copySliceBtn = el('button', 'btn btn-xs', 'Copy');
               copySliceBtn.type = 'button';
               copySliceBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 var memFlag = (sMb % 1024 === 0 && sMb > 0) ? (sMb / 1024) + 'g' : sMb + 'm';
                 var cliStr = 'open-vgpu run -g ' + gpu.index + ' -m ' + memFlag + ' --sm ' + (sl.compute_pct || 50) + '% -- ' + (sl.command || 'python3 serve.py');
-                copyWithFeedback(cliStr, copySliceBtn, 'Copy CLI');
+                copyWithFeedback(cliStr, copySliceBtn, 'Copy');
               });
               sActRow.appendChild(copySliceBtn);
 
@@ -3209,8 +3201,8 @@ dialog.cmdk-modal {
 
     if (renderedGpuRows === 0) {
       var emptyTr = el('tr');
-      var emptyTd = el('td', 'empty-cell', nodes.length === 0 ? 'No GPU hosts enrolled yet. Run open-vgpu link or click "Send Verification Heartbeat" above.' : 'No accelerators match your current filter.');
-      emptyTd.colSpan = 5;
+      var emptyTd = el('td', 'empty-cell', nodes.length === 0 ? 'No GPUs enrolled' : 'No matching GPUs');
+      emptyTd.colSpan = 6;
       emptyTr.appendChild(emptyTd);
       gpusTbody.appendChild(emptyTr);
     }
@@ -3221,7 +3213,7 @@ dialog.cmdk-modal {
     var extraQueued = (fleetData.workloads || []).filter(function (w) { return !w.node_id; });
     extraQueued.forEach(function (w) {
       flatSlices.unshift({
-        node: { node_id: '', hostname: 'Pending first host' },
+        node: { node_id: '', hostname: 'Pending' },
         gpu: { index: w.gpu_index || 0, name: 'Any GPU' },
         slice: {
           slice_id: w.workload_id,
@@ -3253,32 +3245,45 @@ dialog.cmdk-modal {
       var tr = el('tr');
 
       var tdName = el('td');
-      tdName.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
-      var idLine = el('div', 'mono', sl.slice_id || sl.id || '');
-      idLine.style.color = 'var(--nd-text-muted)';
-      tdName.appendChild(idLine);
+      tdName.setAttribute('data-label', 'Workload');
+      var wWrap = el('div', 'gpu-row-primary');
+      var wDot = el('span', 'slice-color-dot');
+      wDot.style.background = item.color || SEG_COLORS[0];
+      wWrap.appendChild(wDot);
+      wWrap.appendChild(el('strong', 'mono', sl.name || sl.slice_id));
+      tdName.appendChild(wWrap);
       tr.appendChild(tdName);
 
-      tr.appendChild(el('td', 'mono', sl.owner || 'local'));
-      tr.appendChild(el('td', 'mono', nd.hostname + ' · GPU ' + gpu.index));
+      var tdNs = el('td', 'cell-muted', sl.owner || '—');
+      tdNs.setAttribute('data-label', 'Namespace');
+      tr.appendChild(tdNs);
+
+      var tdTarget = el('td', 'mono', shortHost(nd.hostname) + ' / GPU ' + gpu.index);
+      tdTarget.setAttribute('data-label', 'GPU');
+      tr.appendChild(tdTarget);
 
       var resMb = Number(sl.reserved_mb || sl.mem_limit_mb || 0);
-      var usedMb = Number(sl.used_mb || sl.mem_used_mb || 0);
-      tr.appendChild(el('td', 'mono', fmtGib(resMb) + (usedMb > 0 ? ' (' + fmtGib(usedMb) + ' used)' : '')));
-      tr.appendChild(el('td', 'num-cell mono', (sl.compute_pct || 0) + '%'));
+      var tdMem = el('td', 'mono', fmtGibShort(resMb));
+      tdMem.setAttribute('data-label', 'VRAM');
+      tr.appendChild(tdMem);
+
+      var tdWSm = el('td', 'num-cell mono', (sl.compute_pct || 0) + '%');
+      tdWSm.setAttribute('data-label', 'SM');
+      tr.appendChild(tdWSm);
 
       var tdPol = el('td');
-      var stChip = el('span', sl.state === 'scheduled' ? 'chip chip-warn' : 'chip chip-ok', (sl.state || 'running') + ' · ' + (sl.policy || 'hard_cap'));
+      tdPol.setAttribute('data-label', 'Status');
+      var stChip = el('span', sl.state === 'scheduled' ? 'chip chip-warn' : 'chip chip-ok', sl.state === 'scheduled' ? 'Scheduled' : 'Running');
       tdPol.appendChild(stChip);
       tr.appendChild(tdPol);
 
       var tdSAct = el('td', 'action-col');
-      var copyCmdBtn = el('button', 'btn btn-xs', 'Copy CLI');
+      var copyCmdBtn = el('button', 'btn btn-xs', 'Copy');
       copyCmdBtn.type = 'button';
       copyCmdBtn.addEventListener('click', function () {
         var memFlag = (resMb % 1024 === 0 && resMb > 0) ? (resMb / 1024) + 'g' : resMb + 'm';
         var cliStr = 'open-vgpu run -g ' + gpu.index + ' -m ' + memFlag + ' --sm ' + (sl.compute_pct || 50) + '% -- ' + (sl.command || 'python3 train.py');
-        copyWithFeedback(cliStr, copyCmdBtn, 'Copy CLI');
+        copyWithFeedback(cliStr, copyCmdBtn, 'Copy');
       });
       tdSAct.appendChild(copyCmdBtn);
 
@@ -3297,7 +3302,7 @@ dialog.cmdk-modal {
 
     if (renderedSlices === 0) {
       var emptySTr = el('tr');
-      var emptySTd = el('td', 'empty-cell', 'No workloads active. Click "+ New Slice" in the top bar to schedule a fractional GPU slice.');
+      var emptySTd = el('td', 'empty-cell', 'No active workloads');
       emptySTd.colSpan = 7;
       emptySTr.appendChild(emptySTd);
       slicesTbody.appendChild(emptySTr);
@@ -3307,7 +3312,7 @@ dialog.cmdk-modal {
     var nodesContainer = byId('nodes-container');
     clearChildren(nodesContainer);
     if (nodes.length === 0) {
-      var emptyNodeCard = el('div', 'panel', 'No hosts enrolled yet. Switch to Enrollment or send a verification heartbeat.');
+      var emptyNodeCard = el('div', 'panel', 'No nodes enrolled');
       emptyNodeCard.style.color = 'var(--nd-text-muted)';
       nodesContainer.appendChild(emptyNodeCard);
     } else {
@@ -3319,10 +3324,8 @@ dialog.cmdk-modal {
         var meta = el('div', 'node-head-meta');
         meta.appendChild(el('strong', 'mono-title', nd.hostname));
         meta.appendChild(makeStatusChip(nd.online !== false, nd.schedulable || 'active', true));
-        meta.appendChild(el('span', 'chip', nd.surface + ' · v' + nd.version));
-        if (nd.label) {
-          meta.appendChild(el('span', 'chip', nd.label));
-        }
+        var gpuCount = (nd.gpus || []).length;
+        meta.appendChild(el('span', 'cell-muted', gpuCount + (gpuCount === 1 ? ' GPU' : ' GPUs')));
         head.appendChild(meta);
 
         var actions = el('div', 'node-head-actions');
@@ -3358,11 +3361,9 @@ dialog.cmdk-modal {
         (nd.gpus || []).forEach(function (gpu) {
           var tile = el('div', 'gpu-tile');
           var tHead = el('div', 'gpu-tile-head');
-          var tTitle = el('div', '');
-          tTitle.appendChild(el('strong', 'mono-title', 'GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name)));
-          var numaTxt = el('div', 'mono', 'NUMA ' + (gpu.numa_node || 0) + ' · ' + Math.round(gpu.utilization_pct || 0) + '% SM');
-          numaTxt.style.color = 'var(--nd-text-muted)';
-          tTitle.appendChild(numaTxt);
+          var tTitle = el('div', 'gpu-row-primary');
+          tTitle.appendChild(el('strong', 'mono-title', 'GPU ' + gpu.index));
+          tTitle.appendChild(el('span', 'cell-muted', shortGpuModel(gpu.name)));
           tHead.appendChild(tTitle);
 
           var tBtn = el('button', 'btn btn-xs', '+ Slice');
@@ -3379,14 +3380,14 @@ dialog.cmdk-modal {
           var leg = el('div', 'legend-pills');
           var gSlices = gpu.slices || [];
           if (gSlices.length === 0) {
-            leg.appendChild(el('span', 'legend-pill', fmtGibShort(gpu.free_mb) + ' unallocated'));
+            leg.appendChild(el('span', 'legend-pill', fmtGibShort(gpu.free_mb) + ' free'));
           } else {
             gSlices.forEach(function (sl, idx) {
               var lp = el('span', 'legend-pill');
               var dot = el('span', 'slice-color-dot');
               dot.style.background = SEG_COLORS[idx % SEG_COLORS.length];
               lp.appendChild(dot);
-              lp.appendChild(el('span', '', (sl.name || sl.slice_id) + ' (' + fmtGibShort(sl.reserved_mb || sl.mem_limit_mb) + ')'));
+              lp.appendChild(el('span', '', (sl.name || sl.slice_id) + ' · ' + fmtGibShort(sl.reserved_mb || sl.mem_limit_mb)));
               leg.appendChild(lp);
             });
           }
@@ -3406,25 +3407,31 @@ dialog.cmdk-modal {
     clearChildren(eventsTbody);
     if (events.length === 0) {
       var evEmptyTr = el('tr');
-      var evEmptyTd = el('td', 'empty-cell', 'No control-plane events recorded yet.');
-      evEmptyTd.colSpan = 5;
+      var evEmptyTd = el('td', 'empty-cell', 'No events');
+      evEmptyTd.colSpan = 4;
       evEmptyTr.appendChild(evEmptyTd);
       eventsTbody.appendChild(evEmptyTr);
     } else {
       events.forEach(function (ev) {
         var tr = el('tr');
-        tr.appendChild(el('td', 'mono', fmtRelativeAge(ev.created_at)));
+        var tdTime = el('td', 'cell-muted', fmtRelativeAge(ev.created_at));
+        tdTime.setAttribute('data-label', 'Time');
+        tr.appendChild(tdTime);
+
         var tdKind = el('td');
+        tdKind.setAttribute('data-label', 'Event');
         var kCls = ev.severity === 'warn' ? 'chip chip-warn' : ev.severity === 'error' ? 'chip chip-crit' : 'chip';
-        tdKind.appendChild(el('span', kCls, ev.kind));
+        tdKind.appendChild(el('span', kCls, fmtEventKind(ev.kind)));
         tr.appendChild(tdKind);
 
         var tdSub = el('td');
+        tdSub.setAttribute('data-label', 'Target');
         tdSub.appendChild(el('strong', 'mono', ev.subject || '—'));
         tr.appendChild(tdSub);
 
-        tr.appendChild(el('td', '', ev.detail || ''));
-        tr.appendChild(el('td', 'mono', ev.actor || 'system'));
+        var tdDet = el('td', 'detail-cell', ev.detail || '');
+        tdDet.setAttribute('data-label', 'Detail');
+        tr.appendChild(tdDet);
         eventsTbody.appendChild(tr);
       });
     }
@@ -3497,20 +3504,20 @@ dialog.cmdk-modal {
     var q = ((byId('cmdk-input') && byId('cmdk-input').value) || '').toLowerCase().trim();
 
     var items = [
-      { label: 'Schedule Fractional GPU Slice', hint: 'Action', run: function () { openSliceLauncher(); } },
-      { label: 'Create New Live Fleet Workspace', hint: 'Action', run: function () { openModal(byId('connect-modal')); } },
-      { label: 'View GPUs & Slices Inventory', hint: 'View', run: function () { setViewTab('gpus'); } },
-      { label: 'View Workloads', hint: 'View', run: function () { setViewTab('workloads'); } },
-      { label: 'View Host Nodes', hint: 'View', run: function () { setViewTab('topology'); } },
-      { label: 'Open Enrollment & Keys', hint: 'View', run: function () { setViewTab('enroll'); } },
-      { label: 'Open Audit & Events', hint: 'View', run: function () { setViewTab('events'); } }
+      { label: 'New Slice', hint: 'Action', run: function () { openSliceLauncher(); } },
+      { label: 'Connect Fleet', hint: 'Action', run: function () { openModal(byId('connect-modal')); } },
+      { label: 'GPUs', hint: 'View', run: function () { setViewTab('gpus'); } },
+      { label: 'Workloads', hint: 'View', run: function () { setViewTab('workloads'); } },
+      { label: 'Nodes', hint: 'View', run: function () { setViewTab('topology'); } },
+      { label: 'Enroll', hint: 'View', run: function () { setViewTab('enroll'); } },
+      { label: 'Events', hint: 'View', run: function () { setViewTab('events'); } }
     ];
 
     var nodes = (fleetData && fleetData.nodes) || [];
     nodes.forEach(function (nd) {
       items.push({
-        label: 'Host · ' + nd.hostname + ' (' + (nd.schedulable || 'active') + ')',
-        hint: 'Jump to Host',
+        label: nd.hostname,
+        hint: 'Node',
         run: function () {
           setViewTab('topology');
           if (byId('table-node-filter')) byId('table-node-filter').value = nd.node_id;
@@ -3519,7 +3526,7 @@ dialog.cmdk-modal {
       });
       (nd.gpus || []).forEach(function (gpu) {
         items.push({
-          label: 'Schedule slice on ' + nd.hostname + ' · GPU ' + gpu.index + ' (' + shortGpuModel(gpu.name) + ')',
+          label: shortHost(nd.hostname) + ' / GPU ' + gpu.index + ' · ' + shortGpuModel(gpu.name),
           hint: fmtGibShort(gpu.free_mb) + ' free',
           run: function () { openSliceLauncher(nd.node_id, gpu.index); }
         });
@@ -3613,7 +3620,7 @@ dialog.cmdk-modal {
   byId('empty-view-all-enroll-btn').addEventListener('click', function () { setViewTab('enroll'); });
 
   byId('copy-empty-install-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('empty-install-snippet').textContent, this, 'Copy Command');
+    copyWithFeedback(byId('empty-install-snippet').textContent, this, 'Copy');
   });
 
   ['linux', 'cli', 'docker', 'k8s'].forEach(function (kind) {
@@ -3632,7 +3639,7 @@ dialog.cmdk-modal {
   });
 
   byId('copy-share-link-btn').addEventListener('click', function () {
-    copyWithFeedback(byId('share-view-url-input').value, this, 'Share Link');
+    copyWithFeedback(byId('share-view-url-input').value, this, 'Share');
   });
 
   byId('copy-operator-key-btn').addEventListener('click', function () {
@@ -3693,6 +3700,7 @@ dialog.cmdk-modal {
   byId('disconnect-key-btn').addEventListener('click', function () {
     writeStoredKey('');
     fleetKey = '';
+    closeModal(byId('connect-modal'));
     scrubLocationHash();
     startOrResetMode('');
   });
@@ -3756,10 +3764,10 @@ dialog.cmdk-modal {
   byId('launcher-cmd-input').addEventListener('input', updateLauncherCode);
 
   byId('copy-launcher-cli').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-cli-code').textContent, this, 'Copy CLI');
+    copyWithFeedback(byId('launcher-cli-code').textContent, this, 'Copy');
   });
   byId('copy-launcher-k8s').addEventListener('click', function () {
-    copyWithFeedback(byId('launcher-k8s-code').textContent, this, 'Copy YAML');
+    copyWithFeedback(byId('launcher-k8s-code').textContent, this, 'Copy');
   });
 
   byId('schedule-slice-form').addEventListener('submit', function (ev) {
@@ -4288,7 +4296,7 @@ footer.site-footer {
         <a aria-current="page" href="/telemetry">Privacy</a>
         <a href="https://github.com/nodus-compute/open-vgpu" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
-      <a class="action" href="/fleet">Open Fleet Console</a>
+      <a class="action" href="/fleet">Fleet Console</a>
       <button class="menu" id="mobile-menu-btn" aria-expanded="false" aria-controls="navigation" aria-label="Open navigation" type="button"><i></i></button>
     </div>
   </div>
@@ -4299,13 +4307,11 @@ footer.site-footer {
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <a href="/">open-vgpu</a>
       <span aria-hidden="true">/</span>
-      <span style="color:var(--ink)">Privacy &amp; Telemetry</span>
+      <span style="color:var(--ink)">Privacy</span>
     </nav>
-    <div class="eyebrow">Privacy Specification</div>
-    <h1>Transparent, <em>zero-IP</em> telemetry</h1>
-    <p>
-      <code>open-vgpu</code> runs offline in air-gapped clusters, logs zero client IPs when online, and disables in one variable.
-    </p>
+    <div class="eyebrow">Privacy</div>
+    <h1><em>Zero-IP</em> telemetry</h1>
+    <p>Air-gapped by default. Zero client IPs stored. One-variable opt-out.</p>
   </div>
 </section>
 
@@ -4313,26 +4319,26 @@ footer.site-footer {
   <section class="stats-grid" aria-label="Public non-CI community aggregates">
     <div class="stat-box">
       <div class="stat-num" id="t-installs">${escapeHtml(String(stats.human_installs_total))}</div>
-      <div class="stat-lbl">Human Clusters (CI excluded)</div>
+      <div class="stat-lbl">Clusters</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-gpus">${escapeHtml(String(stats.physical_gpus_7d))}</div>
-      <div class="stat-lbl">Active Physical GPUs (7d)</div>
+      <div class="stat-lbl">GPUs (7d)</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-slices">${escapeHtml(String(stats.active_slices_7d))}</div>
-      <div class="stat-lbl">Active Fractional Slices (7d)</div>
+      <div class="stat-lbl">Slices (7d)</div>
     </div>
     <div class="stat-box">
       <div class="stat-num" id="t-downloads">${escapeHtml(String(stats.install_sh_downloads))}</div>
-      <div class="stat-lbl">Installer Runs · ${escapeHtml(String(stats.fleets_registered))} Fleets</div>
+      <div class="stat-lbl">Installs · ${escapeHtml(String(stats.fleets_registered))} Fleets</div>
     </div>
   </section>
 
   <div class="two-col">
     <section class="card">
-      <h2>Collected fields</h2>
-      <p style="color:var(--quiet);font-size:14.5px">Non-blocking background ping carrying anonymous GPU count, model name, and CLI version.</p>
+      <h2>Collected</h2>
+      <p style="color:var(--quiet);font-size:14px">Anonymous GPU count, model, and CLI version.</p>
       <details class="schema-drawer">
         <summary>Schema (open_vgpu.telemetry.v1)</summary>
         <pre class="schema">{
@@ -4356,20 +4362,18 @@ footer.site-footer {
     <section class="card">
       <h2>Never collected</h2>
       <ul>
-        <li><strong>Zero Client IP Addresses:</strong> Discarded at the Worker edge and never written to storage.</li>
-        <li><strong>Zero Hostnames or Paths:</strong> No hostnames, usernames, container names, or file paths.</li>
-        <li><strong>Zero Workload Data:</strong> Weights, prompts, tokens, and environment variables stay local.</li>
-        <li><strong>Strict CI Isolation:</strong> Automated runs (<code>ci: true</code>) never enter human counts.</li>
-        <li><strong>Fail-Silent Offline:</strong> Air-gapped nodes never block or delay startup.</li>
+        <li><strong>Zero Client IP Addresses:</strong> Discarded at the edge.</li>
+        <li><strong>Zero Hostnames:</strong> No hostnames, users, or paths.</li>
+        <li><strong>Zero Workload Data:</strong> Weights and prompts stay local.</li>
+        <li><strong>CI Excluded:</strong> Automated runs never count.</li>
+        <li><strong>Offline Safe:</strong> Never blocks startup.</li>
       </ul>
     </section>
   </div>
 
   <section class="card">
-    <h2>1-Line Opt-Out</h2>
-    <p style="color:var(--quiet);font-size:14.5px">Set either variable on any host, container, or Helm chart:</p>
+    <h2>Opt-out</h2>
     <pre class="schema">export OPEN_VGPU_NO_TELEMETRY=1
-# or standard DO_NOT_TRACK:
 export DO_NOT_TRACK=1</pre>
   </section>
 </main>
