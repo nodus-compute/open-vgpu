@@ -356,6 +356,42 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"released": released})
 	})
+	mux.HandleFunc("/v1/gang/schedule", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxAllocatePayloadBytes)
+		var req struct {
+			GangID    string          `json:"gang_id"`
+			MinMember int             `json:"min_member"`
+			Members   []PodGPURequest `json:"members"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "gang schedule payload exceeds 1 MiB limit", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		if s.sched == nil {
+			http.Error(w, "scheduler unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		decs, err := s.sched.ScheduleGang(strings.TrimSpace(req.GangID), req.MinMember, req.Members)
+		if err != nil {
+			s.bumpDenials()
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"gang_id":   strings.TrimSpace(req.GangID),
+			"decisions": decs,
+		})
+	})
 	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
 	return mux
 }
@@ -372,6 +408,42 @@ func (s *Server) WebhookHandler() http.Handler {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("/v1/gang/schedule", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxAllocatePayloadBytes)
+		var req struct {
+			GangID    string          `json:"gang_id"`
+			MinMember int             `json:"min_member"`
+			Members   []PodGPURequest `json:"members"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "gang schedule payload exceeds 1 MiB limit", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		if s.sched == nil {
+			http.Error(w, "scheduler unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		decs, err := s.sched.ScheduleGang(strings.TrimSpace(req.GangID), req.MinMember, req.Members)
+		if err != nil {
+			s.bumpDenials()
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"gang_id":   strings.TrimSpace(req.GangID),
+			"decisions": decs,
+		})
 	})
 	mux.HandleFunc("/mutate-pods", s.HandleMutatePod)
 	return mux
@@ -398,12 +470,30 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 		})
 	})
 	mux.HandleFunc("/v1/summary", func(w http.ResponseWriter, _ *http.Request) {
-		gpus, pods := s.sched.Summary()
+		gpus, pods := s.schedulerSummarySafe()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"gpus": gpus,
-			"pods": pods,
+			"gpus":      gpus,
+			"pods":      pods,
+			"quotas":    s.quotaReportSafe(),
+			"autoscale": s.autoscaleReportSafe(),
 		})
+	})
+	mux.HandleFunc("/v1/quotas", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s.quotaReportSafe())
+	})
+	mux.HandleFunc("/v1/autoscale", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s.autoscaleReportSafe())
 	})
 	mux.HandleFunc("/v1/fleet-node", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -460,6 +550,51 @@ func (s *Server) readOnlyMux() *http.ServeMux {
 		}
 		b.WriteString("# TYPE open_vgpu_oom_denied_total counter\n")
 		fmt.Fprintf(&b, "open_vgpu_oom_denied_total %d\n", denials)
+
+		qRep := s.quotaReportSafe()
+		aRep := s.autoscaleReportSafe()
+		b.WriteString("# TYPE open_vgpu_team_reserved_memory_bytes gauge\n")
+		for _, t := range qRep.Teams {
+			fmt.Fprintf(&b, "open_vgpu_team_reserved_memory_bytes{team=%q} %d\n", t.Team, t.ReservedMemoryMB*1024*1024)
+		}
+		b.WriteString("# TYPE open_vgpu_team_borrowed_memory_bytes gauge\n")
+		for _, t := range qRep.Teams {
+			fmt.Fprintf(&b, "open_vgpu_team_borrowed_memory_bytes{team=%q} %d\n", t.Team, t.BorrowedMemoryMB*1024*1024)
+		}
+		b.WriteString("# TYPE open_vgpu_team_active_pods gauge\n")
+		for _, t := range qRep.Teams {
+			fmt.Fprintf(&b, "open_vgpu_team_active_pods{team=%q} %d\n", t.Team, t.ActivePods)
+		}
+		b.WriteString("# TYPE open_vgpu_team_hourly_cost_usd gauge\n")
+		for _, t := range qRep.Teams {
+			fmt.Fprintf(&b, "open_vgpu_team_hourly_cost_usd{team=%q} %.4f\n", t.Team, t.HourlyCloudComputeUSD)
+		}
+		b.WriteString("# TYPE open_vgpu_jains_fairness_index gauge\n")
+		fmt.Fprintf(&b, "open_vgpu_jains_fairness_index %.4f\n", qRep.JainsFairnessIndex)
+		b.WriteString("# TYPE open_vgpu_node_idle_seconds gauge\n")
+		fmt.Fprintf(&b, "open_vgpu_node_idle_seconds %d\n", aRep.IdleSeconds)
+		scaleReady := 0
+		if aRep.ScaleToZeroReady {
+			scaleReady = 1
+		}
+		consolidate := 0
+		if aRep.ConsolidationCandidate {
+			consolidate = 1
+		}
+		b.WriteString("# TYPE open_vgpu_node_scale_to_zero_ready gauge\n")
+		fmt.Fprintf(&b, "open_vgpu_node_scale_to_zero_ready %d\n", scaleReady)
+		b.WriteString("# TYPE open_vgpu_node_consolidation_candidate gauge\n")
+		fmt.Fprintf(&b, "open_vgpu_node_consolidation_candidate %d\n", consolidate)
+		b.WriteString("# TYPE open_vgpu_gpu_tier_monthly_usd gauge\n")
+		pol := DefaultQuotaPolicy()
+		if s.sched != nil {
+			pol = s.sched.QuotaPolicySnapshot()
+		}
+		for _, g := range s.alloc.PhysicalGPUs() {
+			tier := ClassifyGPUTier(g.Name, g.TotalMemoryMB)
+			mo := NodusTierMonthlyUSD(tier, pol.Chargeback.InferenceGPUMonthlyUSD, pol.Chargeback.FrontierGPUMonthlyUSD)
+			fmt.Fprintf(&b, "open_vgpu_gpu_tier_monthly_usd{gpu=%q,tier=%q} %.2f\n", strconv.Itoa(g.Index), string(tier), mo)
+		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = w.Write([]byte(b.String()))
 	})

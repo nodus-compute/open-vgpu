@@ -39,13 +39,13 @@ webhooks:
         operations: ["UPDATE"]
         resources: ["pods/ephemeralcontainers"]
         scope: "Namespaced"
-    # Route pods requesting open-vgpu.ai/gpu, webhook GPU quotas, hardened enforcement, or ephemeralcontainers updates.
+    # Route pods requesting open-vgpu.ai/gpu, webhook GPU quotas, Run:ai drop-in fractional annotations, hardened enforcement, or ephemeralcontainers updates.
     matchConditions:
       - name: requests-gpu-or-hardened
         expression: >-
           (has(request.subResource) && request.subResource == 'ephemeralcontainers')
           || (has(object.metadata.annotations) && 'open-vgpu.nodus.ai/hardened' in object.metadata.annotations)
-          || (has(object.metadata.annotations) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores'].exists(k, k in object.metadata.annotations))
+          || (has(object.metadata.annotations) && ['open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','gpu-memory','run.ai/gpu-memory','run.ai/gpu.memory','gpu-fraction','run.ai/gpu-fraction'].exists(k, k in object.metadata.annotations))
           || object.spec.containers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpu','open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits))
           || (has(object.spec.initContainers) && object.spec.initContainers.exists(c, has(c.resources) && has(c.resources.limits) && ['open-vgpu.ai/gpu','open-vgpu.ai/gpumem','open-vgpu.ai/gpumem-percentage','open-vgpu.ai/gpucores','nvidia.com/gpumem','nvidia.com/gpumem-percentage','nvidia.com/gpucores','nvidia.com/vgpu','hami.io/vgpu'].exists(k, k in c.resources.limits)))
     clientConfig:

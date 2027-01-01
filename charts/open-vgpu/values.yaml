@@ -42,6 +42,27 @@ resources:
 # Default placement policy for arbitrary MB / Compute-% pods ("binpack" or "spread").
 schedulerPolicy: binpack
 
+# Turnkey embedded team quota, weighted fair-share, gang, and Run:ai drop-in scheduler configuration.
+# Set mode: "external" only when delegating quota enforcement to an existing external Kueue/Volcano/Slurm queue.
+scheduler:
+  mode: "embedded"
+  strictTeams: false
+  runaiCompat: true
+  defaultTeamQuota: null
+  teams: []
+
+# Built-in deterministic idle GPU node scale-to-zero and underutilized node consolidation signals
+# for Karpenter and Kubernetes Cluster Autoscaler.
+autoscaling:
+  enabled: true
+  idleScaleDownSeconds: 300
+  consolidateUnderVramPct: 35
+
+# Flat two-tier GPU class software rates used for real-time per-team showback and chargeback (/v1/quotas & :9400/ui).
+chargeback:
+  inferenceGpuMonthlyUsd: 100
+  frontierGpuMonthlyUsd: 250
+
 # Optional MutatingAdmissionWebhook (Kubernetes 1.28+). Routes pods requesting open-vgpu.ai/gpu, gpumem / gpucores / vgpu quotas, open-vgpu.nodus.ai/hardened, or ephemeralcontainers.
 # Before enabling, create a kubernetes.io/tls Secret named tlsSecretName in the release namespace,
 # with a certificate valid for <release>-webhook.<namespace>.svc. Set caBundle to its CA (base64)

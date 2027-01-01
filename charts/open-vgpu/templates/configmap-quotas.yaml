@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-quotas
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: open-vgpu
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  quotas.json: |
+    {{- dict
+      "mode" (.Values.scheduler.mode | default "embedded")
+      "strict_teams" (.Values.scheduler.strictTeams | default false)
+      "runai_compat" (ternary true false (ne .Values.scheduler.runaiCompat false))
+      "default_team_quota" .Values.scheduler.defaultTeamQuota
+      "teams" (.Values.scheduler.teams | default list)
+      "autoscale" (dict
+        "enabled" (ternary true false (ne .Values.autoscaling.enabled false))
+        "idle_scale_down_seconds" (.Values.autoscaling.idleScaleDownSeconds | default 300)
+        "consolidate_under_vram_pct" (.Values.autoscaling.consolidateUnderVramPct | default 35)
+      )
+      "chargeback" (dict
+        "inference_gpu_monthly_usd" (.Values.chargeback.inferenceGpuMonthlyUsd | default 100)
+        "frontier_gpu_monthly_usd" (.Values.chargeback.frontierGpuMonthlyUsd | default 250)
+      )
+      | toPrettyJson | nindent 4 }}

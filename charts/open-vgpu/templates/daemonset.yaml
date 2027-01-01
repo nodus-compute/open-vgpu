@@ -16,6 +16,8 @@ spec:
       labels:
         app.kubernetes.io/name: open-vgpu
         app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/quotas: {{ include (print $.Template.BasePath "/configmap-quotas.yaml") . | sha256sum }}
     spec:
       serviceAccountName: open-vgpu-device-plugin
       automountServiceAccountToken: {{ or .Values.dra.enabled .Values.security.automountServiceAccountToken }}
@@ -68,6 +70,8 @@ spec:
             {{- end }}
             - "--shim-path={{ .Values.hostShimPath }}"
             - "--kubelet-dir=/var/lib/kubelet/device-plugins"
+            - "--scheduler-mode={{ .Values.scheduler.mode | default "embedded" }}"
+            - "--quotas-file=/etc/open-vgpu/quotas/quotas.json"
             {{- if .Values.metricsPort }}
             - "--metrics-addr=:{{ .Values.metricsPort }}"
             {{- end }}
@@ -132,6 +136,9 @@ spec:
             - name: open-vgpu-lib
               mountPath: /opt/open-vgpu/lib
               readOnly: true
+            - name: quotas-config
+              mountPath: /etc/open-vgpu/quotas
+              readOnly: true
             {{- if .Values.webhook.enabled }}
             - name: webhook-tls
               mountPath: /etc/open-vgpu/webhook-tls
@@ -149,6 +156,9 @@ spec:
           hostPath:
             path: /opt/open-vgpu/lib
             type: DirectoryOrCreate
+        - name: quotas-config
+          configMap:
+            name: {{ .Release.Name }}-quotas
         {{- if .Values.webhook.enabled }}
         - name: webhook-tls
           secret:

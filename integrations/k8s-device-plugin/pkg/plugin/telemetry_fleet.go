@@ -462,6 +462,37 @@ func (s *Server) schedulerSummarySafe() ([]GPUStatusSummary, []PodScheduleDecisi
 	return out, nil
 }
 
+func (s *Server) quotaReportSafe() QuotaAndChargebackReport {
+	if s.sched != nil {
+		return s.sched.QuotaReport()
+	}
+	def := DefaultQuotaPolicy()
+	return QuotaAndChargebackReport{
+		Mode:               def.Mode,
+		RunAICompat:        def.RunAICompat,
+		JainsFairnessIndex: 1.0,
+		Teams:              []TeamQuotaStatus{},
+	}
+}
+
+func (s *Server) autoscaleReportSafe() AutoscaleStatus {
+	if s.sched != nil {
+		return s.sched.AutoscaleReport()
+	}
+	def := DefaultQuotaPolicy()
+	return AutoscaleStatus{
+		Enabled:                   def.Autoscale.Enabled,
+		ConsolidateUnderVRAMPct:   def.Autoscale.ConsolidateUnderPct,
+		IdleScaleDownThresholdSec: def.Autoscale.IdleScaleDownSec,
+		RecommendedNodeAnnotations: map[string]string{
+			"karpenter.sh/do-not-disrupt":                        "true",
+			"cluster-autoscaler.kubernetes.io/scale-down-disabled": "true",
+			"open-vgpu.ai/autoscale-state":                       "unavailable",
+		},
+		Reason: "scheduler unavailable",
+	}
+}
+
 // BuildFleetNodeSnapshot assembles a live open_vgpu.fleet.node.v1 snapshot for this Kubernetes node.
 func (s *Server) BuildFleetNodeSnapshot(nodeName string) FleetNodeSnapshot {
 	resolved := resolveNodeName(nodeName, os.Getenv)

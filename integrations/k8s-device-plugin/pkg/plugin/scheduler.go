@@ -24,10 +24,15 @@ const (
 	PolicySpread PlacementPolicy = "spread"
 )
 
-// PodGPURequest represents an arbitrary per-Pod MB / Compute-% GPU request (native open-vgpu OR drop-in HAMi).
+// PodGPURequest represents an arbitrary per-Pod MB / Compute-% GPU request
+// across native open-vgpu, drop-in HAMi, and drop-in Run:ai pod annotations.
 type PodGPURequest struct {
 	PodUID           string
 	PodName          string
+	Namespace        string
+	Team             string
+	Priority         TeamPriority
+	RunAIMigrated    bool
 	Count            int
 	MemoryMBPerGPU   uint64 // explicit MiB per GPU (0 when MemoryPctPerGPU > 0)
 	MemoryPctPerGPU  int    // 1..100 (% of allocatable GPU VRAM)
@@ -36,14 +41,19 @@ type PodGPURequest struct {
 	UseGPUType       string
 	UseGPUUUIDs      map[string]bool
 	NoUseGPUUUIDs    map[string]bool
-	GangGroup        string // Volcano PodGroup (scheduling.k8s.io/group-name) or Kueue Workload
-	QueueName        string // Kueue LocalQueue (kueue.x-k8s.io/queue-name)
+	GangGroup        string // Volcano PodGroup, Run:ai workload group, or Kueue Workload
+	QueueName        string // Kueue LocalQueue or Run:ai project queue
 }
 
-// PodScheduleDecision records the chosen physical GPU(s) and container AllocationSpec for a Pod.
+// PodScheduleDecision records the chosen physical GPU(s), team quota attribution, and container AllocationSpec for a Pod.
 type PodScheduleDecision struct {
 	PodUID           string         `json:"pod_uid"`
 	PodName          string         `json:"pod_name"`
+	Namespace        string         `json:"namespace,omitempty"`
+	Team             string         `json:"team,omitempty"`
+	Priority         string         `json:"priority,omitempty"`
+	BorrowedMB       uint64         `json:"borrowed_mb,omitempty"`
+	Preemptible      bool           `json:"preemptible,omitempty"`
 	GPUIndices       []int          `json:"gpu_indices"`
 	GPUUUIDs         []string       `json:"gpu_uuids"`
 	MemoryMBPerGPU   []uint64       `json:"memory_mb_per_gpu"`
@@ -62,8 +72,9 @@ type gpuReservationState struct {
 	healthy        bool
 }
 
-// Scheduler performs arbitrary-MB / Compute-% card selection (binpack, spread, NVLink/NUMA topology)
-// and atomic all-or-nothing gang scheduling for Volcano PodGroups and Kueue Workloads.
+// Scheduler performs arbitrary-MB / Compute-% card selection (binpack, spread, NVLink/NUMA topology),
+// turnkey embedded team/department quota enforcement, weighted fair-share chargeback, idle node scale-to-zero,
+// and atomic all-or-nothing gang scheduling.
 type Scheduler struct {
 	mu             sync.RWMutex
 	gpus           map[int]*gpuReservationState
@@ -73,6 +84,9 @@ type Scheduler struct {
 	reservedAt     map[string]time.Time
 	reservationTTL time.Duration
 	nowFn          func() time.Time
+	quotaPolicy    QuotaPolicy
+	teamSpecs      map[string]TeamQuotaSpec
+	lastActiveAt   time.Time
 }
 
 // NewScheduler initializes a node/cluster GPU scheduler from discovered physical GPUs.
@@ -83,6 +97,7 @@ func NewScheduler(gpus []PhysicalGPU, reserveHeadroomMB uint64, hostShimPath str
 	if hostShimPath == "" {
 		hostShimPath = DefaultHostShimPath
 	}
+	now := time.Now()
 	s := &Scheduler{
 		gpus:           make(map[int]*gpuReservationState, len(gpus)),
 		hostShimPath:   hostShimPath,
@@ -90,6 +105,9 @@ func NewScheduler(gpus []PhysicalGPU, reserveHeadroomMB uint64, hostShimPath str
 		reservedAt:     map[string]time.Time{},
 		reservationTTL: DefaultAdmissionTTL,
 		nowFn:          time.Now,
+		quotaPolicy:    DefaultQuotaPolicy(),
+		teamSpecs:      map[string]TeamQuotaSpec{},
+		lastActiveAt:   now,
 	}
 	for _, g := range gpus {
 		if g.TotalMemoryMB <= reserveHeadroomMB {
@@ -104,6 +122,50 @@ func NewScheduler(gpus []PhysicalGPU, reserveHeadroomMB uint64, hostShimPath str
 	}
 	sort.Ints(s.orderedIdxs)
 	return s, nil
+}
+
+// SetQuotaPolicy installs a validated turnkey QuotaPolicy (embedded team quotas, Run:ai compat, autoscale, chargeback).
+func (s *Scheduler) SetQuotaPolicy(policy QuotaPolicy) error {
+	norm, err := NormalizeQuotaPolicy(policy)
+	if err != nil {
+		return err
+	}
+	idx := make(map[string]TeamQuotaSpec, len(norm.Teams))
+	for _, t := range norm.Teams {
+		idx[strings.ToLower(t.Team)] = t
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quotaPolicy = norm
+	s.teamSpecs = idx
+	return nil
+}
+
+// QuotaPolicySnapshot returns a copy of the active QuotaPolicy.
+func (s *Scheduler) QuotaPolicySnapshot() QuotaPolicy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	cp := s.quotaPolicy
+	if len(s.quotaPolicy.Teams) > 0 {
+		cp.Teams = append([]TeamQuotaSpec(nil), s.quotaPolicy.Teams...)
+	}
+	if s.quotaPolicy.DefaultTeamQuota != nil {
+		dq := *s.quotaPolicy.DefaultTeamQuota
+		cp.DefaultTeamQuota = &dq
+	}
+	return cp
+}
+
+func (s *Scheduler) lookupTeamQuotaLocked(team string) (TeamQuotaSpec, bool) {
+	if sp, ok := s.teamSpecs[strings.ToLower(strings.TrimSpace(team))]; ok {
+		return sp, true
+	}
+	if s.quotaPolicy.DefaultTeamQuota != nil {
+		dq := *s.quotaPolicy.DefaultTeamQuota
+		dq.Team = team
+		return dq, true
+	}
+	return TeamQuotaSpec{}, false
 }
 
 // SetGPUHealth updates live health for a single GPU without affecting sibling GPUs.
@@ -122,15 +184,18 @@ func (s *Scheduler) SetReservationTTL(ttl time.Duration) {
 	s.reservationTTL = ttl
 }
 
-// SetClock overrides the scheduler clock for deterministic reservation TTL tests.
+// SetClock overrides the scheduler clock for deterministic reservation TTL and idle scale-to-zero tests.
 func (s *Scheduler) SetClock(nowFn func() time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if nowFn == nil {
 		s.nowFn = time.Now
-		return
+	} else {
+		s.nowFn = nowFn
 	}
-	s.nowFn = nowFn
+	if len(s.pods) == 0 {
+		s.lastActiveAt = s.nowLocked()
+	}
 }
 
 func (s *Scheduler) nowLocked() time.Time {
@@ -173,9 +238,19 @@ func (s *Scheduler) ReconcileActivePods(activeUIDs map[string]bool) int {
 	return len(stale)
 }
 
-// ParsePodGPURequest extracts native open-vgpu OR drop-in HAMi resource limits & annotations from a Pod.
-// Returns matched=false when the Pod requests neither open-vgpu nor HAMi resources.
+// ParsePodGPURequest extracts native open-vgpu, drop-in HAMi, or drop-in Run:ai resource limits & annotations from a Pod.
+// Returns matched=false when the Pod requests no fractional/virtual GPU resources.
 func ParsePodGPURequest(podUID, podName string, limits map[string]string, annotations map[string]string) (PodGPURequest, bool, error) {
+	return ParsePodGPURequestWithMeta(podUID, podName, "", limits, nil, annotations, true)
+}
+
+// ParsePodGPURequestWithMeta extracts fractional GPU requests along with namespace, team/project attribution,
+// and optional drop-in Run:ai pod annotation compatibility (gpu-fraction, gpu-memory, run.ai/project).
+func ParsePodGPURequestWithMeta(
+	podUID, podName, namespace string,
+	limits, labels, annotations map[string]string,
+	runaiCompat bool,
+) (PodGPURequest, bool, error) {
 	first := func(m map[string]string, keys ...string) string {
 		for _, k := range keys {
 			if v := strings.TrimSpace(m[k]); v != "" {
@@ -199,9 +274,31 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		rawCores = first(annotations, "open-vgpu.ai/gpucores", "nvidia.com/gpucores")
 	}
 
+	runaiMigrated := false
+	runaiFracPct := 0
+	if runaiCompat {
+		rawRunAIMem := first(annotations, "run.ai/gpu-memory", "run.ai/gpu.memory", "gpu-memory")
+		rawRunAIFrac := first(annotations, "run.ai/gpu-fraction", "gpu-fraction")
+		if rawMem == "" && rawRunAIMem != "" {
+			rawMem = rawRunAIMem
+			runaiMigrated = true
+		}
+		if rawMem == "" && rawMemPct == "" && rawRunAIFrac != "" {
+			pct, err := ParseRunAIFractionPct(rawRunAIFrac)
+			if err != nil {
+				return PodGPURequest{}, true, err
+			}
+			runaiFracPct = pct
+			runaiMigrated = true
+		}
+		if runaiMigrated && rawCount == "" {
+			rawCount = first(limits, "nvidia.com/gpu")
+		}
+	}
+
 	// open-vgpu.ai/gpu on its own asks for device-plugin slices. The kubelet picks their GPU and
 	// limit at Allocate, and env set here would override both with a whole GPU the pod may not hold.
-	if rawMem == "" && rawMemPct == "" && rawCores == "" && first(limits, "nvidia.com/vgpu", "hami.io/vgpu") == "" {
+	if rawMem == "" && rawMemPct == "" && rawCores == "" && !runaiMigrated && first(limits, "nvidia.com/vgpu", "hami.io/vgpu") == "" {
 		return PodGPURequest{}, false, nil
 	}
 
@@ -223,7 +320,7 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		memMB = v
 	}
 
-	memPct := 0
+	memPct := runaiFracPct
 	if rawMemPct != "" {
 		p, err := strconv.Atoi(rawMemPct)
 		if err != nil || p < 1 || p > 100 {
@@ -265,19 +362,42 @@ func ParsePodGPURequest(podUID, podName string, limits map[string]string, annota
 		return out
 	}
 
+	team := ResolvePodTeam(namespace, labels, annotations)
+	rawPrio := first(annotations, "open-vgpu.ai/priority", "nodus.ai/priority", "run.ai/priority")
+	if rawPrio == "" {
+		rawPrio = first(labels, "open-vgpu.ai/priority", "nodus.ai/priority", "run.ai/priority")
+	}
+	var prio TeamPriority
+	if rawPrio != "" {
+		prio = normalizePriority(rawPrio)
+	}
+
+	gang := first(annotations, "scheduling.k8s.io/group-name", "open-vgpu.ai/gang-group", "run.ai/workload-name")
+	if gang == "" {
+		gang = first(labels, "scheduling.k8s.io/group-name", "open-vgpu.ai/gang-group", "run.ai/workload-name")
+	}
+	queue := first(annotations, "kueue.x-k8s.io/queue-name", "run.ai/project")
+	if queue == "" {
+		queue = first(labels, "kueue.x-k8s.io/queue-name", "run.ai/project")
+	}
+
 	return PodGPURequest{
 		PodUID:           podUID,
 		PodName:          podName,
+		Namespace:        strings.TrimSpace(namespace),
+		Team:             team,
+		Priority:         prio,
+		RunAIMigrated:    runaiMigrated,
 		Count:            count,
 		MemoryMBPerGPU:   memMB,
 		MemoryPctPerGPU:  memPct,
 		ComputePctPerGPU: coresPct,
 		Policy:           policy,
-		UseGPUType:       first(annotations, "open-vgpu.ai/use-gputype", "nvidia.com/use-gputype"),
+		UseGPUType:       first(annotations, "open-vgpu.ai/use-gputype", "nvidia.com/use-gputype", "run.ai/gpu-type"),
 		UseGPUUUIDs:      parseCSVSet(first(annotations, "open-vgpu.ai/use-gpuuuid", "nvidia.com/use-gpuuuid")),
 		NoUseGPUUUIDs:    parseCSVSet(first(annotations, "open-vgpu.ai/nouse-gpuuuid", "nvidia.com/nouse-gpuuuid")),
-		GangGroup:        first(annotations, "scheduling.k8s.io/group-name", "open-vgpu.ai/gang-group"),
-		QueueName:        first(annotations, "kueue.x-k8s.io/queue-name"),
+		GangGroup:        gang,
+		QueueName:        queue,
 	}, true, nil
 }
 
@@ -367,7 +487,25 @@ func (s *Scheduler) releasePodLocked(podUID string) bool {
 	}
 	delete(s.pods, podUID)
 	delete(s.reservedAt, podUID)
+	if len(s.pods) == 0 {
+		s.lastActiveAt = s.nowLocked()
+	}
 	return true
+}
+
+func (s *Scheduler) preemptiblePodNamesLocked() []string {
+	var names []string
+	for _, dec := range s.pods {
+		if dec.Preemptible {
+			lbl := strings.TrimSpace(dec.PodName)
+			if lbl == "" {
+				lbl = dec.PodUID
+			}
+			names = append(names, lbl)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, error) {
@@ -434,7 +572,28 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 			coresNow: st.reservedCores,
 		})
 	}
+	team := strings.TrimSpace(req.Team)
+	if team == "" {
+		team = ResolvePodTeam(req.Namespace, nil, nil)
+	}
+	teamSpec, hasTeamSpec := s.lookupTeamQuotaLocked(team)
+	if !hasTeamSpec && s.quotaPolicy.Mode == SchedulerModeEmbedded && s.quotaPolicy.StrictTeams {
+		return PodScheduleDecision{}, fmt.Errorf("team %q has no configured GPU quota under strict_teams policy", team)
+	}
+	prio := PriorityNormal
+	if req.Priority != "" {
+		prio = normalizePriority(string(req.Priority))
+	} else if hasTeamSpec && teamSpec.Priority != "" {
+		prio = teamSpec.Priority
+	}
+
 	if len(cands) < req.Count {
+		if victims := s.preemptiblePodNamesLocked(); len(victims) > 0 && (prio == PriorityGold || (hasTeamSpec && teamSpec.GuaranteedMemoryMB > 0)) {
+			return PodScheduleDecision{}, fmt.Errorf(
+				"insufficient GPU capacity: need %d GPU(s), only %d eligible (reclaimable borrowed burst pods: %s)",
+				req.Count, len(cands), strings.Join(victims, ", "),
+			)
+		}
 		return PodScheduleDecision{}, fmt.Errorf("insufficient GPU capacity: need %d GPU(s), only %d eligible", req.Count, len(cands))
 	}
 
@@ -490,6 +649,63 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 	}
 
 	sort.Slice(chosen, func(i, j int) bool { return chosen[i].idx < chosen[j].idx })
+
+	var podNeedMB uint64
+	for _, c := range chosen {
+		podNeedMB += c.needMB
+	}
+	podSlices := len(chosen)
+	podCompute := req.ComputePctPerGPU * podSlices
+
+	var curTeamMB uint64
+	curTeamSlices := 0
+	curTeamCompute := 0
+	for _, existing := range s.pods {
+		if strings.EqualFold(existing.Team, team) {
+			for _, mb := range existing.MemoryMBPerGPU {
+				curTeamMB += mb
+			}
+			curTeamSlices += len(existing.GPUIndices)
+			curTeamCompute += existing.ComputePctPerGPU * len(existing.GPUIndices)
+		}
+	}
+
+	if s.quotaPolicy.Mode == SchedulerModeEmbedded && hasTeamSpec {
+		if teamSpec.MaxGPUs > 0 && curTeamSlices+podSlices > teamSpec.MaxGPUs {
+			return PodScheduleDecision{}, fmt.Errorf(
+				"team %q GPU slice quota exceeded: requesting %d would reach %d > max_gpus %d",
+				team, podSlices, curTeamSlices+podSlices, teamSpec.MaxGPUs,
+			)
+		}
+		if teamSpec.MaxComputePct > 0 && curTeamCompute+podCompute > teamSpec.MaxComputePct {
+			return PodScheduleDecision{}, fmt.Errorf(
+				"team %q GPU compute quota exceeded: requesting %d%% would reach %d%% > max_compute_pct %d%%",
+				team, podCompute, curTeamCompute+podCompute, teamSpec.MaxComputePct,
+			)
+		}
+		if !teamSpec.borrowAllowed() && teamSpec.GuaranteedMemoryMB > 0 && curTeamMB+podNeedMB > teamSpec.GuaranteedMemoryMB {
+			return PodScheduleDecision{}, fmt.Errorf(
+				"team %q over-quota borrowing disabled: requesting %d MiB would reach %d MiB > guaranteed_memory_mb %d MiB",
+				team, podNeedMB, curTeamMB+podNeedMB, teamSpec.GuaranteedMemoryMB,
+			)
+		}
+		if teamSpec.MaxMemoryMB > 0 && curTeamMB+podNeedMB > teamSpec.MaxMemoryMB {
+			return PodScheduleDecision{}, fmt.Errorf(
+				"team %q VRAM quota exceeded: requesting %d MiB would reach %d MiB > max_memory_mb %d MiB",
+				team, podNeedMB, curTeamMB+podNeedMB, teamSpec.MaxMemoryMB,
+			)
+		}
+	}
+
+	var borrowedMB uint64
+	if hasTeamSpec && teamSpec.GuaranteedMemoryMB > 0 {
+		if curTeamMB >= teamSpec.GuaranteedMemoryMB {
+			borrowedMB = podNeedMB
+		} else if curTeamMB+podNeedMB > teamSpec.GuaranteedMemoryMB {
+			borrowedMB = (curTeamMB + podNeedMB) - teamSpec.GuaranteedMemoryMB
+		}
+	}
+	preemptible := prio == PriorityPreemptible || borrowedMB > 0
 
 	gpuIdxs := make([]int, len(chosen))
 	gpuUUIDs := make([]string, len(chosen))
@@ -552,6 +768,11 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 	dec := PodScheduleDecision{
 		PodUID:           req.PodUID,
 		PodName:          req.PodName,
+		Namespace:        req.Namespace,
+		Team:             team,
+		Priority:         string(prio),
+		BorrowedMB:       borrowedMB,
+		Preemptible:      preemptible,
 		GPUIndices:       gpuIdxs,
 		GPUUUIDs:         gpuUUIDs,
 		MemoryMBPerGPU:   memPerGPU,
@@ -568,6 +789,7 @@ func (s *Scheduler) schedulePodLocked(req PodGPURequest) (PodScheduleDecision, e
 	}
 	s.pods[req.PodUID] = dec
 	s.reservedAt[req.PodUID] = s.nowLocked()
+	s.lastActiveAt = s.nowLocked()
 	return dec, nil
 }
 

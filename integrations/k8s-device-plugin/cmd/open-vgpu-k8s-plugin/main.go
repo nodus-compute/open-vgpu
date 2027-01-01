@@ -176,7 +176,16 @@ func main() {
 	webhookAddr := flag.String("webhook-addr", "", "optional MutatingAdmissionWebhook HTTPS bind address (e.g. :9443)")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate path for -webhook-addr")
 	tlsKey := flag.String("tls-key", "", "TLS private key path for -webhook-addr")
+	schedulerMode := flag.String("scheduler-mode", string(plugin.SchedulerModeEmbedded), "turnkey quota scheduler mode: embedded or external")
+	quotasFile := flag.String("quotas-file", "", "optional JSON team quota, autoscale, and chargeback policy file")
+	autoscaleIdleTTL := flag.Duration("autoscale-idle-ttl", plugin.DefaultIdleScaleDownTTL, "idle GPU node duration before emitting scale-to-zero readiness")
+	consolidateUnderPct := flag.Float64("consolidate-under-pct", plugin.DefaultConsolidateUnderPct, "VRAM utilization % threshold for node consolidation signal")
 	flag.Parse()
+
+	explicitFlags := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) {
+		explicitFlags[f.Name] = true
+	})
 
 	if *healthInterval < 0 {
 		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: -health-interval must not be negative")
@@ -207,6 +216,26 @@ func main() {
 		os.Exit(1)
 	}
 	srv := plugin.NewServer(alloc)
+	quotaPolicy, err := plugin.LoadQuotaPolicyFile(*quotasFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: quota policy:", err)
+		os.Exit(1)
+	}
+	if explicitFlags["scheduler-mode"] || *quotasFile == "" {
+		quotaPolicy.Mode = plugin.SchedulerMode(*schedulerMode)
+	}
+	if explicitFlags["autoscale-idle-ttl"] || *quotasFile == "" {
+		quotaPolicy.Autoscale.IdleScaleDownSec = int64(*autoscaleIdleTTL / time.Second)
+	}
+	if explicitFlags["consolidate-under-pct"] || *quotasFile == "" {
+		quotaPolicy.Autoscale.ConsolidateUnderPct = *consolidateUnderPct
+	}
+	if srv.Scheduler() != nil {
+		if err := srv.Scheduler().SetQuotaPolicy(quotaPolicy); err != nil {
+			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: set quota policy:", err)
+			os.Exit(1)
+		}
+	}
 	if *cdiOut != "" {
 		if err := srv.WriteCDISpec(*cdiOut); err != nil {
 			fmt.Fprintln(os.Stderr, "open-vgpu-k8s-plugin: write CDI:", err)
