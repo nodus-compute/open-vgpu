@@ -7,3 +7,5 @@ build/
 *.sqlite3*
 *.token
 outreach/
+rust/target/
+rust/Cargo.lock

@@ -1,0 +1,79 @@
+name: Publish open-vgpu Container Image
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "Dockerfile"
+      - "shim/**"
+      - "src/**"
+      - "tools/install.py"
+      - "pyproject.toml"
+      - "build_backend.py"
+      - ".github/workflows/publish-open-vgpu-image.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-open-vgpu-image-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  build-and-push:
+    runs-on: ${{ (vars.NODUS_CI_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.NODUS_CI_RUNNER) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Compute Docker image tags
+        id: meta
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/nodus-compute/open-vgpu"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          if [[ ! "${SHORT_SHA}" =~ ^[0-9a-f]{12}$ ]]; then
+            echo "Invalid GITHUB_SHA format" >&2
+            exit 1
+          fi
+          {
+            echo "tags<<EOF"
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              VERSION="${GITHUB_REF#refs/tags/v}"
+              if [[ ! "${VERSION}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+                echo "Invalid version tag format" >&2
+                exit 1
+              fi
+              echo "${IMAGE}:${VERSION}"
+              echo "${IMAGE}:latest"
+              echo "${IMAGE}:sha-${SHORT_SHA}"
+            elif [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+              echo "${IMAGE}:latest"
+              echo "${IMAGE}:edge"
+              echo "${IMAGE}:sha-${SHORT_SHA}"
+            else
+              echo "${IMAGE}:edge"
+              echo "${IMAGE}:sha-${SHORT_SHA}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

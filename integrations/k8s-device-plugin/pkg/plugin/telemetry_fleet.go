@@ -12,18 +12,22 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
 	// PluginVersion is the open-vgpu Kubernetes Device Plugin release version reported in fleet & telemetry payloads.
-	PluginVersion = "0.4.0"
+	PluginVersion = "0.5.0"
 
 	// FleetNodeSchema is the cross-swarm node snapshot JSON schema identifier.
 	FleetNodeSchema = "open_vgpu.fleet.node.v1"
@@ -43,8 +47,10 @@ const (
 	// DefaultTelemetryInterval is the default anonymous heartbeat cadence (every 6 hours).
 	DefaultTelemetryInterval = 6 * time.Hour
 
-	telemetryHTTPTimeout = 1500 * time.Millisecond
-	fleetSyncHTTPTimeout = 5 * time.Second
+	telemetryHTTPTimeout      = 1500 * time.Millisecond
+	fleetSyncHTTPTimeout      = 5 * time.Second
+	liveGPUStatsProbeTimeout  = 2 * time.Second
+	maxFleetSyncResponseBytes = 64 << 10
 )
 
 // FleetSliceSnapshot describes one scheduled fractional Pod slice on a physical GPU
@@ -82,15 +88,266 @@ type FleetGPUSnapshot struct {
 
 // FleetNodeSnapshot implements the cross-swarm open_vgpu.fleet.node.v1 JSON payload.
 type FleetNodeSnapshot struct {
-	Schema     string             `json:"schema"`
-	NodeID     string             `json:"node_id"`
-	Hostname   string             `json:"hostname"`
-	Surface    string             `json:"surface"`
-	Version    string             `json:"version"`
-	Tier       string             `json:"tier"`
-	ObservedAt int64              `json:"observed_at"`
-	Denials    uint64             `json:"denials"`
-	GPUs       []FleetGPUSnapshot `json:"gpus"`
+	Schema        string             `json:"schema"`
+	NodeID        string             `json:"node_id"`
+	Hostname      string             `json:"hostname"`
+	Surface       string             `json:"surface"`
+	Version       string             `json:"version"`
+	Tier          string             `json:"tier"`
+	Schedulable   string             `json:"schedulable,omitempty"`
+	Label         string             `json:"label,omitempty"`
+	DefaultPolicy string             `json:"default_policy,omitempty"`
+	ObservedAt    int64              `json:"observed_at"`
+	Denials       uint64             `json:"denials"`
+	GPUs          []FleetGPUSnapshot `json:"gpus"`
+}
+
+// LiveGPUStats holds real physical GPU utilization, VRAM, thermal, and power metrics sampled via nvidia-smi.
+type LiveGPUStats struct {
+	Index          int
+	UsedMB         uint64
+	UtilizationPct int
+	TemperatureC   int
+	PowerW         int
+	HasUsedMB      bool
+	HasUtilization bool
+	HasTemperature bool
+	HasPower       bool
+}
+
+// LiveGPUStatsProbe queries live physical GPU metrics keyed by physical GPU index.
+// Returning nil or omitting an index falls back cleanly to scheduler reservation defaults.
+type LiveGPUStatsProbe func(ctx context.Context) map[int]LiveGPUStats
+
+// FleetSyncState records the latest control-plane directives returned by POST /api/v1/fleet/sync.
+type FleetSyncState struct {
+	FleetID       string    `json:"fleet_id,omitempty"`
+	Schedulable   string    `json:"schedulable"`
+	Label         string    `json:"label,omitempty"`
+	DefaultPolicy string    `json:"default_policy,omitempty"`
+	NodesActive   int       `json:"nodes_active,omitempty"`
+	LastSyncedAt  time.Time `json:"last_synced_at,omitempty"`
+}
+
+type fleetSyncResponsePayload struct {
+	OK            bool    `json:"ok"`
+	FleetID       *string `json:"fleet_id"`
+	NodesActive   *int    `json:"nodes_active"`
+	Schedulable   *string `json:"schedulable"`
+	Label         *string `json:"label"`
+	DefaultPolicy *string `json:"default_policy"`
+}
+
+type serverFleetRuntime struct {
+	mu              sync.RWMutex
+	probeConfigured bool
+	statsProbe      LiveGPUStatsProbe
+	syncState       FleetSyncState
+}
+
+var (
+	serverFleetRegistryMu sync.RWMutex
+	serverFleetRegistry   = map[*Server]*serverFleetRuntime{}
+)
+
+func (s *Server) fleetRuntime() *serverFleetRuntime {
+	serverFleetRegistryMu.RLock()
+	rt, ok := serverFleetRegistry[s]
+	serverFleetRegistryMu.RUnlock()
+	if ok {
+		return rt
+	}
+	serverFleetRegistryMu.Lock()
+	defer serverFleetRegistryMu.Unlock()
+	if rt, ok = serverFleetRegistry[s]; ok {
+		return rt
+	}
+	rt = &serverFleetRuntime{
+		syncState: FleetSyncState{
+			Schedulable:   "active",
+			DefaultPolicy: string(PolicyBinpack),
+		},
+	}
+	serverFleetRegistry[s] = rt
+	return rt
+}
+
+// SetLiveGPUStatsProbe configures a custom live GPU stats probe on the server (or nil to disable probing).
+func (s *Server) SetLiveGPUStatsProbe(probe LiveGPUStatsProbe) {
+	rt := s.fleetRuntime()
+	rt.mu.Lock()
+	rt.probeConfigured = true
+	rt.statsProbe = probe
+	rt.mu.Unlock()
+}
+
+func (s *Server) liveGPUStatsProbe() LiveGPUStatsProbe {
+	rt := s.fleetRuntime()
+	rt.mu.RLock()
+	configured := rt.probeConfigured
+	probe := rt.statsProbe
+	rt.mu.RUnlock()
+	if configured {
+		return probe
+	}
+	return NvidiaSMIStatsProbe("nvidia-smi")
+}
+
+// FleetSyncState returns a thread-safe snapshot of the latest control-plane sync directives for this server.
+func (s *Server) FleetSyncState() FleetSyncState {
+	rt := s.fleetRuntime()
+	rt.mu.RLock()
+	defer rt.mu.RUnlock()
+	return rt.syncState
+}
+
+// FleetSchedulable reports the latest synced node scheduling state ("active", "cordoned", or "draining").
+func (s *Server) FleetSchedulable() string {
+	st := s.FleetSyncState()
+	if strings.TrimSpace(st.Schedulable) == "" {
+		return "active"
+	}
+	return st.Schedulable
+}
+
+// IsNodeSchedulable returns true when the control-plane scheduling state is "active".
+func (s *Server) IsNodeSchedulable() bool {
+	return s.FleetSchedulable() == "active"
+}
+
+func (s *Server) applyFleetSyncResponse(payload fleetSyncResponsePayload, syncedAt time.Time) {
+	rt := s.fleetRuntime()
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if payload.FleetID != nil {
+		if v := strings.TrimSpace(*payload.FleetID); v != "" {
+			rt.syncState.FleetID = v
+		}
+	}
+	if payload.NodesActive != nil && *payload.NodesActive >= 0 {
+		rt.syncState.NodesActive = *payload.NodesActive
+	}
+	if payload.Schedulable != nil {
+		if v := strings.ToLower(strings.TrimSpace(*payload.Schedulable)); v != "" {
+			rt.syncState.Schedulable = v
+		}
+	}
+	if payload.Label != nil {
+		rt.syncState.Label = strings.TrimSpace(*payload.Label)
+	}
+	if payload.DefaultPolicy != nil {
+		if v := strings.TrimSpace(*payload.DefaultPolicy); v != "" {
+			rt.syncState.DefaultPolicy = v
+		}
+	}
+	rt.syncState.LastSyncedAt = syncedAt
+}
+
+func parseOptionalSMIMetric(raw string) (float64, bool) {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return 0, false
+	}
+	switch strings.ToUpper(cleaned) {
+	case "N/A", "[N/A]", "NOT SUPPORTED", "[NOT SUPPORTED]", "[GPU IS LOST]":
+		return 0, false
+	}
+	val, err := strconv.ParseFloat(cleaned, 64)
+	if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val < 0 {
+		return 0, false
+	}
+	return val, true
+}
+
+func clampRoundedInt(val float64, low, high int) int {
+	n := int(math.Round(val))
+	if n < low {
+		return low
+	}
+	if n > high {
+		return high
+	}
+	return n
+}
+
+// ParseNvidiaSMIStats parses `nvidia-smi --query-gpu=index,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits` output.
+func ParseNvidiaSMIStats(out string) map[int]LiveGPUStats {
+	stats := map[int]LiveGPUStats{}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.Split(line, ",")
+		if len(parts) < 5 {
+			continue
+		}
+		idx, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+		if err != nil || idx < 0 {
+			continue
+		}
+		entry := LiveGPUStats{Index: idx}
+		if usedVal, ok := parseOptionalSMIMetric(parts[1]); ok {
+			entry.UsedMB = uint64(math.Round(usedVal))
+			entry.HasUsedMB = true
+		}
+		if utilVal, ok := parseOptionalSMIMetric(parts[2]); ok {
+			entry.UtilizationPct = clampRoundedInt(utilVal, 0, 100)
+			entry.HasUtilization = true
+		}
+		if tempVal, ok := parseOptionalSMIMetric(parts[3]); ok {
+			entry.TemperatureC = clampRoundedInt(tempVal, 0, 150)
+			entry.HasTemperature = true
+		}
+		if powerVal, ok := parseOptionalSMIMetric(parts[4]); ok {
+			entry.PowerW = clampRoundedInt(powerVal, 0, 5000)
+			entry.HasPower = true
+		}
+		if entry.HasUsedMB || entry.HasUtilization || entry.HasTemperature || entry.HasPower {
+			stats[idx] = entry
+		}
+	}
+	return stats
+}
+
+// NvidiaSMIStatsProbe returns a 2s-bounded LiveGPUStatsProbe backed by nvidia-smi.
+// When nvidia-smi is absent or fails, the probe returns nil so callers fall back cleanly.
+func NvidiaSMIStatsProbe(command string) LiveGPUStatsProbe {
+	bin := strings.TrimSpace(command)
+	if bin == "" {
+		bin = "nvidia-smi"
+	}
+	return func(ctx context.Context) map[int]LiveGPUStats {
+		resolved := bin
+		if strings.ContainsRune(bin, filepath.Separator) || strings.ContainsRune(bin, '/') {
+			if info, err := os.Stat(bin); err != nil || info.IsDir() {
+				return nil
+			}
+		} else {
+			found, err := exec.LookPath(bin)
+			if err != nil {
+				return nil
+			}
+			resolved = found
+		}
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, liveGPUStatsProbeTimeout)
+		defer cancel()
+
+		cmd := exec.CommandContext(
+			probeCtx,
+			resolved,
+			"--query-gpu=index,memory.used,utilization.gpu,temperature.gpu,power.draw",
+			"--format=csv,noheader,nounits",
+		)
+		cmd.WaitDelay = 500 * time.Millisecond
+		out, err := cmd.Output()
+		if err != nil {
+			return nil
+		}
+		return ParseNvidiaSMIStats(string(out))
+	}
 }
 
 // TelemetryPayload implements the opt-out anonymous open_vgpu.telemetry.v1 heartbeat JSON payload.
@@ -246,6 +503,15 @@ func (s *Server) BuildFleetNodeSnapshot(nodeName string) FleetNodeSnapshot {
 		}
 	}
 
+	var liveByIdx map[int]LiveGPUStats
+	if len(gpuSummaries) > 0 {
+		if probe := s.liveGPUStatsProbe(); probe != nil {
+			probeCtx, cancel := context.WithTimeout(context.Background(), liveGPUStatsProbeTimeout)
+			liveByIdx = probe(probeCtx)
+			cancel()
+		}
+	}
+
 	fleetGPUs := make([]FleetGPUSnapshot, 0, len(gpuSummaries))
 	for _, g := range gpuSummaries {
 		slices := slicesByGPU[g.Index]
@@ -256,6 +522,27 @@ func (s *Server) BuildFleetNodeSnapshot(nodeName string) FleetNodeSnapshot {
 		if computePct < 0 {
 			computePct = 0
 		}
+		usedMB := g.ReservedMB
+		utilPct := computePct
+		tempC := 0
+		powerW := 0
+		if live, ok := liveByIdx[g.Index]; ok {
+			if live.HasUsedMB {
+				usedMB = live.UsedMB
+				if g.TotalMemoryMB > 0 && usedMB > g.TotalMemoryMB {
+					usedMB = g.TotalMemoryMB
+				}
+			}
+			if live.HasUtilization {
+				utilPct = live.UtilizationPct
+			}
+			if live.HasTemperature {
+				tempC = live.TemperatureC
+			}
+			if live.HasPower {
+				powerW = live.PowerW
+			}
+		}
 		fleetGPUs = append(fleetGPUs, FleetGPUSnapshot{
 			Index:              g.Index,
 			UUID:               g.UUID,
@@ -263,28 +550,33 @@ func (s *Server) BuildFleetNodeSnapshot(nodeName string) FleetNodeSnapshot {
 			TotalMB:            g.TotalMemoryMB,
 			AllocatableMB:      g.AllocatableMB,
 			ReservedMB:         g.ReservedMB,
-			UsedMB:             g.ReservedMB,
+			UsedMB:             usedMB,
 			FreeMB:             g.FreeMB,
 			ComputeReservedPct: computePct,
-			UtilizationPct:     computePct,
-			TemperatureC:       0,
-			PowerW:             0,
+			UtilizationPct:     utilPct,
+			TemperatureC:       tempC,
+			PowerW:             powerW,
 			NUMANode:           g.NUMANode,
 			Healthy:            g.Healthy,
 			Slices:             slices,
 		})
 	}
 
+	syncState := s.FleetSyncState()
+
 	return FleetNodeSnapshot{
-		Schema:     FleetNodeSchema,
-		NodeID:     resolved,
-		Hostname:   resolved,
-		Surface:    "k8s_plugin",
-		Version:    PluginVersion,
-		Tier:       "oss",
-		ObservedAt: time.Now().Unix(),
-		Denials:    denials,
-		GPUs:       fleetGPUs,
+		Schema:        FleetNodeSchema,
+		NodeID:        resolved,
+		Hostname:      resolved,
+		Surface:       "k8s_plugin",
+		Version:       PluginVersion,
+		Tier:          "oss",
+		Schedulable:   syncState.Schedulable,
+		Label:         syncState.Label,
+		DefaultPolicy: syncState.DefaultPolicy,
+		ObservedAt:    time.Now().Unix(),
+		Denials:       denials,
+		GPUs:          fleetGPUs,
 	}
 }
 
@@ -410,10 +702,20 @@ func (s *Server) PushFleetSyncOnce(ctx context.Context, endpointURL, writeToken,
 	if err != nil {
 		return fmt.Errorf("post fleet sync: %w", err)
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxFleetSyncResponseBytes))
 	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("fleet sync endpoint returned HTTP %d", resp.StatusCode)
+	}
+	if readErr != nil {
+		return fmt.Errorf("read fleet sync response: %w", readErr)
+	}
+	if trimmedBody := bytes.TrimSpace(respBody); len(trimmedBody) > 0 {
+		var syncResp fleetSyncResponsePayload
+		if err := json.Unmarshal(trimmedBody, &syncResp); err != nil {
+			return fmt.Errorf("decode fleet sync response: %w", err)
+		}
+		s.applyFleetSyncResponse(syncResp, time.Now().UTC())
 	}
 	return nil
 }

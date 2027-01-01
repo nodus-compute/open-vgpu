@@ -53,7 +53,7 @@ impl Drop for TempTestDir {
 #[test]
 fn cli_version_matches_cargo_package_version() {
     let expected = format!("open-vgpu-rs {}\n", env!("CARGO_PKG_VERSION"));
-    assert_eq!(env!("CARGO_PKG_VERSION"), "0.4.0");
+    assert_eq!(env!("CARGO_PKG_VERSION"), "0.5.0");
 
     for flag in ["version", "--version"] {
         let (code, out, err) = run_cmd(&[flag], &[]);
@@ -65,8 +65,8 @@ fn cli_version_matches_cargo_package_version() {
     let (help_code, _, help_err) = run_cmd(&["metrics", "--help"], &[]);
     assert_eq!(help_code, 0);
     assert!(
-        help_err.contains("open-vgpu-rs 0.4.0"),
-        "usage banner did not report 0.4.0: {help_err}"
+        help_err.contains("open-vgpu-rs 0.5.0"),
+        "usage banner did not report 0.5.0: {help_err}"
     );
 }
 
