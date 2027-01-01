@@ -1400,12 +1400,9 @@ static int find_pid_slot(const struct shreg_mirror *reg, int target_pid) {
     return -1;
 }
 
-static int read_raw_offset8_u64(const char *shm_path, uint64_t *out) {
-    int fd = open(shm_path, O_RDONLY);
-    if (fd < 0) return -1;
+static int read_raw_offset8_u64(int fd, uint64_t *out) {
     uint64_t val = 0;
     ssize_t nr = pread(fd, &val, sizeof val, 8);
-    close(fd);
     if (nr != (ssize_t)sizeof val) return -1;
     *out = val;
     return 0;
@@ -1496,23 +1493,24 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
         return 1;
     }
 
-    struct stat st;
-    if (stat(shm_path, &st) != 0 || st.st_size != 17424) {
-        fprintf(stderr, "  expected shared.shm size 17424, got %lld\n", (long long)st.st_size);
-        close(rdy_pipe[0]);
-        close(go_pipe[1]);
-        return 1;
-    }
-
-    int shm_fd = open(shm_path, O_RDWR);
+    int shm_fd = open(shm_path, O_RDWR | O_NOFOLLOW);
     if (shm_fd < 0) {
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
     }
+    struct stat st;
+    if (fstat(shm_fd, &st) != 0 || st.st_size != 17424) {
+        fprintf(stderr, "  expected shared.shm size 17424, got %lld\n", (long long)st.st_size);
+        close(shm_fd);
+        close(rdy_pipe[0]);
+        close(go_pipe[1]);
+        return 1;
+    }
     struct shreg_mirror *reg = mmap(NULL, sizeof *reg, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
-    close(shm_fd);
     if (reg == MAP_FAILED || reg->magic != SHMAGIC) {
+        if (reg != MAP_FAILED) munmap(reg, sizeof *reg);
+        close(shm_fd);
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
@@ -1525,6 +1523,7 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
         fprintf(stderr, "  live slot0 mismatch: slot=%d pad=%d\n",
                 p0_slot, p0_slot >= 0 ? reg->s[p0_slot].pad : -1);
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
@@ -1536,6 +1535,7 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
     if (write(go_pipe[1], &go_ch, 1) != 1 ||
         read(rdy_pipe[0], &sig_ch, 1) != 1 || sig_ch != 'S') {
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
@@ -1544,12 +1544,14 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
     if (sat_pad != INT32_MAX) {
         fprintf(stderr, "  expected saturated pad INT32_MAX, got %d\n", sat_pad);
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
     }
     if (write(go_pipe[1], &go_ch, 1) != 1) {
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         close(rdy_pipe[0]);
         close(go_pipe[1]);
         return 1;
@@ -1562,11 +1564,13 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
         while (waitpid(pids[p], &status, 0) < 0) {
             if (errno != EINTR) {
                 munmap(reg, sizeof *reg);
+                close(shm_fd);
                 return 1;
             }
         }
         if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
             munmap(reg, sizeof *reg);
+            close(shm_fd);
             return 1;
         }
     }
@@ -1579,6 +1583,7 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
             fprintf(stderr, "  slot %d not cleaned by vgpu_stop (pid=%d pad=%d)\n",
                     i, reg->s[i].pid, reg->s[i].pad);
             munmap(reg, sizeof *reg);
+            close(shm_fd);
             return 1;
         }
     }
@@ -1586,12 +1591,13 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
     uint64_t expected_total = (uint64_t)(NPROC * NTHREADS * DENIALS_EACH + 2);
     uint64_t mmap_cnt = __atomic_load_n(&reg->limit, __ATOMIC_ACQUIRE);
     uint64_t raw_cnt = 0;
-    if (read_raw_offset8_u64(shm_path, &raw_cnt) != 0 ||
+    if (read_raw_offset8_u64(shm_fd, &raw_cnt) != 0 ||
         mmap_cnt != expected_total || raw_cnt != expected_total) {
         fprintf(stderr, "  offset-8 OOM counter mismatch after vgpu_stop: mmap=%llu raw=%llu expected=%llu\n",
                 (unsigned long long)mmap_cnt, (unsigned long long)raw_cnt,
                 (unsigned long long)expected_total);
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         return 1;
     }
 
@@ -1599,6 +1605,7 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
     pid_t dev_pid = fork();
     if (dev_pid < 0) {
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         return 1;
     }
     if (dev_pid == 0) {
@@ -1641,26 +1648,30 @@ static int run_oom_counter_and_vgpu_stop_suite(const char *tmpdir) {
     while (waitpid(dev_pid, &dev_st, 0) < 0) {
         if (errno != EINTR) {
             munmap(reg, sizeof *reg);
+            close(shm_fd);
             return 1;
         }
     }
     if (!WIFEXITED(dev_st) || WEXITSTATUS(dev_st) != 0) {
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         return 1;
     }
 
     expected_total += 3;
     mmap_cnt = __atomic_load_n(&reg->limit, __ATOMIC_ACQUIRE);
-    if (read_raw_offset8_u64(shm_path, &raw_cnt) != 0 ||
+    if (read_raw_offset8_u64(shm_fd, &raw_cnt) != 0 ||
         mmap_cnt != expected_total || raw_cnt != expected_total) {
         fprintf(stderr, "  per-device OOM counter mismatch: mmap=%llu raw=%llu expected=%llu\n",
                 (unsigned long long)mmap_cnt, (unsigned long long)raw_cnt,
                 (unsigned long long)expected_total);
         munmap(reg, sizeof *reg);
+        close(shm_fd);
         return 1;
     }
 
     munmap(reg, sizeof *reg);
+    close(shm_fd);
     unlink(shm_path);
     return 0;
 }

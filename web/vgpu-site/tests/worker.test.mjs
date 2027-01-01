@@ -3250,7 +3250,8 @@ test("47. GET /fleet auto-provisions Live default-fleet, persists across tabs, a
   assert.ok(yamlHardCap.includes('open-vgpu.ai/gpu: "1"'));
   assert.ok(yamlHardCap.includes('open-vgpu.ai/gpumem: "12288"'));
   assert.ok(yamlHardCap.includes('open-vgpu.ai/gpucores: "50"'));
-  assert.equal(yamlHardCap.includes("open-vgpu.io/"), false);
+  assert.equal(yamlHardCap.includes("gpumem"), true);
+  assert.equal(/open-vgpu\.[i]o\//.test(yamlHardCap), false);
   assert.equal(yamlHardCap.includes("scheduler-policy"), false);
 
   tab3.byIdMap.get("launcher-policy-select").value = "spread";
