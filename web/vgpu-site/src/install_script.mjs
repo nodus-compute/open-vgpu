@@ -6,16 +6,23 @@ export const INSTALL_SH = `#!/bin/sh
 # Usage:
 #   curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh
 # Fallback:
-#   curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/v0.4.0/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nodus-compute/open-vgpu/v0.5.0/install.sh | sh
 set -eu
 
 SITE_URL="\${OPEN_VGPU_SITE_URL:-https://vgpu.nodus-compute.ai}"
 REPO="\${OPEN_VGPU_REPO:-nodus-compute/open-vgpu}"
-REF="\${OPEN_VGPU_REF:-v0.4.0}"
+REF="\${OPEN_VGPU_REF:-v0.5.0}"
 PREFIX="\${OPEN_VGPU_PREFIX:-/opt/open-vgpu}"
 STATE_DIR="\${OPEN_VGPU_STATE_DIR:-/var/lib/open-vgpu}"
 BIN_DIR="\${OPEN_VGPU_BIN_DIR:-/usr/local/bin}"
-EXPECTED_SHA256="\${OPEN_VGPU_SHA256:-}"
+DEFAULT_V050_SHA256="ef65b1d3af2918a7b32a78c364c311bff42a3050f9e49a6310299400ed268d11"
+if [ -n "\${OPEN_VGPU_SHA256:-}" ]; then
+  EXPECTED_SHA256="\$OPEN_VGPU_SHA256"
+elif [ "\$REF" = "v0.5.0" ] && [ -z "\${OPEN_VGPU_TARBALL_URL:-}" ] && [ "\$REPO" = "nodus-compute/open-vgpu" ]; then
+  EXPECTED_SHA256="\$DEFAULT_V050_SHA256"
+else
+  EXPECTED_SHA256=""
+fi
 
 case "\$REF" in
   refs/*) REF_PATH="\$REF" ;;

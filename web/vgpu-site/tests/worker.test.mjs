@@ -1898,15 +1898,15 @@ test("37. Rate limiting returns 429 on register/ping floods, prunes >90d stale r
   await Promise.all(pending);
 });
 
-// 38. Hosted /install.sh Hardening: sys.argv Single-Quote Safety, Atomic libopenvgpu.so Install, v0.4.0 Ref, and OPEN_VGPU_SHA256
-test("38. GET /install.sh uses sys.argv wheel builder (no path injection), atomic mv -f for libopenvgpu.so, v0.4.0 ref, and OPEN_VGPU_SHA256 verification", async () => {
+// 38. Hosted /install.sh Hardening: sys.argv Single-Quote Safety, Atomic libopenvgpu.so Install, v0.5.0 Ref, and Pinned SHA-256
+test("38. GET /install.sh uses sys.argv wheel builder (no path injection), atomic mv -f for libopenvgpu.so, v0.5.0 ref, and pinned SHA-256 verification", async () => {
   const { env } = createTestEnv();
   const script = await (
     await callWorker(env, "/install.sh", { headers: { "User-Agent": "curl/8.7.1" } })
   ).text();
 
-  // 1. Default ref is v0.4.0 mapped to refs/tags/$REF
-  assert.match(script, /REF="\$\{OPEN_VGPU_REF:-v0\.4\.0\}"/);
+  // 1. Default ref is v0.5.0 mapped to refs/tags/$REF
+  assert.match(script, /REF="\$\{OPEN_VGPU_REF:-v0\.5\.0\}"/);
   assert.match(script, /v\*\) REF_PATH="refs\/tags\/\$REF"/);
 
   // 2. Python wheel build uses sys.argv[1] and sys.argv[2] with zero interpolated '$SRC_DIR' inside -c
@@ -1942,8 +1942,12 @@ PY
   assert.match(script, /chmod 0755 "\$SHIM_TMP"/);
   assert.match(script, /mv -f "\$SHIM_TMP" "\$PREFIX\/lib\/libopenvgpu\.so"/);
 
-  // 4. Optional OPEN_VGPU_SHA256 checksum verification executes cleanly and rejects mismatched archive digests
-  assert.match(script, /EXPECTED_SHA256="\$\{OPEN_VGPU_SHA256:-\}"/);
+  // 4. Pinned DEFAULT_V050_SHA256 + OPEN_VGPU_SHA256 checksum verification executes cleanly and rejects mismatched archive digests
+  assert.match(
+    script,
+    /DEFAULT_V050_SHA256="ef65b1d3af2918a7b32a78c364c311bff42a3050f9e49a6310299400ed268d11"/
+  );
+  assert.match(script, /OPEN_VGPU_SHA256/);
   const checksumTest = spawnSync(
     "/bin/sh",
     [
