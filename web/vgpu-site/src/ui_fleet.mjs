@@ -1480,7 +1480,7 @@ dialog.cmdk-modal {
               <button type="button" class="btn btn-xs btn-primary" id="copy-empty-install-btn">Copy</button>
             </div>
           </div>
-          <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link</pre>
+          <pre class="code-well" id="empty-install-snippet">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
         </section>
 
         <!-- 4 KPI Cards with 13-Bar Vertical Tick Utilization Meters -->
@@ -1630,7 +1630,12 @@ dialog.cmdk-modal {
                 <button type="button" class="btn btn-xs" id="copy-enroll-snippet-btn">Copy</button>
               </div>
 
-              <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --name prod-cluster</pre>
+              <pre class="code-well" id="enroll-code-well">curl -fsSL https://vgpu.nodus-compute.ai/install.sh | sh &amp;&amp; open-vgpu link --daemon --token ovgpu_wt_YOUR_FLEET_TOKEN</pre>
+
+              <label style="display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;color:var(--nd-text-secondary);cursor:pointer">
+                <input type="checkbox" id="enroll-allow-remote-exec">
+                <span>Allow remote slice launches (<code class="mono">--allow-remote-exec</code>)</span>
+              </label>
 
               <details class="nd-disclosure" style="margin-top:12px">
                 <summary>Nodus Fabric</summary>
@@ -1678,6 +1683,14 @@ dialog.cmdk-modal {
                   <div class="key-row">
                     <input type="password" class="input input-sm mono" id="operator-key-display" readonly>
                     <button type="button" class="btn btn-xs" id="copy-operator-key-btn">Copy</button>
+                  </div>
+                </div>
+                <div class="field-stack" style="margin-top:10px">
+                  <span>Node token</span>
+                  <div class="key-row">
+                    <input type="password" class="input input-sm mono" id="enroll-token-display" readonly>
+                    <button type="button" class="btn btn-xs" id="copy-enroll-token-btn">Copy</button>
+                    <button type="button" class="btn btn-xs" id="rotate-enroll-token-btn">Rotate</button>
                   </div>
                 </div>
               </div>
@@ -1735,7 +1748,7 @@ dialog.cmdk-modal {
           <div style="display:flex;justify-content:flex-end">
             <button type="button" class="btn btn-xs" id="copy-link-cmd-btn">Copy</button>
           </div>
-          <pre class="code-well" id="link-cli-snippet">pip install -U open-vgpu &amp;&amp; open-vgpu link --name prod-cluster</pre>
+          <pre class="code-well" id="link-cli-snippet">python3 -m venv ~/.open-vgpu &amp;&amp; ~/.open-vgpu/bin/pip install -U open-vgpu &amp;&amp; ~/.open-vgpu/bin/open-vgpu link --daemon</pre>
         </div>
       </details>
 
@@ -1841,7 +1854,10 @@ dialog.cmdk-modal {
 <script${nonceAttr}>
 (function () {
   var SEG_COLORS = ['#654a7d', '#211c29', '#8976ab', '#4c375e', '#b9a0cf', '#5e5468'];
+  var DEFAULT_HUB_ORIGIN = 'https://vgpu.nodus-compute.ai';
   var SESSION_KEY_NAME = 'ovgpu_fleet_view_key';
+  var ACTIVE_KEY_STORAGE_KEY = 'ovgpu_active_fleet_key_v2';
+  var EXPLICIT_SAMPLE_SESSION_KEY = 'ovgpu_explicit_sample';
   var WORKSPACES_STORAGE_KEY = 'ovgpu_saved_workspaces_v2';
 
   function byId(id) { return document.getElementById(id); }
@@ -2293,16 +2309,37 @@ dialog.cmdk-modal {
     };
   }
 
-  function readStoredKey() {
+  function isExplicitSampleMode() {
     try {
-      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
-        return (sessionStorage.getItem(SESSION_KEY_NAME) || '').trim();
+      if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
+        return sessionStorage.getItem(EXPLICIT_SAMPLE_SESSION_KEY) === '1';
       }
     } catch (e) {}
-    return '';
+    return false;
+  }
+
+  function setExplicitSampleMode(enabled) {
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+        if (enabled) {
+          sessionStorage.setItem(EXPLICIT_SAMPLE_SESSION_KEY, '1');
+        } else {
+          sessionStorage.removeItem(EXPLICIT_SAMPLE_SESSION_KEY);
+        }
+      }
+    } catch (e) {}
   }
 
   function writeStoredKey(val) {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        if (val) {
+          localStorage.setItem(ACTIVE_KEY_STORAGE_KEY, val);
+        } else {
+          localStorage.removeItem(ACTIVE_KEY_STORAGE_KEY);
+        }
+      }
+    } catch (e) {}
     try {
       if (typeof sessionStorage !== 'undefined' && sessionStorage) {
         if (val) {
@@ -2312,6 +2349,37 @@ dialog.cmdk-modal {
         }
       }
     } catch (e) {}
+  }
+
+  function readStoredKey() {
+    if (isExplicitSampleMode()) return '';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+        var fromLocal = (localStorage.getItem(ACTIVE_KEY_STORAGE_KEY) || '').trim();
+        if (fromLocal) {
+          writeStoredKey(fromLocal);
+          return fromLocal;
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
+        var fromSession = (sessionStorage.getItem(SESSION_KEY_NAME) || '').trim();
+        if (fromSession) {
+          writeStoredKey(fromSession);
+          return fromSession;
+        }
+      }
+    } catch (e) {}
+    var savedList = loadWorkspaces();
+    if (savedList.length > 0 && savedList[0] && savedList[0].auth_key) {
+      var fallbackKey = String(savedList[0].auth_key).trim();
+      if (fallbackKey) {
+        writeStoredKey(fallbackKey);
+        return fallbackKey;
+      }
+    }
+    return '';
   }
 
   function scrubLocationHash() {
@@ -2330,6 +2398,9 @@ dialog.cmdk-modal {
         writeStoredKey('');
         return { key: '', rejectedWriteToken: true };
       }
+      if (trimmed) {
+        setExplicitSampleMode(false);
+      }
       writeStoredKey(trimmed);
       return { key: trimmed, rejectedWriteToken: false };
     }
@@ -2344,9 +2415,14 @@ dialog.cmdk-modal {
           writeStoredKey('');
           return { key: '', rejectedWriteToken: true };
         }
+        setExplicitSampleMode(false);
         writeStoredKey(fromHash);
         return { key: fromHash, rejectedWriteToken: false };
       }
+    }
+
+    if (isExplicitSampleMode()) {
+      return { key: '', rejectedWriteToken: false, explicitSample: true };
     }
 
     var stored = readStoredKey();
@@ -2368,6 +2444,10 @@ dialog.cmdk-modal {
   var tickTimer = null;
   var lastFetchedMs = 0;
   var toastTimer = null;
+  var autoProvisionAttempted = false;
+  var manualActionSeq = 0;
+  var enrollMintInFlight = {};
+  var enrollMintFailed = {};
 
   function fmtGib(mb) {
     return (Number(mb || 0) / 1024).toFixed(1) + ' GiB';
@@ -2404,7 +2484,9 @@ dialog.cmdk-modal {
       'node.draining': 'Node draining',
       'node.active': 'Node active',
       'node.removed': 'Node removed',
+      'token.created': 'Node token minted',
       'fleet.created': 'Fleet created',
+      'fleet.settings_updated': 'Settings saved',
       'fleet.updated': 'Settings saved'
     };
     return map[kind] || String(kind || 'Event').replace(/[._]/g, ' ');
@@ -2518,7 +2600,7 @@ dialog.cmdk-modal {
       sel.appendChild(customOpt);
     }
 
-    var sampleOpt = el('option', '', 'Sample Fleet');
+    var sampleOpt = el('option', '', 'Sample Preview');
     sampleOpt.value = '__sample__';
     if (!fleetKey) sampleOpt.selected = true;
     sel.appendChild(sampleOpt);
@@ -2530,32 +2612,31 @@ dialog.cmdk-modal {
 
   function buildEnrollCommand(kind) {
     var ws = findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id);
-    var wt = ws && ws.enroll_token ? ws.enroll_token : '';
-    var fleetName = (fleetData && !fleetData.is_demo && fleetData.name) ? fleetData.name : 'prod-gpu-fleet';
-    var safeName = fleetName.replace(/[^A-Za-z0-9._-]/g, '-');
-    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : 'https://vgpu.nodus-compute.ai';
+    var wt = (ws && ws.enroll_token) ? ws.enroll_token : 'ovgpu_wt_YOUR_FLEET_TOKEN';
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : DEFAULT_HUB_ORIGIN;
+    var isCustomOrigin = origin !== DEFAULT_HUB_ORIGIN;
+    var remoteBox = byId('enroll-allow-remote-exec');
+    var remoteFlag = (remoteBox && remoteBox.checked) ? ' --allow-remote-exec' : '';
+    var envPrefix = isCustomOrigin ? ('OPEN_VGPU_HUB_URL=' + origin + ' ') : '';
 
     if (kind === 'cli') {
-      return wt
-        ? 'pip install -U open-vgpu && open-vgpu link --token ' + wt
-        : 'pip install -U open-vgpu && open-vgpu link --name ' + safeName;
+      return 'python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ' +
+        envPrefix + '~/.open-vgpu/bin/open-vgpu link --daemon' + remoteFlag + ' --token ' + wt;
     }
     if (kind === 'docker') {
-      return wt
-        ? 'docker run --rm --gpus all -e OPEN_VGPU_HUB_URL=' + origin + ' ghcr.io/nodus-compute/open-vgpu:latest open-vgpu link --token ' + wt
-        : 'docker run --rm --gpus all ghcr.io/nodus-compute/open-vgpu:latest open-vgpu link --name ' + safeName;
+      var dockerHubEnv = isCustomOrigin ? (' -e OPEN_VGPU_HUB_URL=' + origin) : '';
+      return 'docker run -d --restart unless-stopped --name open-vgpu-agent --gpus all --uts=host -v /var/lib/open-vgpu:/var/lib/open-vgpu -e OPEN_VGPU_STATE_DIR=/var/lib/open-vgpu' +
+        dockerHubEnv + ' ghcr.io/nodus-compute/open-vgpu:latest link --watch' + remoteFlag + ' --token ' + wt;
     }
     if (kind === 'k8s') {
-      return [
-        'helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu \\\\',
-        '  --namespace kube-system \\\\',
-        '  --set fleetLink.enabled=true \\\\',
-        '  --set fleetLink.writeToken=' + (wt || 'ovgpu_wt_YOUR_FLEET_TOKEN')
-      ].join('\\n');
+      var helmCmd = 'helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --namespace kube-system --set webhook.enabled=true --set fleet.writeToken=' + wt;
+      if (isCustomOrigin) {
+        helmCmd += ' --set fleet.hubUrl=' + origin;
+      }
+      return helmCmd;
     }
-    return wt
-      ? 'curl -fsSL ' + origin + '/install.sh | sh && open-vgpu link --token ' + wt
-      : 'curl -fsSL ' + origin + '/install.sh | sh && open-vgpu link --name ' + safeName;
+    return 'curl -fsSL ' + origin + '/install.sh | sh && ' +
+      envPrefix + 'open-vgpu link --daemon' + remoteFlag + ' --token ' + wt;
   }
 
   function renderEnrollmentPanel() {
@@ -2570,12 +2651,24 @@ dialog.cmdk-modal {
     byId('empty-install-snippet').textContent = buildEnrollCommand('linux');
 
     var ws = findActiveWorkspace(fleetKey, fleetData && fleetData.fleet_id);
-    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : 'https://vgpu.nodus-compute.ai';
+    if (byId('link-cli-snippet')) {
+      byId('link-cli-snippet').textContent = (ws && ws.enroll_token && !(fleetData && fleetData.is_demo))
+        ? buildEnrollCommand('cli')
+        : 'python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ~/.open-vgpu/bin/open-vgpu link --daemon';
+    }
+    var origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : DEFAULT_HUB_ORIGIN;
     var vk = (ws && ws.view_key) ? ws.view_key : (fleetKey.indexOf('ovgpu_vk_') === 0 ? fleetKey : '');
     var op = (ws && ws.operator_key) ? ws.operator_key : (fleetKey.indexOf('ovgpu_op_') === 0 ? fleetKey : '');
+    var wt = (ws && ws.enroll_token) ? ws.enroll_token : '';
 
     byId('share-view-url-input').value = vk ? (origin + '/fleet#key=' + vk) : 'Create a live fleet for share link';
     byId('operator-key-display').value = op || (fleetData.is_demo ? 'ovgpu_op_sample_preview_mode' : '');
+    if (byId('enroll-token-display')) {
+      byId('enroll-token-display').value = wt || (fleetData.is_demo ? 'ovgpu_wt_sample_preview_mode' : '');
+    }
+    if (byId('rotate-enroll-token-btn')) {
+      byId('rotate-enroll-token-btn').disabled = !isOperatorCapable() || Boolean(fleetData && fleetData.is_demo);
+    }
     byId('settings-fleet-name').value = (fleetData && fleetData.name) ? fleetData.name : '';
     byId('settings-default-policy').value = (fleetData && fleetData.default_policy) ? fleetData.default_policy : 'binpack';
     byId('save-settings-btn').disabled = !isOperatorCapable();
@@ -2593,17 +2686,67 @@ dialog.cmdk-modal {
     });
   }
 
-  function createLiveFleet(requestedName) {
+  function mintEnrollToken(isManualRotate) {
+    if (!fleetKey || !fleetData || fleetData.is_demo || !isOperatorCapable()) return;
+    var fid = fleetData.fleet_id || '';
+    if (!isManualRotate && (enrollMintInFlight[fid] || enrollMintFailed[fid])) return;
+    enrollMintInFlight[fid] = true;
+    apiFetch('/api/v1/fleet/enroll-token', 'POST', {
+      label: isManualRotate ? 'console-rotated' : 'console-auto'
+    }).then(function (res) {
+      return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+    }).then(function (out) {
+      enrollMintInFlight[fid] = false;
+      if (!out.ok || !out.body || !out.body.ok || !out.body.write_token) {
+        enrollMintFailed[fid] = true;
+        if (isManualRotate) {
+          showToast((out.body && out.body.error) || 'Could not mint node token', 'error');
+        }
+        renderEnrollmentPanel();
+        return;
+      }
+      delete enrollMintFailed[fid];
+      upsertWorkspace({
+        fleet_id: fleetData.fleet_id,
+        name: fleetData.name,
+        auth_key: fleetKey,
+        role: fleetData.role || 'operator',
+        enroll_token: out.body.write_token
+      });
+      renderEnrollmentPanel();
+      if (isManualRotate) {
+        showToast('Minted new node enrollment token.', 'ok');
+      }
+    }).catch(function () {
+      enrollMintInFlight[fid] = false;
+      enrollMintFailed[fid] = true;
+      if (isManualRotate) {
+        showToast('Network error minting node token', 'error');
+      }
+      renderEnrollmentPanel();
+    });
+  }
+
+  function createLiveFleet(requestedName, opts) {
+    var silentFallback = Boolean(opts && opts.silentFallback);
+    var expectedSeq = opts && opts.expectedSeq;
+    if (!silentFallback) {
+      manualActionSeq += 1;
+      setExplicitSampleMode(false);
+    }
     var cleanName = String(requestedName || '').trim() || 'Production GPU Fleet';
     fetch('/api/v1/fleet/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ name: cleanName })
     }).then(function (res) {
-      return res.json().then(function (body) { return { status: res.status, body: body }; });
+      return res.json().then(function (body) { return { ok: res.ok, status: res.status, body: body }; });
     }).then(function (out) {
-      if (!out.body || !out.body.ok) {
-        showToast((out.body && out.body.error) || 'Could not create fleet', 'error');
+      if (expectedSeq !== undefined && manualActionSeq !== expectedSeq) return;
+      if (!out.ok || !out.body || !out.body.ok) {
+        if (!silentFallback) {
+          showToast((out.body && out.body.error) || 'Could not create fleet', 'error');
+        }
         return;
       }
       var reg = out.body;
@@ -2617,12 +2760,22 @@ dialog.cmdk-modal {
         enroll_token: reg.write_token || '',
         role: reg.operator_key ? 'operator' : 'view'
       });
-      closeModal(byId('connect-modal'));
-      showToast('Created live fleet "' + reg.name + '". Copy the enrollment command or send a verification heartbeat.', 'ok');
+      if (!silentFallback) {
+        closeModal(byId('connect-modal'));
+        showToast('Created live fleet "' + reg.name + '". Copy the enrollment command or send a verification heartbeat.', 'ok');
+      }
       startOrResetMode(activeAuthKey);
     }).catch(function () {
-      showToast('Network error while creating fleet', 'error');
+      if (!silentFallback) {
+        showToast('Network error while creating fleet', 'error');
+      }
     });
+  }
+
+  function autoProvisionIfNeeded() {
+    if (autoProvisionAttempted || fleetKey || isExplicitSampleMode()) return;
+    autoProvisionAttempted = true;
+    createLiveFleet('default-fleet', { silentFallback: true, expectedSeq: manualActionSeq });
   }
 
   function seedVerificationNode() {
@@ -2737,7 +2890,7 @@ dialog.cmdk-modal {
         for (var g = 0; g < gpus.length; g++) {
           if (gpuIndex !== undefined && Number(gpus[g].index) !== Number(gpuIndex)) continue;
           gpus[g].slices = (gpus[g].slices || []).filter(function (s) {
-            return (s.slice_id || s.id) !== sliceId;
+            return (s.slice_id || s.id || s.name) !== sliceId;
           });
         }
       }
@@ -2756,14 +2909,18 @@ dialog.cmdk-modal {
       return;
     }
 
-    apiFetch('/api/v1/fleet/workloads/' + encodeURIComponent(sliceId), 'DELETE')
+    var delPath = '/api/v1/fleet/workloads/' + encodeURIComponent(sliceId);
+    if (nodeId) {
+      delPath += '?node_id=' + encodeURIComponent(nodeId);
+    }
+    apiFetch(delPath, 'DELETE')
       .then(function (r) { return r.json(); })
       .then(function (body) {
         if (!body || !body.ok) {
           showToast((body && body.error) || 'Could not release workload', 'error');
           return;
         }
-        showToast('Released scheduled workload ' + sliceId + '.', 'ok');
+        showToast('Released slice ' + sliceId + '.', 'ok');
         fetchLiveFleet();
       }).catch(function () {
         showToast('Network error releasing workload', 'error');
@@ -2776,7 +2933,28 @@ dialog.cmdk-modal {
     clearChildren(sel);
 
     var nodes = (fleetData && fleetData.nodes) || [];
-    var count = 0;
+    var maxFleetAllocMb = 0;
+    var maxFleetFreeMb = 0;
+    for (var p = 0; p < nodes.length; p++) {
+      var pGpus = nodes[p].gpus || [];
+      for (var pg = 0; pg < pGpus.length; pg++) {
+        var pgAlloc = Number(pGpus[pg].allocatable_mb || pGpus[pg].total_mb || 0);
+        var pgFree = Number(pGpus[pg].free_mb || 0);
+        if (pgAlloc > maxFleetAllocMb) maxFleetAllocMb = pgAlloc;
+        if ((!nodes[p].schedulable || nodes[p].schedulable === 'active') && nodes[p].online !== false && pgFree > maxFleetFreeMb) {
+          maxFleetFreeMb = pgFree;
+        }
+      }
+    }
+
+    var queueOpt = el('option', '', 'Next available GPU');
+    queueOpt.value = '::0';
+    queueOpt.setAttribute('data-max-mb', String(maxFleetAllocMb || 81920));
+    queueOpt.setAttribute('data-free-mb', String(maxFleetFreeMb || maxFleetAllocMb || 81920));
+    if (!preselectKey) queueOpt.selected = true;
+    sel.appendChild(queueOpt);
+
+    var matchedPreselect = false;
     for (var n = 0; n < nodes.length; n++) {
       var nd = nodes[n];
       var gpus = nd.gpus || [];
@@ -2789,19 +2967,14 @@ dialog.cmdk-modal {
         opt.value = key;
         opt.setAttribute('data-max-mb', String(gpu.allocatable_mb || gpu.total_mb || 81920));
         opt.setAttribute('data-free-mb', String(gpu.free_mb || 24576));
-        if (preselectKey && preselectKey === key) opt.selected = true;
+        if (preselectKey && preselectKey === key) {
+          opt.selected = true;
+          matchedPreselect = true;
+        }
         sel.appendChild(opt);
-        count += 1;
       }
     }
-
-    if (count === 0) {
-      var queueOpt = el('option', '', 'Next available GPU');
-      queueOpt.value = '::0';
-      queueOpt.setAttribute('data-max-mb', '81920');
-      queueOpt.setAttribute('data-free-mb', '81920');
-      sel.appendChild(queueOpt);
-    }
+    sel.value = matchedPreselect ? preselectKey : '::0';
 
     syncLauncherSliderBounds();
     updateLauncherCode();
@@ -2840,13 +3013,17 @@ dialog.cmdk-modal {
     byId('launcher-cli-code').textContent =
       'open-vgpu run -g ' + gpuIdx + ' -m ' + memFlag + ' --sm ' + smPct + '% -- ' + cmd;
 
-    byId('launcher-k8s-code').textContent = [
+    var k8sLines = [
       'apiVersion: v1',
       'kind: Pod',
       'metadata:',
-      '  name: ' + name.toLowerCase(),
-      '  annotations:',
-      '    open-vgpu.io/policy: "' + policy + '"',
+      '  name: ' + name.toLowerCase()
+    ];
+    if (policy === 'binpack' || policy === 'spread') {
+      k8sLines.push('  annotations:');
+      k8sLines.push('    open-vgpu.ai/scheduler-policy: "' + policy + '"');
+    }
+    k8sLines.push(
       'spec:',
       '  containers:',
       '    - name: workload',
@@ -2854,10 +3031,11 @@ dialog.cmdk-modal {
       '      command: ["sh", "-lc", ' + JSON.stringify(cmd) + ']',
       '      resources:',
       '        limits:',
-      '          open-vgpu.io/vgpu: "1"',
-      '          open-vgpu.io/vgpu-memory: "' + memMb + '"',
-      '          open-vgpu.io/vgpu-cores: "' + smPct + '"'
-    ].join('\\n');
+      '          open-vgpu.ai/gpu: "1"',
+      '          open-vgpu.ai/gpumem: "' + memMb + '"',
+      '          open-vgpu.ai/gpucores: "' + smPct + '"'
+    );
+    byId('launcher-k8s-code').textContent = k8sLines.join('\\n');
 
     var submitBtn = byId('submit-slice-btn');
     if (submitBtn) {
@@ -3164,7 +3342,8 @@ dialog.cmdk-modal {
               sTdSm.setAttribute('data-label', 'SM');
               sTr.appendChild(sTdSm);
 
-              var sTdState = el('td', 'cell-muted', sl.state === 'scheduled' ? 'Scheduled' : 'Running');
+              var sStateLabel = sl.state === 'scheduled' ? 'Scheduled' : (sl.state === 'stopping' ? 'Stopping' : 'Running');
+              var sTdState = el('td', 'cell-muted', sStateLabel);
               sTdState.setAttribute('data-label', 'Status');
               sTr.appendChild(sTdState);
 
@@ -3180,12 +3359,13 @@ dialog.cmdk-modal {
               });
               sActRow.appendChild(copySliceBtn);
 
-              if (isOperatorCapable() && (isDemo || sl.source === 'console' || sl.state === 'scheduled')) {
+              if (isOperatorCapable()) {
                 var relBtn = el('button', 'btn btn-xs text-danger', 'Release');
                 relBtn.type = 'button';
+                relBtn.disabled = sl.state === 'stopping';
                 relBtn.addEventListener('click', function (ev) {
                   ev.stopPropagation();
-                  releaseWorkload(sl.workload_id || sl.slice_id || sl.id, nd.node_id, gpu.index);
+                  releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index);
                 });
                 sActRow.appendChild(relBtn);
               }
@@ -3273,7 +3453,9 @@ dialog.cmdk-modal {
 
       var tdPol = el('td');
       tdPol.setAttribute('data-label', 'Status');
-      var stChip = el('span', sl.state === 'scheduled' ? 'chip chip-warn' : 'chip chip-ok', sl.state === 'scheduled' ? 'Scheduled' : 'Running');
+      var isWarnSlice = sl.state === 'scheduled' || sl.state === 'stopping';
+      var stText = sl.state === 'scheduled' ? 'Scheduled' : (sl.state === 'stopping' ? 'Stopping' : 'Running');
+      var stChip = el('span', isWarnSlice ? 'chip chip-warn' : 'chip chip-ok', stText);
       tdPol.appendChild(stChip);
       tr.appendChild(tdPol);
 
@@ -3287,12 +3469,13 @@ dialog.cmdk-modal {
       });
       tdSAct.appendChild(copyCmdBtn);
 
-      if (isOperatorCapable() && (isDemo || sl.source === 'console' || sl.state === 'scheduled')) {
+      if (isOperatorCapable()) {
         var stopBtn = el('button', 'btn btn-xs text-danger', 'Release');
         stopBtn.type = 'button';
+        stopBtn.disabled = sl.state === 'stopping';
         stopBtn.style.marginLeft = '6px';
         stopBtn.addEventListener('click', function () {
-          releaseWorkload(sl.workload_id || sl.slice_id || sl.id, nd.node_id, gpu.index);
+          releaseWorkload(sl.slice_id || sl.workload_id || sl.id || sl.name, nd.node_id, gpu.index);
         });
         tdSAct.appendChild(stopBtn);
       }
@@ -3456,6 +3639,10 @@ dialog.cmdk-modal {
         auth_key: fleetKey,
         role: fleetData.role
       });
+      var wsAfter = findActiveWorkspace(fleetKey, fleetData.fleet_id);
+      if (isOperatorCapable() && (!wsAfter || !wsAfter.enroll_token)) {
+        mintEnrollToken(false);
+      }
       updateFreshnessLabel();
       renderFleet();
     }).catch(function () {
@@ -3494,6 +3681,9 @@ dialog.cmdk-modal {
       fleetData = makeDemoState();
       updateFreshnessLabel();
       renderFleet();
+      if (explicitKey === undefined && !resolved.explicitSample) {
+        autoProvisionIfNeeded();
+      }
     }
   }
 
@@ -3595,13 +3785,16 @@ dialog.cmdk-modal {
       openModal(byId('connect-modal'));
       return;
     }
+    manualActionSeq += 1;
     if (val === '__sample__') {
+      setExplicitSampleMode(true);
       writeStoredKey('');
       fleetKey = '';
       scrubLocationHash();
       startOrResetMode('');
       return;
     }
+    setExplicitSampleMode(false);
     startOrResetMode(val);
   });
 
@@ -3645,6 +3838,24 @@ dialog.cmdk-modal {
   byId('copy-operator-key-btn').addEventListener('click', function () {
     copyWithFeedback(byId('operator-key-display').value, this, 'Copy');
   });
+
+  if (byId('copy-enroll-token-btn')) {
+    byId('copy-enroll-token-btn').addEventListener('click', function () {
+      copyWithFeedback(byId('enroll-token-display').value, this, 'Copy');
+    });
+  }
+
+  if (byId('rotate-enroll-token-btn')) {
+    byId('rotate-enroll-token-btn').addEventListener('click', function () {
+      mintEnrollToken(true);
+    });
+  }
+
+  if (byId('enroll-allow-remote-exec')) {
+    byId('enroll-allow-remote-exec').addEventListener('change', function () {
+      renderEnrollmentPanel();
+    });
+  }
 
   byId('fleet-settings-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -3698,6 +3909,8 @@ dialog.cmdk-modal {
   });
 
   byId('disconnect-key-btn').addEventListener('click', function () {
+    manualActionSeq += 1;
+    setExplicitSampleMode(true);
     writeStoredKey('');
     fleetKey = '';
     closeModal(byId('connect-modal'));
@@ -3706,6 +3919,8 @@ dialog.cmdk-modal {
   });
 
   byId('fallback-demo-btn').addEventListener('click', function () {
+    manualActionSeq += 1;
+    setExplicitSampleMode(true);
     writeStoredKey('');
     fleetKey = '';
     scrubLocationHash();
@@ -3736,6 +3951,8 @@ dialog.cmdk-modal {
       val = decodeURIComponent(val).trim();
     } catch (e) {}
     byId('fleet-key-input').value = '';
+    manualActionSeq += 1;
+    setExplicitSampleMode(false);
     closeModal(byId('connect-modal'));
     scrubLocationHash();
     startOrResetMode(val);
@@ -3789,6 +4006,25 @@ dialog.cmdk-modal {
 
     if (fleetData && fleetData.is_demo) {
       var nodes = fleetData.nodes || [];
+      if (!nodeId) {
+        var bestDemo = null;
+        for (var dn = 0; dn < nodes.length; dn++) {
+          if (nodes[dn].schedulable && nodes[dn].schedulable !== 'active') continue;
+          if (nodes[dn].online === false) continue;
+          var dGpus = nodes[dn].gpus || [];
+          for (var dg = 0; dg < dGpus.length; dg++) {
+            var dFree = Number(dGpus[dg].free_mb || 0);
+            if (dFree < memMb) continue;
+            if (!bestDemo || (policy === 'spread' ? dFree > bestDemo.free : dFree < bestDemo.free)) {
+              bestDemo = { node_id: nodes[dn].node_id, gpu_index: Number(dGpus[dg].index || 0), free: dFree };
+            }
+          }
+        }
+        if (bestDemo) {
+          nodeId = bestDemo.node_id;
+          gpuIdx = bestDemo.gpu_index;
+        }
+      }
       for (var n = 0; n < nodes.length; n++) {
         if (nodes[n].node_id === nodeId) {
           var gpus = nodes[n].gpus || [];
@@ -3846,7 +4082,9 @@ dialog.cmdk-modal {
         showToast((body && body.error) || 'Unable to schedule slice', 'error');
         return;
       }
-      if (nodeId) expandedGpus[nodeId + '::' + gpuIdx] = true;
+      var placedNode = (body.workload && body.workload.node_id) || nodeId;
+      var placedGpu = (body.workload && body.workload.gpu_index !== undefined) ? body.workload.gpu_index : gpuIdx;
+      if (placedNode) expandedGpus[placedNode + '::' + placedGpu] = true;
       closeModal(byId('launcher-modal'));
       showToast('Scheduled "' + name + '" (' + fmtGib(memMb) + ' · ' + smPct + '% SM).', 'ok');
       fetchLiveFleet();

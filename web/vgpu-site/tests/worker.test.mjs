@@ -2509,6 +2509,776 @@ test("43. GET /fleet client script executes 1-click Create Live Fleet, verificat
   assert.ok(byIdMap.get("cmdk-list").children.length >= 1);
 });
 
+// 44. Zero-Plaintext Node Enrollment Token Minting & Auth Boundaries
+test("44. POST /api/v1/fleet/enroll-token mints zero-plaintext ovgpu_wt_ token, caps at 32, and authenticates sync", async () => {
+  const { env, db } = createTestEnv();
+
+  const regRes = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Enroll Token Fleet" }),
+  });
+  assert.equal(regRes.status, 201);
+  const reg = await regRes.json();
+
+  // Read-only view_key cannot mint enroll tokens
+  const vkMint = await callWorker(env, "/api/v1/fleet/enroll-token", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.view_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ label: "blocked" }),
+  });
+  assert.equal(vkMint.status, 403);
+
+  // Browser Origin cannot use raw write_token to mint enroll tokens
+  const browserWtMint = await callWorker(env, "/api/v1/fleet/enroll-token", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ label: "blocked-browser-wt" }),
+  });
+  assert.equal(browserWtMint.status, 403);
+
+  // Operator key from browser mints a fresh zero-plaintext ovgpu_wt_ token
+  const mintRes = await callWorker(env, "/api/v1/fleet/enroll-token", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ label: "browser-tab-2" }),
+  });
+  assert.equal(mintRes.status, 201);
+  const minted = await mintRes.json();
+  assert.equal(minted.ok, true);
+  assert.equal(minted.fleet_id, reg.fleet_id);
+  assert.match(minted.write_token, /^ovgpu_wt_[0-9a-f]{48}$/);
+  assert.notEqual(minted.write_token, reg.write_token);
+
+  // Verify SQLite stores ONLY SHA-256 hash and zero plaintext tokens anywhere
+  const enrollRows = db.prepare("SELECT token_sha256, fleet_id, label FROM fleet_enroll_tokens").all();
+  assert.equal(enrollRows.length, 1);
+  assert.equal(enrollRows[0].fleet_id, reg.fleet_id);
+  assert.equal(enrollRows[0].label, "browser-tab-2");
+  assert.match(String(enrollRows[0].token_sha256), /^[0-9a-f]{64}$/);
+  assert.equal(String(enrollRows[0].token_sha256).includes("ovgpu_wt_"), false);
+  const dumpJson = JSON.stringify({
+    fleets: db.prepare("SELECT * FROM fleets").all(),
+    tokens: enrollRows,
+  });
+  assert.equal(dumpJson.includes(minted.write_token), false);
+  assert.equal(dumpJson.includes(reg.write_token), false);
+
+  // Minted token authenticates POST /api/v1/fleet/view-key (CLI bootstrap) without overwriting fleet view_key_sha256
+  const vkBootstrap = await callWorker(env, "/api/v1/fleet/view-key", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${minted.write_token}` },
+  });
+  assert.equal(vkBootstrap.status, 200);
+  const vkBody = await vkBootstrap.json();
+  assert.equal(vkBody.ok, true);
+  assert.equal(vkBody.fleet_id, reg.fleet_id);
+  assert.equal(vkBody.dashboard_url, `${ORIGIN}/fleet`);
+
+  // Original read-only view_key still works after enroll-token view-key call
+  const checkVkState = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Origin: ORIGIN, Authorization: `Bearer ${reg.view_key}` },
+  });
+  assert.equal(checkVkState.status, 200);
+
+  // Minted token authenticates POST /api/v1/fleet/sync from a GPU host
+  const syncRes = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${minted.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "minted-node-01",
+      hostname: "minted-node-01.prod",
+      gpus: [{ index: 0, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, slices: [] }],
+    }),
+  });
+  assert.equal(syncRes.status, 200);
+  const syncBody = await syncRes.json();
+  assert.equal(syncBody.ok, true);
+  assert.equal(syncBody.nodes_active, 1);
+
+  // Minted token also works for non-Origin CLI GET /api/v1/fleet/state and logs token.created audit event
+  const cliStateRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Authorization: `Bearer ${minted.write_token}` },
+  });
+  assert.equal(cliStateRes.status, 200);
+  const cliState = await cliStateRes.json();
+  assert.equal(cliState.nodes.length, 1);
+  assert.equal(cliState.nodes[0].node_id, "minted-node-01");
+  assert.ok(cliState.events.some((e) => e.kind === "token.created" && e.detail.includes("Node token minted")));
+
+  // Cap at 32 tokens per fleet by pruning oldest
+  for (let i = 0; i < 35; i++) {
+    const r = await callWorker(env, "/api/v1/fleet/enroll-token", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${reg.write_token}` },
+    });
+    assert.equal(r.status, 201);
+  }
+  const cappedCount = db
+    .prepare("SELECT COUNT(*) AS cnt FROM fleet_enroll_tokens WHERE fleet_id = ?")
+    .all(reg.fleet_id)[0].cnt;
+  assert.equal(Number(cappedCount), 32);
+
+  // Stale >90d fleet pruning deletes fleet_enroll_tokens rows cleanly
+  const staleSec = Math.floor(Date.now() / 1000) - 95 * 86400;
+  db.prepare("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?").run(staleSec, reg.fleet_id);
+  const reg2 = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Trigger Prune Fleet" }),
+  });
+  assert.equal(reg2.status, 201);
+  const prunedTokens = db
+    .prepare("SELECT COUNT(*) AS cnt FROM fleet_enroll_tokens WHERE fleet_id = ?")
+    .all(reg.fleet_id)[0].cnt;
+  assert.equal(Number(prunedTokens), 0);
+});
+
+// 45. Smart Placement for Unassigned Slices & Atomic Single-Node Claiming
+test("45. Unassigned slices place via binpack vs spread skipping cordoned/offline nodes and claim atomically on sync", async () => {
+  const { env, db } = createTestEnv();
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  const regRes = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Placement Fleet" }),
+  });
+  const reg = await regRes.json();
+
+  // Enroll 4 nodes:
+  // - node-a: active, GPU 0 has 20 GiB free (60 GiB reserved of 80 GiB)
+  // - node-b: active, GPU 0 has 64 GiB free (16 GiB reserved of 80 GiB), GPU 1 unhealthy
+  // - node-cordoned: cordoned, GPU 0 has 80 GiB free (and 18 GiB free for tight fit)
+  // - node-offline: stale (>180s), GPU 0 has 80 GiB free
+  for (const spec of [
+    {
+      node_id: "node-a",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          reserved_mb: 61440,
+          slices: [{ slice_id: "slc_a0", name: "existing-a", mem_limit_mb: 61440 }],
+        },
+      ],
+    },
+    {
+      node_id: "node-b",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          reserved_mb: 16384,
+          slices: [{ slice_id: "slc_b0", name: "existing-b", mem_limit_mb: 16384 }],
+        },
+        {
+          index: 1,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          reserved_mb: 0,
+          healthy: false,
+          slices: [],
+        },
+      ],
+    },
+    {
+      node_id: "node-cordoned",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          reserved_mb: 63488,
+          slices: [{ slice_id: "slc_c0", name: "existing-c", mem_limit_mb: 63488 }],
+        },
+      ],
+    },
+    {
+      node_id: "node-offline",
+      gpus: [{ index: 0, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, reserved_mb: 0, slices: [] }],
+    },
+  ]) {
+    const sr = await callWorker(env, "/api/v1/fleet/sync", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${reg.write_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        schema: "open_vgpu.fleet.node.v1",
+        node_id: spec.node_id,
+        hostname: `${spec.node_id}.cluster`,
+        gpus: spec.gpus,
+      }),
+    });
+    assert.equal(sr.status, 200);
+  }
+
+  // Cordon node-cordoned and age out node-offline (>180s)
+  const cordRes = await callWorker(env, "/api/v1/fleet/nodes/node-cordoned", {
+    method: "PATCH",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ schedulable: "cordoned" }),
+  });
+  assert.equal(cordRes.status, 200);
+  db.prepare("UPDATE fleet_nodes SET updated_at = ? WHERE fleet_id = ? AND node_id = ?").run(
+    nowSec - 300,
+    reg.fleet_id,
+    "node-offline"
+  );
+
+  // 1) Binpack unassigned 16 GiB slice: skips node-cordoned (18 GiB free) and picks node-a GPU 0 (20 GiB free < 64 GiB free on node-b)
+  const binRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "binpack-job",
+      node_id: "",
+      mem_limit_mb: 16384,
+      compute_pct: 40,
+      policy: "binpack",
+    }),
+  });
+  assert.equal(binRes.status, 201);
+  const binBody = await binRes.json();
+  assert.equal(binBody.workload.node_id, "node-a");
+  assert.equal(binBody.workload.gpu_index, 0);
+
+  // 2) Spread unassigned 12 GiB slice: skips unhealthy node-b GPU 1 and offline node-offline, picks node-b GPU 0 (64 GiB free > 4 GiB remaining on node-a)
+  const spreadRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "spread-job",
+      node_id: "",
+      mem_limit_mb: 12288,
+      compute_pct: 30,
+      policy: "spread",
+    }),
+  });
+  assert.equal(spreadRes.status, 201);
+  const spreadBody = await spreadRes.json();
+  assert.equal(spreadBody.workload.node_id, "node-b");
+  assert.equal(spreadBody.workload.gpu_index, 0);
+
+  // 3) Queue a 60 GiB unassigned slice when neither node-a (4 GiB left) nor node-b (52 GiB left) fits yet
+  const queuedRes = await callWorker(env, "/api/v1/fleet/workloads", {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "large-queued-job",
+      node_id: "",
+      mem_limit_mb: 61440,
+      compute_pct: 75,
+      policy: "binpack",
+    }),
+  });
+  assert.equal(queuedRes.status, 201);
+  const queuedBody = await queuedRes.json();
+  assert.equal(queuedBody.workload.node_id, "");
+
+  // Cordoned node syncing with 80 GiB free MUST NOT claim or receive the unassigned workload
+  const cordSync = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "node-cordoned",
+      hostname: "node-cordoned.cluster",
+      gpus: [{ index: 0, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, reserved_mb: 0, slices: [] }],
+    }),
+  });
+  const cordSyncBody = await cordSync.json();
+  assert.equal(cordSyncBody.desired_workloads.length, 0);
+
+  // First new active node-c syncing with 80 GiB free atomically claims large-queued-job onto GPU 1 (best-fit 64 GiB free vs 80 GiB free on GPU 0)
+  const cSync = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "node-c",
+      hostname: "node-c.cluster",
+      gpus: [
+        { index: 0, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, reserved_mb: 0, slices: [] },
+        { index: 1, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, reserved_mb: 16384, slices: [] },
+      ],
+    }),
+  });
+  const cSyncBody = await cSync.json();
+  assert.equal(cSyncBody.desired_workloads.length, 1);
+  assert.equal(cSyncBody.desired_workloads[0].workload_id, queuedBody.workload.workload_id);
+  assert.equal(cSyncBody.desired_workloads[0].node_id, "node-c");
+  assert.equal(cSyncBody.desired_workloads[0].gpu_index, 1);
+
+  // Second active node-d syncing right after does NOT get duplicate broadcast of large-queued-job
+  const dSync = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "node-d",
+      hostname: "node-d.cluster",
+      gpus: [{ index: 0, name: "NVIDIA H100 80GB HBM3", total_mb: 81920, reserved_mb: 0, slices: [] }],
+    }),
+  });
+  const dSyncBody = await dSync.json();
+  assert.equal(dSyncBody.desired_workloads.length, 0);
+});
+
+// 46. Universal Slice Release (fleet_stop_requests & desired_stops Reconciliation)
+test("46. DELETE /api/v1/fleet/workloads/:slice_id queues desired_stops for CLI slices and clears once stopped", async () => {
+  const { env, db } = createTestEnv();
+
+  const regRes = await callWorker(env, "/api/v1/fleet/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Stop Request Fleet" }),
+  });
+  const reg = await regRes.json();
+
+  // Host reports two CLI-launched slices (not created through fleet_workloads)
+  const sync1 = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "cli-host-01",
+      hostname: "cli-host-01.prod",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          slices: [
+            { slice_id: "slc_cli_vllm", name: "vllm-cli-01", mem_limit_mb: 24576, compute_pct: 50 },
+            { slice_id: "slc_cli_keep", name: "embed-keep-01", mem_limit_mb: 8192, compute_pct: 20 },
+          ],
+        },
+      ],
+    }),
+  });
+  assert.equal(sync1.status, 200);
+  const sync1Body = await sync1.json();
+  assert.deepEqual(sync1Body.desired_stops, []);
+
+  // Operator releases slc_cli_vllm from the console
+  const delRes = await callWorker(env, "/api/v1/fleet/workloads/slc_cli_vllm?node_id=cli-host-01", {
+    method: "DELETE",
+    headers: {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${reg.operator_key}`,
+    },
+  });
+  assert.equal(delRes.status, 200);
+  const delBody = await delRes.json();
+  assert.deepEqual(delBody, {
+    ok: true,
+    fleet_id: reg.fleet_id,
+    workload_id: "slc_cli_vllm",
+    deleted: true,
+    stop_requested: true,
+  });
+
+  // GET /api/v1/fleet/state marks slc_cli_vllm as stopping while keeping slc_cli_keep running
+  const stateMidRes = await callWorker(env, "/api/v1/fleet/state", {
+    headers: { Origin: ORIGIN, Authorization: `Bearer ${reg.operator_key}` },
+  });
+  const stateMid = await stateMidRes.json();
+  const midSlices = stateMid.nodes[0].gpus[0].slices;
+  assert.equal(midSlices.find((s) => s.slice_id === "slc_cli_vllm").state, "stopping");
+  assert.equal(midSlices.find((s) => s.slice_id === "slc_cli_keep").state, "running");
+  assert.ok(stateMid.events.some((e) => e.kind === "workload.terminated"));
+
+  // Next heartbeat where slc_cli_vllm is still running receives desired_stops: ["slc_cli_vllm"]
+  const sync2 = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "cli-host-01",
+      hostname: "cli-host-01.prod",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          slices: [
+            { slice_id: "slc_cli_vllm", name: "vllm-cli-01", mem_limit_mb: 24576, compute_pct: 50 },
+            { slice_id: "slc_cli_keep", name: "embed-keep-01", mem_limit_mb: 8192, compute_pct: 20 },
+          ],
+        },
+      ],
+    }),
+  });
+  const sync2Body = await sync2.json();
+  assert.deepEqual(sync2Body.desired_stops, ["slc_cli_vllm"]);
+
+  // Follow-up heartbeat after daemon terminates slc_cli_vllm clears fleet_stop_requests and returns desired_stops: []
+  const sync3 = await callWorker(env, "/api/v1/fleet/sync", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${reg.write_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      schema: "open_vgpu.fleet.node.v1",
+      node_id: "cli-host-01",
+      hostname: "cli-host-01.prod",
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA H100 80GB HBM3",
+          total_mb: 81920,
+          slices: [
+            { slice_id: "slc_cli_keep", name: "embed-keep-01", mem_limit_mb: 8192, compute_pct: 20 },
+          ],
+        },
+      ],
+    }),
+  });
+  const sync3Body = await sync3.json();
+  assert.deepEqual(sync3Body.desired_stops, []);
+  const remainingStops = db
+    .prepare("SELECT COUNT(*) AS cnt FROM fleet_stop_requests WHERE fleet_id = ?")
+    .all(reg.fleet_id)[0].cnt;
+  assert.equal(Number(remainingStops), 0);
+});
+
+// 47. Live-First /fleet Boot, Cross-Tab Persistence, Auto Enroll-Token Minting & Snippet Accuracy
+test("47. GET /fleet auto-provisions Live default-fleet, persists across tabs, auto-mints enroll token, and renders .ai K8s/Helm snippets", async () => {
+  const { env, db } = createTestEnv();
+  const pageRes = await callWorker(env, "/fleet");
+  const fleetHtml = await pageRes.text();
+  const scripts = extractInlineScripts(fleetHtml);
+  const fleetScript = scripts[0].code;
+
+  function bootFleetDom({ localMap, sessionMap, hash = "", origin = ORIGIN }) {
+    const byIdMap = new Map();
+    const allElements = [];
+
+    function makeNode(tag = "div", attrs = {}) {
+      const listeners = {};
+      const classSet = new Set(String(attrs.class || "").split(/\s+/).filter(Boolean));
+      const attrMap = { ...attrs };
+      const node = {
+        tagName: tag.toUpperCase(),
+        id: attrs.id || "",
+        value: attrs.value || "",
+        checked: Object.prototype.hasOwnProperty.call(attrs, "checked"),
+        selected: Object.prototype.hasOwnProperty.call(attrs, "selected"),
+        hidden: Object.prototype.hasOwnProperty.call(attrs, "hidden"),
+        disabled: Object.prototype.hasOwnProperty.call(attrs, "disabled"),
+        open: false,
+        colSpan: 1,
+        selectedIndex: 0,
+        style: {},
+        children: [],
+        firstChild: null,
+        textContent: "",
+        className: attrs.class || "",
+        get options() {
+          return this.children;
+        },
+        classList: {
+          add(c) { classSet.add(c); },
+          remove(c) { classSet.delete(c); },
+          toggle(c) { if (classSet.has(c)) { classSet.delete(c); return false; } classSet.add(c); return true; },
+          contains(c) { return classSet.has(c); },
+        },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrMap, k) ? attrMap[k] : null; },
+        setAttribute(k, v) { attrMap[k] = String(v); },
+        showModal() { this.open = true; this.hidden = false; },
+        close() { this.open = false; },
+        focus() {},
+        appendChild(child) {
+          this.children.push(child);
+          this.firstChild = this.children[0] || null;
+          return child;
+        },
+        removeChild(child) {
+          const idx = this.children.indexOf(child);
+          if (idx !== -1) this.children.splice(idx, 1);
+          this.firstChild = this.children[0] || null;
+          return child;
+        },
+        addEventListener(type, fn) {
+          listeners[type] = listeners[type] || [];
+          listeners[type].push(fn);
+        },
+        click() {
+          if (this.tagName === "INPUT" && attrMap.type === "checkbox") {
+            this.checked = !this.checked;
+          }
+          (listeners.click || []).forEach((fn) =>
+            fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+          );
+        },
+        change() {
+          (listeners.change || []).forEach((fn) =>
+            fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+          );
+        },
+        input() {
+          (listeners.input || []).forEach((fn) =>
+            fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+          );
+        },
+        submit() {
+          (listeners.submit || []).forEach((fn) =>
+            fn.call(this, { target: this, preventDefault() {}, stopPropagation() {} })
+          );
+        },
+      };
+      allElements.push(node);
+      if (node.id) byIdMap.set(node.id, node);
+      return node;
+    }
+
+    const tagRe = /<([a-zA-Z0-9]+)\b([^>]*)>/g;
+    let m;
+    while ((m = tagRe.exec(fleetHtml)) !== null) {
+      const tag = m[1];
+      const attrStr = m[2] || "";
+      const attrs = {};
+      const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+      let am;
+      while ((am = attrRe.exec(attrStr)) !== null) {
+        attrs[am[1]] = am[2] ?? "";
+      }
+      if (attrs.id || attrs.class) makeNode(tag, attrs);
+    }
+
+    const windowObj = {
+      location: { origin, pathname: "/fleet", search: "", hash },
+      addEventListener() {},
+      matchMedia: () => ({ matches: false }),
+    };
+
+    const fetchCalls = [];
+    const sandbox = {
+      window: windowObj,
+      document: {
+        documentElement: makeNode("html"),
+        getElementById(id) {
+          if (!byIdMap.has(id)) byIdMap.set(id, makeNode("div", { id }));
+          return byIdMap.get(id);
+        },
+        querySelectorAll() { return []; },
+        createElement(t) { return makeNode(t); },
+        addEventListener() {},
+      },
+      sessionStorage: {
+        getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+        setItem(k, v) { sessionMap.set(k, String(v)); },
+        removeItem(k) { sessionMap.delete(k); },
+      },
+      localStorage: {
+        getItem(k) { return localMap.has(k) ? localMap.get(k) : null; },
+        setItem(k, v) { localMap.set(k, String(v)); },
+        removeItem(k) { localMap.delete(k); },
+      },
+      history: { replaceState() { windowObj.location.hash = ""; } },
+      navigator: { clipboard: { writeText: async () => {} } },
+      URLSearchParams,
+      fetch: async (path, opts = {}) => {
+        fetchCalls.push({ path, method: opts.method || "GET" });
+        const headers = { Origin: ORIGIN, ...(opts.headers || {}) };
+        return callWorker(env, path, { method: opts.method || "GET", headers, body: opts.body });
+      },
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      Date,
+      Math,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      JSON,
+      parseInt,
+      encodeURIComponent,
+      decodeURIComponent,
+    };
+
+    vm.runInNewContext(fleetScript, sandbox);
+    return { byIdMap, allElements, fetchCalls };
+  }
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  // 1) Brand-new visitor lands directly in real persistent Live default-fleet
+  const sharedLocal = new Map();
+  const tab1Session = new Map();
+  const tab1 = bootFleetDom({ localMap: sharedLocal, sessionMap: tab1Session });
+  await flush();
+
+  const savedActiveKey = sharedLocal.get("ovgpu_active_fleet_key_v2");
+  assert.match(savedActiveKey || "", /^ovgpu_op_[0-9a-f]{48}$/);
+  assert.equal(tab1.byIdMap.get("fleet-title").textContent, "default-fleet");
+  assert.equal(tab1.byIdMap.get("cluster-mode-badge").textContent, "Live");
+  assert.equal(tab1.byIdMap.get("sample-onboarding-bar").hidden, true);
+  assert.equal(tab1.byIdMap.get("empty-fleet-quickstart").hidden, false);
+  assert.match(
+    tab1.byIdMap.get("empty-install-snippet").textContent,
+    /open-vgpu link --daemon --token ovgpu_wt_[0-9a-f]{48}/
+  );
+
+  // 2) Opening a second browser tab reuses localStorage active workspace without duplicate registration
+  const fleetsBeforeTab2 = db.prepare("SELECT COUNT(*) AS cnt FROM fleets").all()[0].cnt;
+  const tab2 = bootFleetDom({ localMap: sharedLocal, sessionMap: new Map() });
+  await flush();
+  const fleetsAfterTab2 = db.prepare("SELECT COUNT(*) AS cnt FROM fleets").all()[0].cnt;
+  assert.equal(fleetsAfterTab2, fleetsBeforeTab2);
+  assert.equal(tab2.byIdMap.get("fleet-title").textContent, "default-fleet");
+  assert.equal(tab2.byIdMap.get("cluster-mode-badge").textContent, "Live");
+
+  // 3) Explicit Sample Preview switcher sets sessionStorage['ovgpu_explicit_sample'] = '1'
+  const wsSel = tab2.byIdMap.get("fleet-workspace-select");
+  wsSel.value = "__sample__";
+  wsSel.change();
+  await flush();
+  assert.equal(tab2.byIdMap.get("cluster-mode-badge").textContent, "Preview");
+  assert.equal(tab2.byIdMap.get("sample-onboarding-bar").hidden, false);
+
+  // 4) Cross-browser #key=ovgpu_op_... with empty localStorage auto-mints a fresh enroll_token and renders all 5 snippets
+  const cleanDeviceLocal = new Map();
+  const cleanDeviceSession = new Map();
+  const tab3 = bootFleetDom({
+    localMap: cleanDeviceLocal,
+    sessionMap: cleanDeviceSession,
+    hash: `#key=${savedActiveKey}`,
+  });
+  await flush();
+  await flush();
+
+  const mintedNodeTok = tab3.byIdMap.get("enroll-token-display").value;
+  assert.match(mintedNodeTok, /^ovgpu_wt_[0-9a-f]{48}$/);
+
+  // Toggle --allow-remote-exec and verify Linux, Python venv, Docker, and Helm snippets
+  const remoteBox = tab3.byIdMap.get("enroll-allow-remote-exec");
+  remoteBox.checked = true;
+  remoteBox.change();
+
+  const linuxCmd = tab3.byIdMap.get("enroll-code-well").textContent;
+  assert.match(
+    linuxCmd,
+    new RegExp(`^curl -fsSL ${ORIGIN}/install\\.sh \\| sh && open-vgpu link --daemon --allow-remote-exec --token ${mintedNodeTok}$`)
+  );
+  assert.equal(linuxCmd.includes("link --name"), false);
+
+  tab3.byIdMap.get("enroll-tab-cli").click();
+  const pyCmd = tab3.byIdMap.get("enroll-code-well").textContent;
+  assert.ok(pyCmd.startsWith("python3 -m venv ~/.open-vgpu && ~/.open-vgpu/bin/pip install -U open-vgpu && ~/.open-vgpu/bin/open-vgpu link --daemon --allow-remote-exec --token "));
+
+  tab3.byIdMap.get("enroll-tab-docker").click();
+  const dockerCmd = tab3.byIdMap.get("enroll-code-well").textContent;
+  assert.ok(dockerCmd.includes("--gpus all --uts=host -v /var/lib/open-vgpu:/var/lib/open-vgpu -e OPEN_VGPU_STATE_DIR=/var/lib/open-vgpu"));
+  assert.ok(dockerCmd.includes(`ghcr.io/nodus-compute/open-vgpu:latest link --watch --allow-remote-exec --token ${mintedNodeTok}`));
+
+  tab3.byIdMap.get("enroll-tab-k8s").click();
+  const helmCmd = tab3.byIdMap.get("enroll-code-well").textContent;
+  assert.equal(
+    helmCmd,
+    `helm upgrade --install open-vgpu oci://ghcr.io/nodus-compute/charts/open-vgpu --namespace kube-system --set webhook.enabled=true --set fleet.writeToken=${mintedNodeTok}`
+  );
+
+  // Rotate button mints a brand-new node token
+  tab3.byIdMap.get("rotate-enroll-token-btn").click();
+  await flush();
+  const rotatedTok = tab3.byIdMap.get("enroll-token-display").value;
+  assert.match(rotatedTok, /^ovgpu_wt_[0-9a-f]{48}$/);
+  assert.notEqual(rotatedTok, mintedNodeTok);
+
+  // 5) Kubernetes Pod YAML uses open-vgpu.ai/* and only emits scheduler-policy annotation for binpack or spread
+  tab3.byIdMap.get("open-new-slice-btn").click();
+  tab3.byIdMap.get("launcher-policy-select").value = "hard_cap";
+  tab3.byIdMap.get("launcher-policy-select").change();
+  const yamlHardCap = tab3.byIdMap.get("launcher-k8s-code").textContent;
+  assert.ok(yamlHardCap.includes('open-vgpu.ai/gpu: "1"'));
+  assert.ok(yamlHardCap.includes('open-vgpu.ai/gpumem: "12288"'));
+  assert.ok(yamlHardCap.includes('open-vgpu.ai/gpucores: "50"'));
+  assert.equal(yamlHardCap.includes("open-vgpu.io/"), false);
+  assert.equal(yamlHardCap.includes("scheduler-policy"), false);
+
+  tab3.byIdMap.get("launcher-policy-select").value = "spread";
+  tab3.byIdMap.get("launcher-policy-select").change();
+  const yamlSpread = tab3.byIdMap.get("launcher-k8s-code").textContent;
+  assert.ok(yamlSpread.includes('annotations:\n    open-vgpu.ai/scheduler-policy: "spread"'));
+
+  // 6) Operator Release button appears on non-console live slices and calls DELETE with ?node_id=
+  tab3.byIdMap.get("seed-test-node-btn").click();
+  await flush();
+  await flush();
+  const releaseButtons = tab3.allElements.filter(
+    (n) => n.tagName === "BUTTON" && n.textContent === "Release" && !n.disabled
+  );
+  assert.ok(releaseButtons.length >= 3);
+  releaseButtons[0].click();
+  await flush();
+  assert.ok(
+    tab3.fetchCalls.some(
+      (c) =>
+        c.method === "DELETE" &&
+        c.path.startsWith("/api/v1/fleet/workloads/slc_verify_") &&
+        c.path.includes("?node_id=verify-h100-node-01")
+    )
+  );
+});
+
+
 
 
 

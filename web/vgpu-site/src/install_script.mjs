@@ -72,7 +72,7 @@ fi
   --prefix "\$PREFIX" \\
   --state-dir "\$STATE_DIR"
 
-if command -v gcc >/dev/null 2>&1 && [ -f "\$SRC_DIR/shim/build.sh" ]; then
+if (command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1) && [ -f "\$SRC_DIR/shim/build.sh" ]; then
   \$SUDO mkdir -p "\$PREFIX/shim"
   \$SUDO cp -R "\$SRC_DIR/shim/"* "\$PREFIX/shim/"
   \$SUDO sh "\$PREFIX/shim/build.sh" "\$PREFIX/shim/build"
