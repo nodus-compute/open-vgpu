@@ -546,10 +546,21 @@ def _handle_fleet_link(
     res = fleet_link_sync(state, hub_url=hub_url, token=token, name=name, node_id=node_id)
     print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
     if watch:
+        from .fleet_link import load_fleet_link
         try:
             while True:
                 time.sleep(interval)
-                res = fleet_link_sync(state, hub_url=hub_url, token=None, name=name, node_id=node_id)
+                # `ui unlink` from another shell must end the loop, not register a new fleet.
+                if load_fleet_link(state) is None:
+                    print("fleet link removed; stopping sync", file=sys.stderr)
+                    break
+                try:
+                    res = fleet_link_sync(state, hub_url=hub_url, token=None, name=name, node_id=node_id)
+                except Error as exc:
+                    if exc.status in (401, 403):
+                        raise
+                    print(f"warning: fleet sync failed, retrying in {interval:g}s: {exc}", file=sys.stderr)
+                    continue
                 print(json.dumps(res, indent=2, sort_keys=True, allow_nan=False), flush=True)
         except KeyboardInterrupt:
             pass

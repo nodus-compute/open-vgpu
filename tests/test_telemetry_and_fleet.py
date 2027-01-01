@@ -632,6 +632,35 @@ class TestTelemetryAndFleetUpgrade(unittest.TestCase):
         finally:
             hub.close()
 
+    def _watch(self, sync_results, link_states):
+        from open_vgpu.cli import _handle_fleet_link
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch("open_vgpu.fleet_link.fleet_link_sync", side_effect=sync_results) as sync, \
+                mock.patch("open_vgpu.fleet_link.load_fleet_link", side_effect=link_states), \
+                mock.patch("open_vgpu.cli.time.sleep"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = _handle_fleet_link(Path(td), action="link", hub_url=None, token=None, name=None,
+                                      node_id=None, watch=True, interval=1.0)
+        return code, sync.call_count, err.getvalue()
+
+    def test_fleet_link_watch_retries_hub_errors_and_stops_once_unlinked(self) -> None:
+        ok = {"ok": True}
+        code, syncs, err = self._watch(
+            [ok, Error("fleet_hub_http_error", "fleet hub returned HTTP 503", 503), ok],
+            [{"fleet_id": "f"}, {"fleet_id": "f"}, None],
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(syncs, 3)
+        self.assertIn("fleet sync failed", err)
+        self.assertIn("fleet link removed", err)
+
+    def test_fleet_link_watch_still_exits_when_the_hub_rejects_the_token(self) -> None:
+        with self.assertRaises(Error) as caught:
+            self._watch([{"ok": True}, Error("fleet_hub_http_error", "fleet hub returned HTTP 401", 401)],
+                        [{"fleet_id": "f"}])
+        self.assertEqual(caught.exception.status, 401)
+
     def test_14_fleet_link_subsequent_sync_reuses_saved_write_token(self) -> None:
         hub = _MockFleetHub()
         try:
