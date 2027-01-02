@@ -1126,5 +1126,19 @@ class TestFleetReconciliationAndDaemon(unittest.TestCase):
             hub.close()
 
 
+    def test_full_sm_fleet_default_counts_toward_local_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td)
+            vgpu_oss.save_node_control(state, {"default_sm_pct": 100, "enforce_sm_cap": True})
+            manager = OpenVGPUManager(state)
+            slice_args = {"gpu_index": 0, "mem_limit_mb": 1024, "gpu_total_mb": 81920}
+
+            first = manager.create(**slice_args)
+            self.assertEqual(first.get("sm_limit_pct"), 100)
+            with self.assertRaises(Error) as exc:
+                manager.create(**slice_args, sm_limit_pct=10)
+            self.assertEqual(exc.exception.code, "insufficient_gpu_compute")
+
+
 if __name__ == "__main__":
     unittest.main()

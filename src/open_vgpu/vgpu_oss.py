@@ -696,7 +696,7 @@ class OpenVGPUManager:
         resolved_sm = parse_sm_pct(sm_limit_pct)
         if resolved_sm is None and source != "console":
             ctrl_sm = node_ctrl.get("default_sm_pct")
-            if isinstance(ctrl_sm, int) and not isinstance(ctrl_sm, bool) and 1 <= ctrl_sm < 100:
+            if isinstance(ctrl_sm, int) and not isinstance(ctrl_sm, bool) and 1 <= ctrl_sm <= 100:
                 resolved_sm = ctrl_sm
         schedulable = str(node_ctrl.get("schedulable") or "active").strip().lower()
         if schedulable in {"cordoned", "draining"} and not force and source != "console":
