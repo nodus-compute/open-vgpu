@@ -159,7 +159,8 @@ enum {
     OWN_PRIMARY = 0,
     OWN_CTX = 1,
     OWN_POOL = 2,
-    OWN_GRAPH = 3
+    OWN_GRAPH = 3,
+    OWN_ASYNC = 4 /* default-pool memory: outlives the context it was allocated in */
 };
 
 #define VMM_EXPORTED 0x01u
@@ -1212,8 +1213,9 @@ VIS CUresult cuMemPoolDestroy(CUpool pool) {
     CUresult r = destroy(pool);
     if (r == CUDA_SUCCESS) {
         pthread_mutex_lock(&mu);
+        /* The driver keeps a destroyed pool's memory until its last allocation is freed, so each
+         * allocation stays charged until then. */
         drop(t_pool, (uintptr_t)pool, NULL);
-        drop_owned_entries_locked(t_ptr, 0, 0, OWN_POOL, (uintptr_t)pool, 0);
         pthread_mutex_unlock(&mu);
     }
     return r;
@@ -1300,6 +1302,11 @@ static CUresult async_alloc_common(int idx, CUpool pool, CUstream s, size_t n, C
     } else {
         CUresult sr = stream_device_and_owner(s, &device, &kind, &owner);
         if (sr != CUDA_SUCCESS) return sr;
+    }
+    /* cuCtxDestroy does not free stream-ordered allocations, so it must not refund them either. */
+    if (kind == OWN_CTX) {
+        kind = OWN_ASYNC;
+        owner = 0;
     }
     uint64_t ch = charge_size((uint64_t)n);
     if (ch && !take_room(device, ch, F[idx].name)) return CUDA_ERROR_OUT_OF_MEMORY;
@@ -2218,23 +2225,11 @@ VIS CUresult cuGraphDestroy(CUgraph graph) {
     return r;
 }
 
+/* Trimming returns cached blocks no graph is using. Allocations still charged here are ones the graph
+ * can still use, so there is nothing to refund: cuMemFree and cuGraphDestroy do that. */
 VIS CUresult cuDeviceGraphMemTrim(CUdevice dev) {
     init(); NEED(F_cuDeviceGraphMemTrim);
-    CUresult r = ((graph_trim_fn)real(F_cuDeviceGraphMemTrim))(dev);
-    if (r == CUDA_SUCCESS) {
-        pthread_mutex_lock(&mu);
-        for (int b = 0; b < NB; b++) {
-            for (struct ent **pp = &t_ptr[b]; *pp;) {
-                struct ent *e = *pp;
-                if (e->kind != OWN_GRAPH || e->dev != dev) { pp = &e->next; continue; }
-                *pp = e->next;
-                if (e->size) give_room(e->dev, e->size);
-                free_ent(e);
-            }
-        }
-        pthread_mutex_unlock(&mu);
-    }
-    return r;
+    return ((graph_trim_fn)real(F_cuDeviceGraphMemTrim))(dev);
 }
 
 /* Explicit context lifecycle and primary context reset isolation */

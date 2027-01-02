@@ -1017,9 +1017,15 @@ static int case_ctx_and_pool_ownership_isolation(const struct shim_api *api, voi
     if (api->ctx_destroy_v2(ctx1) != CUDA_SUCCESS) return 1;
     if (!assert_free_mb(api, 52 * MIB, "after_ctx1_destroy")) return 1;
 
-    /* Destroying pool1 refunds its remaining 12 MiB */
+    /* The driver keeps a destroyed pool's memory until its allocations are freed, so 12 MiB stay charged */
     if (api->mem_pool_destroy(pool1) != CUDA_SUCCESS) return 1;
-    if (!assert_free_mb(api, 64 * MIB, "after_pool1_destroy")) return 1;
+    if (!assert_free_mb(api, 52 * MIB, "after_pool1_destroy")) return 1;
+    if (api->mem_alloc(&p_over, 60 * MIB) != CUDA_ERROR_OUT_OF_MEMORY) {
+        fprintf(stderr, "  destroying a pool in use allowed the cap to be exceeded!\n");
+        return 1;
+    }
+    if (api->mem_free(p_pool1) != CUDA_SUCCESS) return 1;
+    if (!assert_free_mb(api, 64 * MIB, "after_pool1_allocation_freed")) return 1;
 
     /* Verify cuCtxCreate_v3 and cuCtxCreate_v4 + ABI v1 cuCtxDestroy ownership */
     CUcontext ctx3 = NULL, ctx4 = NULL;
@@ -1272,8 +1278,9 @@ static int case_three_door_abi_v1_getproc_and_graph_alloc(const struct shim_api 
     if (api->graph_destroy(g1) != CUDA_SUCCESS) return 1;
     if (!assert_free_mb(api, 44 * MIB, "after_g1_free_and_destroy")) return 1;
 
-    /* Trim graph memory on device 0, then destroy g2: refunds once */
+    /* A trim only returns blocks no graph uses, so g2's 20 MiB stay charged until g2 is destroyed */
     if (api->graph_mem_trim(0) != CUDA_SUCCESS) return 1;
+    if (!assert_free_mb(api, 44 * MIB, "after_trim_with_g2_in_use")) return 1;
     if (api->graph_destroy(g2) != CUDA_SUCCESS) return 1;
     if (!assert_free_mb(api, 64 * MIB, "after_g2_trim_and_destroy")) return 1;
     return 0;
@@ -1328,7 +1335,10 @@ static int case_formats_locations_green_ctx_slab_and_fork(const struct shim_api 
     if (!assert_free_mb(api, 56 * MIB, "green_ctx_stream_survives_primary_reset")) return 1;
     if (api->ctx_destroy_v2(ctx_green_owner) != CUDA_SUCCESS) return 1;
     g_fake_green_target_ctx = NULL;
-    if (!assert_free_mb(api, 64 * MIB, "green_ctx_owner_destroyed")) return 1;
+    /* cuCtxDestroy does not free cuMemAllocAsync memory: it stays charged until it is freed */
+    if (!assert_free_mb(api, 56 * MIB, "green_ctx_owner_destroyed")) return 1;
+    if (api->mem_free_async(p_green, NULL) != CUDA_SUCCESS) return 1;
+    if (!assert_free_mb(api, 64 * MIB, "green_ctx_allocation_freed")) return 1;
 
     /* 8e. Tiny 1-byte pointer allocations charge at least MIN_PTR_SLAB (256B): 1024 * 256B = 256 KiB */
     CUdeviceptr tiny[1024];
