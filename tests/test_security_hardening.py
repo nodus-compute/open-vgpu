@@ -98,6 +98,36 @@ spec:
           nvidia.com/gpumem: "8192"
 """
 
+GPU_DEVICE_HOSTPATH_MANIFEST_YAML = """
+apiVersion: v1
+kind: Pod
+metadata:
+  name: raw-gpu-device-pod
+spec:
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+    - name: nvidiactl
+      hostPath:
+        path: /dev/nvidiactl
+    - name: nvidia-uvm
+      hostPath:
+        path: /dev/nvidia-uvm
+    - name: nvidia0
+      hostPath:
+        path: /dev/nvidia0
+  containers:
+    - name: worker
+      image: pytorch/pytorch:2.6.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+      resources:
+        limits:
+          open-vgpu.ai/gpu: "1"
+"""
+
 
 class TestPythonSliceHardening(unittest.TestCase):
     def test_permissions_enforced_0700_and_0600(self) -> None:
@@ -363,6 +393,35 @@ class TestSecurityAuditAndCLI(unittest.TestCase):
 
             docs = parse_k8s_manifests(HARDENED_MANIFEST_YAML + "\n---\n" + LEGACY_HAMI_MANIFEST_YAML)
             self.assertEqual(len(docs), 2)
+
+    def test_k8s_manifest_flags_raw_gpu_device_hostpath_mounts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            state, shim, proc_status, fs_root = self._make_clean_fixture(base)
+
+            device_manifest = base / "gpu-device-hostpath.yaml"
+            device_manifest.write_text(GPU_DEVICE_HOSTPATH_MANIFEST_YAML, encoding="utf-8")
+            r_dev = run_security_audit(
+                state_dir=state, shim_path=shim, manifest_path=device_manifest,
+                environ={}, euid=1000, proc_status_path=proc_status, fs_root=fs_root,
+            )
+            k8s_dev = r_dev["checks_by_id"]["k8s_manifest_posture"]
+            self.assertEqual(k8s_dev["status"], "FAIL")
+            joined = " | ".join(k8s_dev["details"]["failures"])
+            for device_path in ("/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia0"):
+                self.assertIn(f"mounts raw GPU device hostPath {device_path}", joined)
+
+            clean_manifest = base / "clean.yaml"
+            clean_manifest.write_text(HARDENED_MANIFEST_YAML, encoding="utf-8")
+            r_clean = run_security_audit(
+                state_dir=state, shim_path=shim, manifest_path=clean_manifest,
+                environ={}, euid=1000, proc_status_path=proc_status, fs_root=fs_root,
+            )
+            k8s_clean = r_clean["checks_by_id"]["k8s_manifest_posture"]
+            clean_messages = " | ".join(
+                k8s_clean["details"].get("failures", []) + k8s_clean["details"].get("warnings", [])
+            )
+            self.assertNotIn("raw GPU device hostPath", clean_messages)
 
     def test_cli_security_audit_json_and_strict_exit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as td:

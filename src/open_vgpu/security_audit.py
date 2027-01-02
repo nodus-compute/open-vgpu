@@ -65,6 +65,20 @@ DANGEROUS_K8S_HOSTPATHS = (
     "/var/log/nvidia-mps",
 )
 
+# Raw GPU device nodes on the host. A pod that hostPath-mounts any of these
+# reaches the node's GPUs directly and bypasses CDI / Device Plugin assignment
+# (and the open-vgpu shim), so they are treated as container-escape paths.
+GPU_DEVICE_HOSTPATH_PREFIXES = (
+    "/dev/nvidiactl",
+    "/dev/nvidia-uvm",
+    "/dev/nvidia-uvm-tools",
+    "/dev/nvidia-modeset",
+    "/dev/nvidia-caps",
+    "/dev/dri",
+    "/dev/kfd",
+)
+_GPU_DEVICE_NODE_RE = re.compile(r"^/dev/nvidia[0-9]+$")
+
 SHADOW_MOUNT_TARGETS = frozenset({
     "/etc/ld.so.preload",
     "/etc/ld.so.cache",
@@ -1204,6 +1218,14 @@ def _is_dangerous_k8s_hostpath(raw_path: str) -> bool:
     return False
 
 
+def _is_gpu_device_hostpath(raw_path: str) -> bool:
+    """True when ``raw_path`` names a raw GPU device node (``/dev/nvidia*``, ``/dev/dri``, ``/dev/kfd``)."""
+    p = posixpath.normpath("/" + raw_path.strip().lstrip("/"))
+    if _GPU_DEVICE_NODE_RE.match(p):
+        return True
+    return any(p == prefix or p.startswith(prefix + "/") for prefix in GPU_DEVICE_HOSTPATH_PREFIXES)
+
+
 def _inspect_vulnerable_image_cves(image: str) -> tuple[str | None, list[dict[str, Any]]]:
     """Inspect container image tag (when not digest-only) against verified 2024-2026 GPU stack CVEs."""
     raw = (image or "").strip()
@@ -1624,6 +1646,11 @@ def _audit_k8s_manifest(manifest_path: Path | None) -> dict[str, Any]:
                 if hp_path:
                     if _is_dangerous_k8s_hostpath(hp_path):
                         failures.append(f"{label} mounts dangerous hostPath {hp_path}")
+                    if _is_gpu_device_hostpath(hp_path):
+                        failures.append(
+                            f"{label} mounts raw GPU device hostPath {hp_path} "
+                            "(bypasses CDI/Device Plugin assignment and the open-vgpu shim)"
+                        )
                     if "libopenvgpu.so" in hp_path:
                         has_openvgpu_shim = True
                     if hp_path.endswith("/libvgpu.so") or hp_path == "libvgpu.so":
