@@ -1150,13 +1150,14 @@ static CUresult stream_device_and_owner(CUstream stream, CUdevice *dev, unsigned
         pthread_mutex_unlock(&mu);
     }
 
-    CUresult (*get_device)(CUstream, CUdevice *) = real(F_cuStreamGetDevice);
-    if (get_device) return get_device(stream, dev);
-
     CUresult (*push)(CUcontext) = real(F_cuCtxPushCurrent_v2);
     if (!push) push = real(F_cuCtxPushCurrent);
     CUresult (*pop)(CUcontext *) = real(F_cuCtxPopCurrent_v2);
     if (!pop) pop = real(F_cuCtxPopCurrent);
+
+    /* cuStreamGetDevice fails and invalidates the capture while the stream records a graph, so ask the context. */
+    CUresult (*get_device)(CUstream, CUdevice *) = real(F_cuStreamGetDevice);
+    if (get_device && !(have_s_ctx && push && pop)) return get_device(stream, dev);
     if ((!get_ctx && !get_ctx_v2) || !push || !pop) return CUDA_ERROR_NOT_INITIALIZED;
 
     if (!have_s_ctx) {

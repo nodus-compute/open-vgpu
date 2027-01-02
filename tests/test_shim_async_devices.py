@@ -18,11 +18,12 @@ FAKE_CUDA = r"""
 typedef unsigned long long P;
 static _Thread_local void *current, *saved;
 static P next = 1;
-static int fail_next;
+static int fail_next, capturing, capture_broken;
 
 void set_context(void *ctx) { current = ctx; }
 void *get_context(void) { return current; }
 void fail_allocation(void) { fail_next = 1; }
+void set_capturing(int on) { capturing = on; capture_broken = 0; }
 
 int cuCtxGetDevice(int *dev) {
     if (!current) return 201;
@@ -39,6 +40,7 @@ int cuStreamGetCtx(void *stream, void **ctx) {
 #if defined(MODERN) || defined(LOCATION_GETTERS)
 int cuStreamGetDevice(void *stream, int *dev) {
     if (stream != (void *)3) return 400;
+    if (capturing) { capture_broken = 1; return 900; } /* As the NVIDIA driver does. */
     *dev = 1;
     return 0;
 }
@@ -71,6 +73,7 @@ int cuMemPoolDestroy(void *pool) { return 0; }
 
 int cuMemAllocAsync(P *ptr, size_t size, void *stream) {
     if (fail_next) { fail_next = 0; return 999; }
+    if (capture_broken) return 901;
     if ((uintptr_t)stream <= 2 && !current) return 201;
     *ptr = next++;
     return 0;
@@ -148,6 +151,15 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i <= 2; i++)
         CHECK(alloc(&unused, 128 * MIB, (void *)i) == 0); /* Default streams use GPU 0 */
     CHECK(F("cuMemFreeAsync", P, void *)(ptr, stream) == 0);
+
+    /* An allocation recorded into a graph (cudaMallocAsync during a capture). */
+    void (*set_capturing)(int) = dlsym(lib, "set_capturing");
+    set_capturing(1);
+    CHECK(alloc(&ptr, 64 * MIB, stream) == 0);
+    CHECK(get_context() == (void *)1);
+    CHECK(alloc(&unused, MIB, stream) == 2); /* Still charged to GPU 1 */
+    CHECK(F("cuMemFreeAsync", P, void *)(ptr, stream) == 0);
+    set_capturing(0);
 
     /* Run allocations from GPU 1 pools on GPU 0's default stream. */
     void *pools[6];
