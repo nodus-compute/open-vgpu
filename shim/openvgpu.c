@@ -16,6 +16,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +44,7 @@ typedef void *CUpool;
 typedef void *CUarr;
 typedef void *CUgraph;
 typedef void *CUgraphNode;
+typedef void *CUgraphExec;
 typedef int nvmlReturn_t;
 typedef void *nvmlDevice_t;
 typedef struct { unsigned long long total, free, used; } nvmlMemory_t;
@@ -74,6 +76,20 @@ typedef struct CUDA_MEM_ALLOC_NODE_PARAMS_st {
     CUdeviceptr dptr;
 } CUDA_MEM_ALLOC_NODE_PARAMS;
 _Static_assert(sizeof(CUDA_MEM_ALLOC_NODE_PARAMS) == 120, "CUDA_MEM_ALLOC_NODE_PARAMS LP64 ABI size");
+
+/* CUgraphNodeParams is a type, 12 reserved bytes, then a union. Only these two members matter here. */
+typedef struct CUgraphNodeParams_st {
+    int type;
+    int reserved0[3];
+    union {
+        CUDA_MEM_ALLOC_NODE_PARAMS alloc;
+        struct { CUgraph graph; int ownership; } child;
+        char bytes[232];
+    } u;
+    long long reserved2;
+} CUgraphNodeParams;
+_Static_assert(sizeof(CUgraphNodeParams) == 256, "CUgraphNodeParams LP64 ABI size");
+_Static_assert(offsetof(CUgraphNodeParams, u) == 16, "CUgraphNodeParams union offset");
 
 typedef struct CUarrayMapInfo_st {
     int resourceType;
@@ -147,6 +163,9 @@ typedef struct CUDA_ARRAY3D_DESCRIPTOR_st {
 #define MEM_OP_UNMAP 2
 #define SUBRES_SPARSE_LEVEL 0
 #define SUBRES_MIPTAIL 1
+#define GRAPH_NODE_CHILD 4
+#define GRAPH_NODE_MEM_ALLOC 10
+#define GRAPH_CHILD_MOVED 1
 #define MIN_PTR_SLAB 256ULL
 #define MAX_HEAP_ENTS (1 << 20)
 #define MAXDEV 16
@@ -159,7 +178,8 @@ enum {
     OWN_PRIMARY = 0,
     OWN_CTX = 1,
     OWN_POOL = 2,
-    OWN_GRAPH = 3
+    OWN_GRAPH = 3,
+    OWN_ASYNC = 4 /* default-pool memory: outlives the context it was allocated in */
 };
 
 #define VMM_EXPORTED 0x01u
@@ -278,6 +298,15 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
     X(cuMipmappedArrayCreate, "cuMipmappedArrayCreate", 0, ANY_STREAM_MODE)                                          \
     X(cuMipmappedArrayDestroy, "cuMipmappedArrayDestroy", 0, ANY_STREAM_MODE)                                        \
     X(cuGraphAddMemAllocNode, "cuGraphAddMemAllocNode", 0, ANY_STREAM_MODE)                                          \
+    X(cuGraphAddNode, "cuGraphAddNode", 12020, ANY_STREAM_MODE)                                                      \
+    X(cuGraphAddNode_v2, "cuGraphAddNode", 13000, ANY_STREAM_MODE)                                                   \
+    X(cuGraphAddNode_v3, "cuGraphAddNode_v3", 13000, ANY_STREAM_MODE)                                                \
+    X(cuGraphInstantiate, "cuGraphInstantiate", 0, ANY_STREAM_MODE)                                                  \
+    X(cuGraphInstantiate_v2, "cuGraphInstantiate", 11000, ANY_STREAM_MODE)                                           \
+    X(cuGraphInstantiateWithFlags, "cuGraphInstantiate", 12000, ANY_STREAM_MODE)                                     \
+    X(cuGraphInstantiateWithParams, "cuGraphInstantiateWithParams", 0, 0)                                            \
+    X(cuGraphInstantiateWithParams_ptsz, "cuGraphInstantiateWithParams", 0, 1)                                       \
+    X(cuGraphExecDestroy, "cuGraphExecDestroy", 0, ANY_STREAM_MODE)                                                  \
     X(cuGraphDestroy, "cuGraphDestroy", 0, ANY_STREAM_MODE)                                                          \
     X(cuDeviceGraphMemTrim, "cuDeviceGraphMemTrim", 0, ANY_STREAM_MODE)                                              \
     X(cuCtxCreate, "cuCtxCreate", 0, ANY_STREAM_MODE)                                                                \
@@ -937,6 +966,7 @@ struct ent {
 
 static struct ent *t_ptr[NB], *t_vmm[NB], *t_handle[NB], *t_map[NB], *t_pool[NB];
 static struct ent *t_array[NB], *t_mipmap[NB], *t_arr_bind[NB], *t_ctx[NB], *t_ipc[NB];
+static struct ent *t_graph[NB], *t_exec[NB], *t_group[NB];
 static struct ent ent_pool[8192];
 static struct ent *ent_free;
 static int ent_pool_used;
@@ -1212,8 +1242,9 @@ VIS CUresult cuMemPoolDestroy(CUpool pool) {
     CUresult r = destroy(pool);
     if (r == CUDA_SUCCESS) {
         pthread_mutex_lock(&mu);
+        /* The driver keeps a destroyed pool's memory until its last allocation is freed, so each
+         * allocation stays charged until then. */
         drop(t_pool, (uintptr_t)pool, NULL);
-        drop_owned_entries_locked(t_ptr, 0, 0, OWN_POOL, (uintptr_t)pool, 0);
         pthread_mutex_unlock(&mu);
     }
     return r;
@@ -1300,6 +1331,11 @@ static CUresult async_alloc_common(int idx, CUpool pool, CUstream s, size_t n, C
     } else {
         CUresult sr = stream_device_and_owner(s, &device, &kind, &owner);
         if (sr != CUDA_SUCCESS) return sr;
+    }
+    /* cuCtxDestroy does not free stream-ordered allocations, so it must not refund them either. */
+    if (kind == OWN_CTX) {
+        kind = OWN_ASYNC;
+        owner = 0;
     }
     uint64_t ch = charge_size((uint64_t)n);
     if (ch && !take_room(device, ch, F[idx].name)) return CUDA_ERROR_OUT_OF_MEMORY;
@@ -2175,66 +2211,184 @@ static CUresult destroy_array_common(int idx, struct ent **tbl, CUarr h) {
 VIS CUresult cuArrayDestroy(CUarr h) { return destroy_array_common(F_cuArrayDestroy, t_array, h); }
 VIS CUresult cuMipmappedArrayDestroy(CUarr h) { return destroy_array_common(F_cuMipmappedArrayDestroy, t_mipmap, h); }
 
-/* CUDA Graph memory allocation nodes (cuGraphAddMemAllocNode, cuGraphDestroy, cuDeviceGraphMemTrim) */
+/* CUDA Graph memory. A graph's allocations back every executable graph instantiated from it, and those stay
+ * launchable after cuGraphDestroy. So the allocations belong to a group, which the graph and each of its
+ * executables hold a reference to, and are refunded when the last of them is destroyed. */
 typedef CUresult (*graph_alloc_node_fn)(CUgraphNode *, CUgraph, const CUgraphNode *, size_t,
                                         CUDA_MEM_ALLOC_NODE_PARAMS *);
+typedef CUresult (*graph_node_v1_fn)(CUgraphNode *, CUgraph, const CUgraphNode *, size_t, CUgraphNodeParams *);
+typedef CUresult (*graph_node_fn)(CUgraphNode *, CUgraph, const CUgraphNode *, const void *, size_t,
+                                  CUgraphNodeParams *);
+typedef CUresult (*graph_inst_v1_fn)(CUgraphExec *, CUgraph, CUgraphNode *, char *, size_t);
+typedef CUresult (*graph_inst_fn)(CUgraphExec *, CUgraph, unsigned long long);
+typedef CUresult (*graph_inst_params_fn)(CUgraphExec *, CUgraph, void *);
 typedef CUresult (*graph_destroy_fn)(CUgraph);
 typedef CUresult (*graph_trim_fn)(CUdevice);
 
-VIS CUresult cuGraphAddMemAllocNode(CUgraphNode *node, CUgraph graph, const CUgraphNode *deps,
-                                    size_t ndeps, CUDA_MEM_ALLOC_NODE_PARAMS *params) {
-    init(); NEED(F_cuGraphAddMemAllocNode);
-    if (!params) return ((graph_alloc_node_fn)real(F_cuGraphAddMemAllocNode))(node, graph, deps, ndeps, params);
-    int loc[2] = {params->poolProps.locType, params->poolProps.locId};
+/* The group of a graph, created on first use. 0 if the tables are full. */
+static uint64_t graph_group_locked(CUgraph graph) {
+    struct ent *g = find(t_graph, (uintptr_t)graph);
+    if (g) return g->aux;
+    uint64_t id = ++vmm_seq;
+    if (!put(t_group, id, 0, 0, 0)) return 0;
+    if (!put(t_graph, (uintptr_t)graph, 0, 0, id)) {
+        drop(t_group, id, NULL);
+        return 0;
+    }
+    return id;
+}
+
+static void graph_group_unref_locked(uint64_t id) {
+    struct ent *g = find(t_group, id);
+    if (!g || --g->refs > 0) return;
+    drop(t_group, id, NULL);
+    drop_owned_entries_locked(t_ptr, 0, 0, OWN_GRAPH, (uintptr_t)id, 0);
+}
+
+/* A child graph with allocations is moved into its parent, which then destroys it. */
+static void graph_adopt_child_locked(CUgraph parent, CUgraph child) {
+    struct ent *c = find(t_graph, (uintptr_t)child);
+    if (!c) return;
+    uint64_t from = c->aux, to = graph_group_locked(parent);
+    if (!to) return; /* the child's allocations stay charged */
+    for (int b = 0; b < NB; b++)
+        for (struct ent *e = t_ptr[b]; e; e = e->next)
+            if (e->kind == OWN_GRAPH && e->owner == (uintptr_t)from) e->owner = (uintptr_t)to;
+    drop(t_graph, (uintptr_t)child, NULL);
+    graph_group_unref_locked(from);
+}
+
+static CUresult graph_node_call(int idx, CUgraphNode *node, CUgraph graph, const CUgraphNode *deps,
+                                const void *dep_data, size_t ndeps, void *params) {
+    if (idx == F_cuGraphAddMemAllocNode) return ((graph_alloc_node_fn)real(idx))(node, graph, deps, ndeps, params);
+    if (idx == F_cuGraphAddNode) return ((graph_node_v1_fn)real(idx))(node, graph, deps, ndeps, params);
+    return ((graph_node_fn)real(idx))(node, graph, deps, dep_data, ndeps, params);
+}
+
+/* params is what the driver gets, alloc the allocation described inside it. */
+static CUresult graph_add_alloc(int idx, CUgraphNode *node, CUgraph graph, const CUgraphNode *deps,
+                                const void *dep_data, size_t ndeps, void *params,
+                                CUDA_MEM_ALLOC_NODE_PARAMS *alloc) {
+    int loc[2] = {alloc->poolProps.locType, alloc->poolProps.locId};
     int is_host = 0;
     int dev = resolve_mem_location(loc, &is_host);
-    if (is_host) return ((graph_alloc_node_fn)real(F_cuGraphAddMemAllocNode))(node, graph, deps, ndeps, params);
+    if (is_host) return graph_node_call(idx, node, graph, deps, dep_data, ndeps, params);
 
-    uint64_t ch = charge_size((uint64_t)params->bytesize);
-    if (ch && !take_room(dev, ch, "cuGraphAddMemAllocNode")) return CUDA_ERROR_OUT_OF_MEMORY;
-    CUresult r = ((graph_alloc_node_fn)real(F_cuGraphAddMemAllocNode))(node, graph, deps, ndeps, params);
+    uint64_t ch = charge_size((uint64_t)alloc->bytesize);
+    if (ch && !take_room(dev, ch, F[idx].name)) return CUDA_ERROR_OUT_OF_MEMORY;
+    CUresult r = graph_node_call(idx, node, graph, deps, dep_data, ndeps, params);
     if (r != CUDA_SUCCESS) {
         if (ch) give_room(dev, ch);
         return r;
     }
     pthread_mutex_lock(&mu);
-    struct ent *e = put_owned(t_ptr, (uint64_t)params->dptr, ch, dev, 0, OWN_GRAPH, (uintptr_t)graph);
+    uint64_t group = graph_group_locked(graph);
+    struct ent *e = group ? put_owned(t_ptr, (uint64_t)alloc->dptr, ch, dev, 0, OWN_GRAPH, (uintptr_t)group) : NULL;
     pthread_mutex_unlock(&mu);
     if (!e) {
-        if (rollback_ptr_free(params->dptr, 0, NULL, 0) && ch) give_room(dev, ch);
+        if (rollback_ptr_free(alloc->dptr, 0, NULL, 0) && ch) give_room(dev, ch);
         return CUDA_ERROR_OUT_OF_MEMORY;
     }
     return CUDA_SUCCESS;
 }
 
-VIS CUresult cuGraphDestroy(CUgraph graph) {
-    init(); NEED(F_cuGraphDestroy);
-    CUresult r = ((graph_destroy_fn)real(F_cuGraphDestroy))(graph);
-    if (r == CUDA_SUCCESS && graph) {
+VIS CUresult cuGraphAddMemAllocNode(CUgraphNode *node, CUgraph graph, const CUgraphNode *deps,
+                                    size_t ndeps, CUDA_MEM_ALLOC_NODE_PARAMS *params) {
+    const int idx = F_cuGraphAddMemAllocNode;
+    init(); NEED(idx);
+    if (!params) return graph_node_call(idx, node, graph, deps, NULL, ndeps, params);
+    return graph_add_alloc(idx, node, graph, deps, NULL, ndeps, params, params);
+}
+
+static CUresult graph_add_node(int idx, CUgraphNode *node, CUgraph graph, const CUgraphNode *deps,
+                               const void *dep_data, size_t ndeps, CUgraphNodeParams *params) {
+    init(); NEED(idx);
+    if (params && params->type == GRAPH_NODE_MEM_ALLOC)
+        return graph_add_alloc(idx, node, graph, deps, dep_data, ndeps, params, &params->u.alloc);
+    /* Read before the call: the driver may write to params. */
+    CUgraph moved = NULL;
+    if (params && params->type == GRAPH_NODE_CHILD && params->u.child.ownership == GRAPH_CHILD_MOVED)
+        moved = params->u.child.graph;
+    CUresult r = graph_node_call(idx, node, graph, deps, dep_data, ndeps, params);
+    if (r == CUDA_SUCCESS && moved) {
         pthread_mutex_lock(&mu);
-        drop_owned_entries_locked(t_ptr, 0, 0, OWN_GRAPH, (uintptr_t)graph, 0);
+        graph_adopt_child_locked(graph, moved);
         pthread_mutex_unlock(&mu);
     }
     return r;
 }
 
+VIS CUresult cuGraphAddNode(CUgraphNode *node, CUgraph graph, const CUgraphNode *deps, size_t ndeps,
+                            CUgraphNodeParams *params) {
+    return graph_add_node(F_cuGraphAddNode, node, graph, deps, NULL, ndeps, params);
+}
+VIS CUresult cuGraphAddNode_v2(CUgraphNode *node, CUgraph graph, const CUgraphNode *deps, const void *dep_data,
+                               size_t ndeps, CUgraphNodeParams *params) {
+    return graph_add_node(F_cuGraphAddNode_v2, node, graph, deps, dep_data, ndeps, params);
+}
+VIS CUresult cuGraphAddNode_v3(CUgraphNode *node, CUgraph graph, const CUgraphNode *deps, const void *dep_data,
+                               size_t ndeps, CUgraphNodeParams *params) {
+    return graph_add_node(F_cuGraphAddNode_v3, node, graph, deps, dep_data, ndeps, params);
+}
+
+static CUresult graph_instantiated(CUresult r, CUgraphExec *exec, CUgraph graph) {
+    if (r != CUDA_SUCCESS || !exec) return r;
+    pthread_mutex_lock(&mu);
+    struct ent *g = find(t_graph, (uintptr_t)graph);
+    struct ent *group = g ? find(t_group, g->aux) : NULL;
+    if (group) {
+        group->refs++; /* kept even if the next line fails: the memory then stays charged */
+        (void)put(t_exec, (uintptr_t)*exec, 0, 0, group->key);
+    }
+    pthread_mutex_unlock(&mu);
+    return r;
+}
+
+VIS CUresult cuGraphInstantiate(CUgraphExec *exec, CUgraph graph, CUgraphNode *err, char *log, size_t len) {
+    init(); NEED(F_cuGraphInstantiate);
+    return graph_instantiated(((graph_inst_v1_fn)real(F_cuGraphInstantiate))(exec, graph, err, log, len), exec, graph);
+}
+VIS CUresult cuGraphInstantiate_v2(CUgraphExec *exec, CUgraph graph, CUgraphNode *err, char *log, size_t len) {
+    init(); NEED(F_cuGraphInstantiate_v2);
+    return graph_instantiated(((graph_inst_v1_fn)real(F_cuGraphInstantiate_v2))(exec, graph, err, log, len), exec, graph);
+}
+VIS CUresult cuGraphInstantiateWithFlags(CUgraphExec *exec, CUgraph graph, unsigned long long flags) {
+    init(); NEED(F_cuGraphInstantiateWithFlags);
+    return graph_instantiated(((graph_inst_fn)real(F_cuGraphInstantiateWithFlags))(exec, graph, flags), exec, graph);
+}
+VIS CUresult cuGraphInstantiateWithParams(CUgraphExec *exec, CUgraph graph, void *params) {
+    init(); NEED(F_cuGraphInstantiateWithParams);
+    return graph_instantiated(((graph_inst_params_fn)real(F_cuGraphInstantiateWithParams))(exec, graph, params), exec, graph);
+}
+VIS CUresult cuGraphInstantiateWithParams_ptsz(CUgraphExec *exec, CUgraph graph, void *params) {
+    init(); NEED(F_cuGraphInstantiateWithParams_ptsz);
+    return graph_instantiated(((graph_inst_params_fn)real(F_cuGraphInstantiateWithParams_ptsz))(exec, graph, params), exec, graph);
+}
+
+static CUresult graph_handle_destroy(int idx, struct ent **tbl, void *handle) {
+    init(); NEED(idx);
+    /* Forget the handle first: once the driver has destroyed it, another thread can be given it again. */
+    struct ent old;
+    pthread_mutex_lock(&mu);
+    int had = handle && drop(tbl, (uintptr_t)handle, &old);
+    pthread_mutex_unlock(&mu);
+    CUresult r = ((graph_destroy_fn)real(idx))(handle);
+    if (!had) return r;
+    pthread_mutex_lock(&mu);
+    if (r == CUDA_SUCCESS) graph_group_unref_locked(old.aux);
+    else (void)put(tbl, (uintptr_t)handle, 0, 0, old.aux);
+    pthread_mutex_unlock(&mu);
+    return r;
+}
+
+VIS CUresult cuGraphDestroy(CUgraph graph) { return graph_handle_destroy(F_cuGraphDestroy, t_graph, graph); }
+VIS CUresult cuGraphExecDestroy(CUgraphExec exec) { return graph_handle_destroy(F_cuGraphExecDestroy, t_exec, exec); }
+
+/* Trimming returns cached blocks no graph is using. Allocations still charged here are ones the graph
+ * can still use, so there is nothing to refund: cuMemFree and cuGraphDestroy do that. */
 VIS CUresult cuDeviceGraphMemTrim(CUdevice dev) {
     init(); NEED(F_cuDeviceGraphMemTrim);
-    CUresult r = ((graph_trim_fn)real(F_cuDeviceGraphMemTrim))(dev);
-    if (r == CUDA_SUCCESS) {
-        pthread_mutex_lock(&mu);
-        for (int b = 0; b < NB; b++) {
-            for (struct ent **pp = &t_ptr[b]; *pp;) {
-                struct ent *e = *pp;
-                if (e->kind != OWN_GRAPH || e->dev != dev) { pp = &e->next; continue; }
-                *pp = e->next;
-                if (e->size) give_room(e->dev, e->size);
-                free_ent(e);
-            }
-        }
-        pthread_mutex_unlock(&mu);
-    }
-    return r;
+    return ((graph_trim_fn)real(F_cuDeviceGraphMemTrim))(dev);
 }
 
 /* Explicit context lifecycle and primary context reset isolation */
@@ -2643,6 +2797,15 @@ static CUresult swap_proc(const char *sym, void **pfn, int ver, cuuint64_t flags
                 if (F[i].hook && !strcmp(F[i].name, sym)) { best = i; break; }
             }
         }
+        /* The versions of a graph call take different arguments. If the driver handed out another version
+         * than the one guessed from ver, hook that one. */
+        if (best >= 0 && !strncmp(F[best].base, "cuGraph", 7) && real(best) != p) {
+            for (int i = 0; i < F_N; i++) {
+                if (i == best || !F[i].hook || strcmp(F[i].base, F[best].base) || real(i) != p) continue;
+                best = i;
+                break;
+            }
+        }
         if (best >= 0) {
             set_real(best, p);
             *pfn = F[best].hook;
@@ -2888,6 +3051,9 @@ static void atfork_child(void) {
         free_heap_table_nodes(t_arr_bind);
         free_heap_table_nodes(t_ctx);
         free_heap_table_nodes(t_ipc);
+        free_heap_table_nodes(t_graph);
+        free_heap_table_nodes(t_exec);
+        free_heap_table_nodes(t_group);
         for (struct ent *e = ent_free, *next; e; e = next) {
             next = e->next;
             if (!(e >= ent_pool && e < ent_pool + 8192)) free(e);
@@ -2903,6 +3069,9 @@ static void atfork_child(void) {
     memset(t_arr_bind, 0, sizeof t_arr_bind);
     memset(t_ctx, 0, sizeof t_ctx);
     memset(t_ipc, 0, sizeof t_ipc);
+    memset(t_graph, 0, sizeof t_graph);
+    memset(t_exec, 0, sizeof t_exec);
+    memset(t_group, 0, sizeof t_group);
     ent_free = NULL;
     ent_pool_used = 0;
     heap_ents = 0;
