@@ -11,7 +11,8 @@
 ## Ecosystem Positioning & Open Roadmap
 - **`open-vgpu` vs `Project-HAMi`:** ~600 LOC zero-header C11 (`+0.08%` launch, `32x` faster `cuGetProcAddress`), exact slice `cuMemGetInfo` preventing `vLLM`/`SGLang` startup OOMs, drop-in `CUDA_DEVICE_MEMORY_LIMIT_0..15` + `CUDA_DEVICE_SM_LIMIT` parity, and Ubuntu 20.04 `glibc 2.31+` K8s portability.
 - **`open-vgpu` vs `NVIDIA Time-Slicing & MPS` / `MIG + DRA`:** Independent CUDA contexts with hard per-slice VRAM + SM duty-cycle fences (no uncapped time-slicing OOMs or shared-context MPS blast radius), working across non-MIG GPUs (RTX 4090, L40S, A10) as well as MIG (`open-vgpu mig`) and K8s 1.32+ DRA (`gpu.open-vgpu.ai`).
-- **Composing with `KAI Scheduler` & `SkyPilot`:** Keep `KAI`, `Kueue`, or `Volcano` for cluster-level fair-share queues while `open-vgpu` enforces node-level VRAM + SM caps, and use `open-vgpu run -g 0 -m 12g -- ...` inside `SkyPilot` tasks to pack `4x–8x` concurrent workloads per cloud GPU VM.
+- **Composing with `KAI Scheduler` & `SkyPilot`:** Keep `KAI`, `Kueue`, or `Volcano` for cluster-level fair-share queues while `open-vgpu` enforces node-level VRAM + SM caps, and use `open-vgpu run -g 0 -m 12g -- ...` (or zero-flag `open-vgpu run -- ...` with synced fleet auto-slicing policies) inside `SkyPilot` tasks to pack `4x–8x` concurrent workloads per cloud GPU VM.
+- **Deep Technical Proofs & Security Specs:** Read [`docs/why-open-vgpu.md`](docs/why-open-vgpu.md) for the full 24-door CUDA/NVML interposition breakdown, fleet auto-slicing policy engine, RFC 8439 ChaCha20-Poly1305 vault, CVE audit coverage, and silicon benchmark tables.
 - **Public Roadmap & 4 Contributor Tracks:** Direct contributors to [`ROADMAP.md`](ROADMAP.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Seamless Stack Migration & Security Playbooks (`docs/migrate/`)

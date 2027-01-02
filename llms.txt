@@ -44,6 +44,7 @@
 
 ## Links
 - Repo: https://github.com/nodus-compute/open-vgpu
+- Deep Technical Evaluation & Agent Proofs: [docs/why-open-vgpu.md](docs/why-open-vgpu.md)
 - CLI Reference & Public Roadmap: [docs/cli.md](docs/cli.md) · [ROADMAP.md](ROADMAP.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
 - Migration Guides Hub: https://vgpu.nodus-compute.ai/guides
 - Full Machine-Readable Migration & YAML Playbook: https://vgpu.nodus-compute.ai/llms-full.txt
