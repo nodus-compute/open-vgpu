@@ -17,7 +17,7 @@ from unittest import mock
 from open_vgpu.cli import main as cli_main
 from open_vgpu.errors import Error
 from open_vgpu.security_audit import parse_k8s_manifests, run_security_audit
-from open_vgpu.vgpu_oss import MAX_SLICE_MEM_MB, OpenVGPUManager, parse_mem_mb
+from open_vgpu.vgpu_oss import MAX_SLICE_MEM_MB, OpenVGPUManager, ensure_open_shim, parse_mem_mb
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -156,6 +156,87 @@ class TestPythonSliceHardening(unittest.TestCase):
             with self.assertRaises(Error):
                 parse_mem_mb("99999t")
             self.assertEqual(parse_mem_mb("16t"), MAX_SLICE_MEM_MB)
+
+    def test_slice_rejects_ambiguous_preload_paths_before_build_or_launch(self) -> None:
+        env = {"OPEN_VGPU_REBUILD_SHIM": "1", "OPEN_VGPU_SHIM_PATH": ""}
+        names = ("GPU Jobs", "gpu:jobs", "gpu\tjobs", "gpu\njobs", "job-$ORIGIN", "job-${LIB}", "$PLATFORM-run")
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, env):
+            for name in names:
+                with self.subTest(name=name):
+                    manager = OpenVGPUManager(Path(td) / name)
+                    with (
+                        mock.patch("subprocess.run", side_effect=AssertionError("unexpected shim build")) as build,
+                        mock.patch("subprocess.Popen") as launch,
+                    ):
+                        with self.assertRaises(Error) as result:
+                            manager.run_in_slice(
+                                gpu_index=0, mem_limit_mb=1024, gpu_total_mb=4096, command=["unused"],
+                            )
+                    self.assertEqual(result.exception.code, "invalid_request")
+                    self.assertIn("--state-dir", str(result.exception))
+                    build.assert_not_called()
+                    launch.assert_not_called()
+                    self.assertFalse(manager.ledger_path.exists())
+
+    def test_invalid_custom_shim_releases_reserved_slice_without_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            manager = OpenVGPUManager(Path(td))
+            shim = Path(td) / "custom shim.so"
+            shim.touch()
+            rec = manager.create(gpu_index=0, mem_limit_mb=1024, gpu_total_mb=4096)
+            with (
+                mock.patch.dict(os.environ, {"OPEN_VGPU_SHIM_PATH": str(shim)}),
+                mock.patch("subprocess.Popen") as launch,
+            ):
+                launch.return_value.pid = os.getpid()
+                launch.return_value.wait.return_value = 0
+                with self.assertRaises(Error) as result:
+                    manager.exec_reserved_slice(slice_id=rec["slice_id"], command=["unused"])
+            self.assertEqual(result.exception.code, "invalid_request")
+            self.assertIn("OPEN_VGPU_SHIM_PATH", str(result.exception))
+            launch.assert_not_called()
+            self.assertEqual(manager.committed_mb(0), 0)
+            self.assertEqual(manager.list_slices()[0]["stop_reason"], "shim_unavailable")
+
+    def test_slice_validates_only_the_selected_shim_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            local = Path(td) / "train$2026-$LIBS"
+            shim = local / "bin" / "libopenvgpu.so"
+            shim.parent.mkdir(parents=True)
+            shim.touch()
+            for state, override in ((local, ""), (Path(td) / "GPU Jobs", str(shim))):
+                env = {"OPEN_VGPU_REBUILD_SHIM": "1", "OPEN_VGPU_SHIM_PATH": override}
+                with (
+                    self.subTest(state=state),
+                    mock.patch.dict(os.environ, env),
+                    mock.patch("subprocess.Popen") as launch,
+                ):
+                    manager = OpenVGPUManager(state)
+                    launch.return_value.pid = os.getpid()
+                    launch.return_value.wait.return_value = 0
+                    code = manager.run_in_slice(
+                        gpu_index=0, mem_limit_mb=1024, gpu_total_mb=4096, command=["unused"],
+                    )
+                    self.assertEqual(code, 0)
+                    self.assertEqual(launch.call_args.kwargs["env"]["LD_PRELOAD"], str(shim))
+
+    def test_relative_shim_uses_absolute_path_including_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            original = Path.cwd()
+            try:
+                os.chdir(td)
+                shim = Path("custom.so")
+                shim.touch()
+                with mock.patch.dict(os.environ, {"OPEN_VGPU_SHIM_PATH": str(shim)}):
+                    self.assertEqual(ensure_open_shim(), Path.cwd() / shim)
+                    Path("GPU Jobs").mkdir()
+                    os.chdir("GPU Jobs")
+                    shim.touch()
+                    with self.assertRaises(Error) as result:
+                        ensure_open_shim()
+                    self.assertEqual(result.exception.code, "invalid_request")
+            finally:
+                os.chdir(original)
 
     def test_run_in_slice_strips_dangerous_loader_env_vars(self) -> None:
         with tempfile.TemporaryDirectory() as td:

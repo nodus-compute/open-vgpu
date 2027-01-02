@@ -372,10 +372,25 @@ def save_node_control(state_dir: Path, record: dict[str, Any]) -> Path:
     return path
 
 
+def _preload_path(path: Path, setting: str) -> Path:
+    # Include the working directory for relative paths and avoid a library
+    # search for bare filenames. Keep symlinks visible to the checks below.
+    path = path.absolute()
+    # ld.so can split or expand LD_PRELOAD, warn, and run without the cap.
+    # Reject all ASCII whitespace for portability across loaders.
+    if re.search(r"[\s:]|\$(?:\{(?:ORIGIN|LIB|PLATFORM)\}|(?:ORIGIN|LIB|PLATFORM)\b)", str(path), re.ASCII):
+        raise Error(
+            "invalid_request",
+            f"{setting} must not contain ASCII whitespace, colons or dynamic loader tokens",
+            400,
+        )
+    return path
+
+
 def ensure_open_shim(build_dir: Path | None = None) -> Path:
-    custom_shim = os.environ.get("OPEN_VGPU_SHIM_PATH", "").strip()
+    custom_shim = os.environ.get("OPEN_VGPU_SHIM_PATH", "")
     if custom_shim:
-        custom_path = Path(custom_shim)
+        custom_path = _preload_path(Path(custom_shim), "OPEN_VGPU_SHIM_PATH")
         if custom_path.is_symlink():
             raise Error("insecure_shim_path", f"refusing symlinked shim path {custom_path}", 503)
         try:
@@ -392,7 +407,7 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
     ):
         try:
             if stat.S_ISREG(default_opt.lstat().st_mode):
-                return default_opt
+                return _preload_path(default_opt, "installed shim path")
         except OSError:
             pass
     src = _shim_src_dir()
@@ -405,7 +420,7 @@ def ensure_open_shim(build_dir: Path | None = None) -> Path:
         out = src / "build"
     if out.is_symlink():
         raise Error("insecure_shim_path", f"refusing symlinked shim build directory {out}", 503)
-    lib = out / "libopenvgpu.so"
+    lib = _preload_path(out / "libopenvgpu.so", "--state-dir")
     if lib.is_symlink():
         raise Error("insecure_shim_path", f"refusing symlinked shim path {lib}", 503)
     build_sh = src / "build.sh"
