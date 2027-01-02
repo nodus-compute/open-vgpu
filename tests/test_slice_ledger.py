@@ -21,11 +21,21 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 from open_vgpu import vgpu_oss
-state, pidfile = sys.argv[1:3]
-job = ["%s", "-c", "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)", pidfile]
+state, marker, source = sys.argv[1:4]
+job = [sys.executable, "-c", source, marker]
 with patch.object(vgpu_oss, "ensure_open_shim", return_value=Path(state) / "absent.so"):
     sys.exit(vgpu_oss.OpenVGPUManager(Path(state)).run_in_slice(gpu_index=0, mem_limit_mb=12288, gpu_total_mb=24576, command=job))
-""" % sys.executable
+"""
+WRITE_PID = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"
+SAVE_ON_CTRL_C = """
+import sys, time
+open(sys.argv[1], "w").write("started")
+try:
+    time.sleep(60)
+except KeyboardInterrupt:
+    time.sleep(1)
+    open(sys.argv[1], "w").write("saved")
+"""
 
 # 24 GiB GPU with 512 MiB headroom: exactly one 12 GiB slice fits.
 SLICE = {"gpu_index": 0, "mem_limit_mb": 12288, "gpu_total_mb": 24576}
@@ -100,11 +110,26 @@ class TestSliceLedger(unittest.TestCase):
             manager.create(**SLICE)
             self.assertEqual(manager.committed_mb(0), 12288)
 
+    def test_ctrl_c_lets_the_job_finish_its_own_shutdown(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            marker = Path(td) / "job.state"
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+            runner = subprocess.Popen([sys.executable, "-c", RUNNER, td, str(marker), SAVE_ON_CTRL_C], env=env,
+                                      stderr=subprocess.DEVNULL, start_new_session=True)
+            deadline = time.monotonic() + 30
+            while not (marker.exists() and marker.read_text()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.2)
+            os.killpg(runner.pid, signal.SIGINT)  # a terminal signals the whole foreground group
+            self.assertEqual(runner.wait(timeout=30), 0)
+            self.assertEqual(marker.read_text(), "saved")
+            self.assertEqual(OpenVGPUManager(Path(td)).committed_mb(0), 0)
+
     def test_terminated_run_stops_the_job_and_releases_the_slice(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pidfile = Path(td) / "job.pid"
             env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-            runner = subprocess.Popen([sys.executable, "-c", RUNNER, td, str(pidfile)], env=env, stderr=subprocess.DEVNULL)
+            runner = subprocess.Popen([sys.executable, "-c", RUNNER, td, str(pidfile), WRITE_PID], env=env, stderr=subprocess.DEVNULL)
             deadline = time.monotonic() + 30
             while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
                 time.sleep(0.05)

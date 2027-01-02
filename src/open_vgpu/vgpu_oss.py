@@ -866,6 +866,9 @@ class OpenVGPUManager:
             if threading.current_thread() is threading.main_thread():
                 for signum in (signal.SIGTERM, signal.SIGHUP):
                     previous[signum] = signal.signal(signum, lambda received, _frame: proc.send_signal(received))
+                # Ctrl-C reaches the job directly from the terminal. Wait for it like a shell
+                # does, so a job that saves a checkpoint on SIGINT is not killed halfway.
+                previous[signal.SIGINT] = signal.signal(signal.SIGINT, signal.SIG_IGN)
             code = proc.wait()
             return 128 - code if code < 0 else code
         except BaseException:
