@@ -1418,6 +1418,32 @@ typedef CUresult (*ipc_close_fn)(CUdeviceptr);
 typedef CUresult (*addr_range_v2_fn)(CUdeviceptr *, size_t *, CUdeviceptr);
 typedef CUresult (*addr_range_v1_fn)(CUdeviceptr_v1 *, unsigned int *, CUdeviceptr_v1);
 
+/* The driver can give a destroyed handle to another thread before the call that destroyed it returns here.
+ * So whatever a handle owns is taken off it before that call: entries move to an owner no handle can equal,
+ * and are refunded, or given back if the call fails, afterwards. */
+static uintptr_t detached_owner_locked(void) { return (uintptr_t)(++vmm_seq | (1ULL << 63)); }
+
+static void reown_locked(struct ent **tbl, unsigned char kind, uintptr_t from, uintptr_t to) {
+    for (int b = 0; b < NB; b++)
+        for (struct ent *e = tbl[b]; e; e = e->next)
+            if (e->kind == kind && e->owner == from) e->owner = to;
+}
+
+/* Takes one reference off a handle, and the handle itself with the last one. out is a copy of its entry. */
+static int release_ref_locked(struct ent **tbl, uint64_t key, struct ent *out) {
+    struct ent *e = find(tbl, key);
+    if (!e) return 0;
+    *out = *e;
+    if (--e->refs <= 0) drop(tbl, key, NULL);
+    return 1;
+}
+
+static void restore_ref_locked(struct ent **tbl, const struct ent *old) {
+    struct ent *e = find(tbl, old->key);
+    if (e) e->refs++;
+    else (void)put(tbl, old->key, old->size, old->dev, old->aux);
+}
+
 static void vmm_unref_locked(uint64_t bid) {
     if (!bid) return;
     struct ent *b = find(t_vmm, bid);
@@ -1454,15 +1480,15 @@ VIS CUresult cuMemCreate(CUmemHandle *h, size_t n, const void *prop, unsigned lo
 
 VIS CUresult cuMemRelease(CUmemHandle h) {
     init(); NEED(F_cuMemRelease);
+    struct ent old;
+    pthread_mutex_lock(&mu);
+    int had = release_ref_locked(t_handle, h, &old);
+    pthread_mutex_unlock(&mu);
     CUresult r = ((release_fn)real(F_cuMemRelease))(h);
-    if (r == CUDA_SUCCESS) {
+    if (had) {
         pthread_mutex_lock(&mu);
-        struct ent *he = find(t_handle, h);
-        if (he) {
-            uint64_t bid = he->aux;
-            if (--he->refs <= 0) drop(t_handle, h, NULL);
-            vmm_unref_locked(bid);
-        }
+        if (r == CUDA_SUCCESS) vmm_unref_locked(old.aux);
+        else restore_ref_locked(t_handle, &old);
         pthread_mutex_unlock(&mu);
     }
     return r;
@@ -1790,20 +1816,17 @@ VIS CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pdptr, CUipcMemHandle handle, un
 
 VIS CUresult cuIpcCloseMemHandle(CUdeviceptr dptr) {
     init(); NEED(F_cuIpcCloseMemHandle);
+    struct ent old;
+    pthread_mutex_lock(&mu);
+    int had = dptr && release_ref_locked(t_ipc, dptr, &old);
+    pthread_mutex_unlock(&mu);
     CUresult r = ((ipc_close_fn)real(F_cuIpcCloseMemHandle))(dptr);
-    if (r == CUDA_SUCCESS && dptr) {
-        uint64_t refund = 0;
-        int dev = 0;
+    if (had && r != CUDA_SUCCESS) {
         pthread_mutex_lock(&mu);
-        struct ent *e = find(t_ipc, dptr);
-        if (e && --e->refs <= 0) {
-            struct ent out;
-            drop(t_ipc, dptr, &out);
-            refund = out.size;
-            dev = out.dev;
-        }
+        restore_ref_locked(t_ipc, &old);
         pthread_mutex_unlock(&mu);
-        if (refund) give_room(dev, refund);
+    } else if (had && old.refs == 1 && old.size) {
+        give_room(old.dev, old.size);
     }
     return r;
 }
@@ -2155,17 +2178,20 @@ static CUresult destroy_array_common(int idx, struct ent **tbl, CUarr h) {
     struct ent e;
     pthread_mutex_lock(&mu);
     int had = h && drop(tbl, (uint64_t)(uintptr_t)h, &e);
+    uintptr_t gone = detached_owner_locked();
+    if (h) reown_locked(t_arr_bind, OWN_PRIMARY, (uintptr_t)h, gone);
     pthread_mutex_unlock(&mu);
     CUresult r = ((arr_free_fn)real(idx))(h);
-    if (r != CUDA_SUCCESS && had) {
+    if (r != CUDA_SUCCESS && h) {
         pthread_mutex_lock(&mu);
-        (void)put_owned(tbl, (uint64_t)(uintptr_t)h, e.size, e.dev, e.aux, e.kind, e.owner);
+        if (had) (void)put_owned(tbl, (uint64_t)(uintptr_t)h, e.size, e.dev, e.aux, e.kind, e.owner);
+        reown_locked(t_arr_bind, OWN_PRIMARY, gone, (uintptr_t)h);
         pthread_mutex_unlock(&mu);
     } else if (r == CUDA_SUCCESS) {
         if (had && e.size) give_room(e.dev, e.size);
         if (h) {
             pthread_mutex_lock(&mu);
-            drop_array_bindings_locked((uintptr_t)h);
+            drop_array_bindings_locked(gone);
             pthread_mutex_unlock(&mu);
         }
     }
@@ -2349,17 +2375,28 @@ static void drop_owned_entries_locked(struct ent **tbl, int match_dev, CUdevice 
 
 static CUresult ctx_destroy_common(int idx, CUcontext ctx) {
     init(); NEED(idx);
+    struct ent **owned[] = {t_ptr, t_array, t_mipmap};
+    uintptr_t cval = (uintptr_t)ctx, gone = 0;
+    struct ent old;
+    pthread_mutex_lock(&mu);
+    int had = ctx && drop(t_ctx, (uint64_t)cval, &old);
+    if (had) {
+        gone = detached_owner_locked();
+        for (int i = 0; i < 3; i++) reown_locked(owned[i], OWN_CTX, cval, gone);
+    }
+    pthread_mutex_unlock(&mu);
     CUresult r = ((ctx_destroy_fn)real(idx))(ctx);
     if (r == CUDA_SUCCESS && ctx) {
-        uintptr_t cval = (uintptr_t)ctx;
         if (tls_cur_ctx == cval) tls_pop_ctx();
         for (int i = 0; i < tls_ctx_sp; i++)
             if (tls_ctx_stack[i] == cval) tls_ctx_stack[i] = 0;
+    }
+    if (had) {
         pthread_mutex_lock(&mu);
-        if (drop(t_ctx, (uint64_t)cval, NULL)) {
-            drop_owned_entries_locked(t_ptr, 0, 0, OWN_CTX, cval, 0);
-            drop_owned_entries_locked(t_array, 0, 0, OWN_CTX, cval, 1);
-            drop_owned_entries_locked(t_mipmap, 0, 0, OWN_CTX, cval, 1);
+        if (r != CUDA_SUCCESS) (void)put(t_ctx, (uint64_t)cval, 0, old.dev, 0);
+        for (int i = 0; i < 3; i++) {
+            if (r == CUDA_SUCCESS) drop_owned_entries_locked(owned[i], 0, 0, OWN_CTX, gone, i > 0);
+            else reown_locked(owned[i], OWN_CTX, gone, cval);
         }
         pthread_mutex_unlock(&mu);
     }
